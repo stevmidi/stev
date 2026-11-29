@@ -4,8 +4,11 @@
 //!
 //! **These field names are the literal JSON keys in every saved `.stev`** —
 //! there is no `#[serde(rename)]` indirection. Renaming a required field breaks
-//! every existing project on load (`080-conventions.md`); a new field must be
+//! every existing project on load (`080-conventions.md`) unless a migration
+//! step rewrites the older files (`format`); a new field must be
 //! `#[serde(default)]` with a neutral default so older projects still parse.
+//! Either way, a change an older Stev would lose or misread bumps
+//! [`PROJECT_FORMAT`] (`620-stable-project-file.md` decision 2).
 //! The `tick`/`ticks` naming rule applies here too, but changing a name is a
 //! file-format change, not a rename.
 
@@ -17,6 +20,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use log::warn;
 use serde::{Deserialize, Serialize};
 
+use super::format::{PROJECT_FORMAT, SAVED_BY, first_format};
 use crate::{
     core::{config, sequencer::Sequencer, time::Meter},
     metadata::clip_metadata::ClipMetadata,
@@ -429,6 +433,14 @@ impl MarkerData {
 /// A whole project, on disk — the root of the `.stev` JSON.
 #[derive(Serialize, Deserialize, Clone)]
 pub(crate) struct ProjectData {
+    /// The file's format (`620-stable-project-file.md` decision 1), the first
+    /// key. Absent in files saved before formats, which are format 1.
+    #[serde(default = "first_format")]
+    pub(crate) format: u32,
+    /// The version of Stev that wrote the file, for messages alone (decision
+    /// 4). Absent in files saved before formats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) saved_by: Option<String>,
     /// Tempo in microseconds per quarter note.
     pub(crate) tempo_us: i32,
     /// The time signature, as a list of changes ([`MeterData`]). Absent in
@@ -454,6 +466,8 @@ pub(crate) struct ProjectData {
 impl Default for ProjectData {
     fn default() -> Self {
         ProjectData {
+            format: PROJECT_FORMAT,
+            saved_by: Some(SAVED_BY.to_owned()),
             tempo_us: config::TEMPO_US_DEFAULT,
             meter: default_meter_list(),
             performance_lane_key_length: KeyLengthData::Bar,
@@ -543,6 +557,8 @@ impl ProjectSnapshot {
             .unzip();
         ProjectSnapshot {
             data: ProjectData {
+                format: PROJECT_FORMAT,
+                saved_by: Some(SAVED_BY.to_owned()),
                 tempo_us: sequencer.tempo_us(),
                 meter: MeterData::list_for(sequencer.meter()),
                 performance_lane_key_length: KeyLengthData::of(

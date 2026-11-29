@@ -4,6 +4,7 @@
 //! written over one. See `archive/410-crash-recovery.md`.
 
 use std::error::Error;
+use std::fmt;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -14,8 +15,12 @@ use serde::{Deserialize, Serialize};
 use crate::core::paths::{RECOVERY_FILE_NAME, RECOVERY_LOCK_FILE_NAME, config_dir};
 
 use super::dto::{ProjectData, ProjectSnapshot};
+use super::format::{FormatHeader, ProjectLoadError, parse_checked};
 use super::staged::StagedProject;
-use super::storage::{ProjectOrigin, UNTITLED, project_exists, replace_file};
+use super::storage::{
+    ProjectOrigin, UNTITLED, first_free_name, project_exists, project_name_from_input,
+    rename_no_replace, replace_file,
+};
 
 /// The copy, on disk.
 #[derive(Serialize, Deserialize)]
@@ -74,15 +79,118 @@ pub(crate) fn recovery_path() -> PathBuf {
     config_dir().join(RECOVERY_FILE_NAME)
 }
 
-/// The copy at `path`, `None` if there is none. For the app's startup path,
-/// holding the lock: a copy there then means a crash, and one that won't load
-/// is the caller's to report (`archive/410-crash-recovery.md` decision 15).
-pub(crate) fn read_recovery_copy(path: &Path) -> Result<Option<RecoveryCopy>, Box<dyn Error>> {
-    match fs::read_to_string(path) {
-        Ok(json) => Ok(Some(serde_json::from_str(&json)?)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
+/// What a copy says of itself, read before the copy is: its project's format
+/// (`620-stable-project-file.md` decision 5).
+#[derive(Deserialize)]
+struct CopyHeader {
+    /// The project's.
+    project: FormatHeader,
+}
+
+/// Why a copy wasn't offered: what the `RECOVERY` notice says
+/// (`archive/410-crash-recovery.md` decision 15, `620-stable-project-file.md`
+/// decision 12).
+#[derive(Debug)]
+pub(crate) enum RecoveryReadError {
+    /// A newer Stev wrote it, `saved_by` when the copy says, and it was
+    /// kept as `name` beside where it was (`620-stable-project-file.md`
+    /// decision 6).
+    Kept {
+        /// The name it is kept under.
+        name: String,
+        /// The version of Stev that wrote it.
+        saved_by: Option<String>,
+    },
+    /// It won't load, and stays for the next clean quit to delete.
+    Failed(Box<dyn Error>),
+    /// A newer Stev wrote it, but it couldn't be moved aside: it is still
+    /// `recovery.json`, which this Stev writes over at its first unsaved
+    /// change, so the user is told to move it now.
+    NotKept {
+        /// The version of Stev that wrote it.
+        saved_by: Option<String>,
+        /// Why the move failed.
+        error: io::Error,
+    },
+}
+
+impl fmt::Display for RecoveryReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RecoveryReadError::Kept { name, saved_by } => {
+                let (from, open) = match saved_by {
+                    Some(version) => (
+                        format!("Stev {version}"),
+                        format!("Stev {version} or later"),
+                    ),
+                    None => ("a newer Stev".to_owned(), "that Stev".to_owned()),
+                };
+                write!(
+                    f,
+                    "Unsaved changes from {from} kept in {name}. To get them back, rename it to \
+                     {RECOVERY_FILE_NAME} and open {open}."
+                )
+            }
+            RecoveryReadError::Failed(error) => {
+                write!(f, "Could not restore your unsaved changes: {error}")
+            }
+            RecoveryReadError::NotKept { saved_by, error } => {
+                let from = saved_by
+                    .as_deref()
+                    .map_or_else(|| "a newer Stev".to_owned(), |v| format!("Stev {v}"));
+                write!(
+                    f,
+                    "Unsaved changes from {from} are in {RECOVERY_FILE_NAME}, which couldn't be \
+                     kept aside ({error}). Quit now and move it, or your next change replaces it."
+                )
+            }
+        }
     }
+}
+
+/// The copy at `path`, `None` if there is none. For the app's startup path,
+/// holding the lock: a copy there then means a crash. Its project's format is
+/// checked as a project file's is, an older one migrated. A copy in a newer
+/// format, left by a newer Stev before a crash, is renamed out of the way,
+/// never deleted and never onto another file: this Stev would write over it
+/// at its first unsaved change (`620-stable-project-file.md` decision 6).
+pub(crate) fn read_recovery_copy(path: &Path) -> Result<Option<RecoveryCopy>, RecoveryReadError> {
+    let json = match fs::read_to_string(path) {
+        Ok(json) => json,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(RecoveryReadError::Failed(e.into())),
+    };
+    let header: CopyHeader =
+        serde_json::from_str(&json).map_err(|e| RecoveryReadError::Failed(e.into()))?;
+    match parse_checked(&json, header.project, "/project") {
+        Ok(copy) => Ok(Some(copy)),
+        Err(ProjectLoadError::Newer { saved_by }) => {
+            let name = kept_copy_name(saved_by.as_deref(), |name| {
+                path.with_file_name(name).exists()
+            });
+            match rename_no_replace(path, &path.with_file_name(&name)) {
+                Ok(()) => Err(RecoveryReadError::Kept { name, saved_by }),
+                Err(error) => {
+                    warn!("Could not keep the newer recovery copy as {name}: {error}");
+                    Err(RecoveryReadError::NotKept { saved_by, error })
+                }
+            }
+        }
+        Err(error) => Err(RecoveryReadError::Failed(error.into())),
+    }
+}
+
+/// The name a newer copy is kept under: `recovery-<saved_by>.json`, or
+/// `recovery-newer.json` without a version that a project name could be, and
+/// `_2`, `_3`, … after the stem while `taken` claims it, so an earlier kept
+/// copy is never replaced.
+fn kept_copy_name(saved_by: Option<&str>, taken: impl Fn(&str) -> bool) -> String {
+    let version = saved_by.and_then(project_name_from_input);
+    let stem = format!("recovery-{}", version.as_deref().unwrap_or("newer"));
+    first_free_name(
+        |n| n.map_or_else(|| format!("{stem}.json"), |n| format!("{stem}_{n}.json")),
+        taken,
+    )
 }
 
 /// Writes the copy to `path`, replacing the one there only once it is whole.
@@ -148,6 +256,7 @@ pub(crate) fn take_recovery_lock() -> Option<File> {
 #[cfg(test)]
 mod tests {
     use crate::core::paths::scratch_dir;
+    use crate::core::project::format::PROJECT_FORMAT;
     use crate::core::sequencer::test_support::{stub_instrument, test_sequencer};
     use crate::models::track::TrackOutput;
 
@@ -221,6 +330,121 @@ mod tests {
         let path = dir.join(RECOVERY_FILE_NAME);
         fs::write(&path, "{\"origin\":").unwrap();
         assert!(read_recovery_copy(&path).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A copy whose project is a format newer than this Stev reads.
+    fn newer_copy(saved_by: &str) -> String {
+        let newer = PROJECT_FORMAT + 1;
+        format!(r#"{{"origin":null,"project":{{"format":{newer},"saved_by":"{saved_by}"}}}}"#)
+    }
+
+    /// A newer copy is kept under its version, unchanged, and the notice
+    /// says where; nothing is left for this Stev to write over.
+    #[test]
+    fn a_newer_copy_is_moved_aside() {
+        let dir = scratch_dir("recovery-a_newer_copy_is_moved_aside");
+        let path = dir.join(RECOVERY_FILE_NAME);
+        let json = newer_copy("9.0.0");
+        fs::write(&path, &json).unwrap();
+        let error = read_recovery_copy(&path).err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            "Unsaved changes from Stev 9.0.0 kept in recovery-9.0.0.json. \
+             To get them back, rename it to recovery.json and open Stev 9.0.0 or later."
+        );
+        assert!(!path.exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("recovery-9.0.0.json")).unwrap(),
+            json
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A second newer copy from the same version is kept beside the first,
+    /// never over it.
+    #[test]
+    fn a_kept_copy_is_never_replaced() {
+        let dir = scratch_dir("recovery-a_kept_copy_is_never_replaced");
+        let path = dir.join(RECOVERY_FILE_NAME);
+        let first = newer_copy("9.0.0");
+        fs::write(&path, &first).unwrap();
+        read_recovery_copy(&path).err().unwrap();
+        let second = first.replace("null", r#"{"folder":null,"name":"Song"}"#);
+        fs::write(&path, &second).unwrap();
+        let error = read_recovery_copy(&path).err().unwrap();
+        assert!(
+            error.to_string().contains("kept in recovery-9.0.0_2.json"),
+            "{error}"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("recovery-9.0.0.json")).unwrap(),
+            first
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("recovery-9.0.0_2.json")).unwrap(),
+            second
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A copy whose `saved_by` isn't a string is still a newer copy, kept
+    /// as `recovery-newer.json`: a newer Stev may write it otherwise.
+    #[test]
+    fn a_copy_with_an_unreadable_version_is_still_kept() {
+        let dir = scratch_dir("recovery-a_copy_with_an_unreadable_version_is_still_kept");
+        let path = dir.join(RECOVERY_FILE_NAME);
+        let newer = PROJECT_FORMAT + 1;
+        let json = format!(
+            r#"{{"origin":null,"project":{{"format":{newer},"saved_by":{{"version":"9.0.0"}}}}}}"#
+        );
+        fs::write(&path, &json).unwrap();
+        let error = read_recovery_copy(&path).err().unwrap();
+        assert!(
+            error
+                .to_string()
+                .starts_with("Unsaved changes from a newer Stev kept in recovery-newer.json."),
+            "{error}"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A newer copy that couldn't be moved aside says where it still is and
+    /// what to do, before this Stev writes over it.
+    #[test]
+    fn a_copy_not_kept_says_to_move_it() {
+        let error = RecoveryReadError::NotKept {
+            saved_by: Some("9.0.0".to_owned()),
+            error: io::Error::other("denied"),
+        };
+        assert_eq!(
+            error.to_string(),
+            "Unsaved changes from Stev 9.0.0 are in recovery.json, which couldn't be kept aside \
+             (denied). Quit now and move it, or your next change replaces it."
+        );
+    }
+
+    /// A version that isn't safe in a file name keeps the copy as
+    /// `recovery-newer.json`.
+    #[test]
+    fn a_copy_with_an_odd_version_is_kept_as_newer() {
+        let free = |_: &str| false;
+        assert_eq!(kept_copy_name(Some("0.21.0"), free), "recovery-0.21.0.json");
+        assert_eq!(kept_copy_name(Some("../x"), free), "recovery-newer.json");
+        assert_eq!(kept_copy_name(Some(""), free), "recovery-newer.json");
+        assert_eq!(kept_copy_name(None, free), "recovery-newer.json");
+    }
+
+    /// A copy that fails for any other reason stays where it is, for the
+    /// next clean quit to delete.
+    #[test]
+    fn a_broken_copy_stays_put() {
+        let dir = scratch_dir("recovery-a_broken_copy_stays_put");
+        let path = dir.join(RECOVERY_FILE_NAME);
+        fs::write(&path, "{\"origin\":").unwrap();
+        let message = read_recovery_copy(&path).err().unwrap().to_string();
+        assert!(message.starts_with("Could not restore your unsaved changes: "));
+        assert!(path.exists());
         fs::remove_dir_all(dir).unwrap();
     }
 

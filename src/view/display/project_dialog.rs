@@ -98,6 +98,14 @@ pub(super) enum ProjectDialog {
         /// The button Enter presses, moved with ←/→.
         selected: DialogButton,
     },
+    /// A message with an OK button alone (`UiEvent::Notice`): why a
+    /// project didn't open, or a crash's changes weren't restored.
+    Notice {
+        /// The title, after what it is about.
+        title: &'static str,
+        /// The text.
+        message: String,
+    },
     /// The Discard / Restore question a crash left.
     Recovery {
         /// The project the recovery copy holds, `None` for one never saved.
@@ -115,6 +123,7 @@ impl ProjectDialog {
             ProjectDialog::Unsaved { .. } => DialogButton::UNSAVED,
             ProjectDialog::Replace { .. } => DialogButton::REPLACE,
             ProjectDialog::Recovery { .. } => DialogButton::RECOVERY,
+            ProjectDialog::Notice { .. } => DialogButton::NOTICE,
         }
     }
 
@@ -126,13 +135,15 @@ impl ProjectDialog {
             ProjectDialog::Unsaved { selected, .. }
             | ProjectDialog::Replace { selected, .. }
             | ProjectDialog::Recovery { selected, .. } => Some(*selected),
+            ProjectDialog::Notice { .. } => Some(DialogButton::Ok),
         }
     }
 
-    /// [`selected`](Self::selected), to move it.
+    /// [`selected`](Self::selected), to move it; a notice's OK has
+    /// nowhere to move.
     fn selected_mut(&mut self) -> Option<&mut DialogButton> {
         match self {
-            ProjectDialog::SaveAs(_) => None,
+            ProjectDialog::SaveAs(_) | ProjectDialog::Notice { .. } => None,
             ProjectDialog::Unsaved { selected, .. }
             | ProjectDialog::Replace { selected, .. }
             | ProjectDialog::Recovery { selected, .. } => Some(selected),
@@ -590,6 +601,8 @@ pub(super) enum DialogButton {
     Discard,
     /// The recovery question: open it.
     Restore,
+    /// A notice: close it.
+    Ok,
 }
 
 impl DialogButton {
@@ -606,6 +619,9 @@ impl DialogButton {
     /// The recovery question's row, left to right.
     pub(super) const RECOVERY: &[DialogButton] = &[DialogButton::Discard, DialogButton::Restore];
 
+    /// A notice's row.
+    pub(super) const NOTICE: &[DialogButton] = &[DialogButton::Ok];
+
     /// The button's label.
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -615,6 +631,7 @@ impl DialogButton {
             DialogButton::Replace => "Replace",
             DialogButton::Discard => "Discard",
             DialogButton::Restore => "Restore",
+            DialogButton::Ok => "OK",
         }
     }
 
@@ -629,7 +646,8 @@ impl DialogButton {
     /// What clicking it does — the same as its key.
     fn key(self) -> DialogKey {
         match self {
-            DialogButton::Cancel => DialogKey::Cancel,
+            // A notice's OK answers nothing: it closes, as a Cancel does.
+            DialogButton::Cancel | DialogButton::Ok => DialogKey::Cancel,
             DialogButton::DontSave | DialogButton::Discard => DialogKey::Discard,
             DialogButton::Save | DialogButton::Replace | DialogButton::Restore => {
                 DialogKey::Confirm
@@ -657,7 +675,11 @@ fn button_key(key: Key, selected: DialogButton, row: &[DialogButton]) -> DialogK
         Key::ArrowLeft => DialogKey::Select(selected.stepped(row, -1)),
         Key::ArrowRight => DialogKey::Select(selected.stepped(row, 1)),
         Key::Enter => selected.key(),
-        Key::Escape if row.contains(&DialogButton::Cancel) => DialogKey::Cancel,
+        // Esc presses the row's closing button, where it has one: the
+        // recovery question has none, and has to be answered.
+        Key::Escape if row.iter().any(|button| button.key() == DialogKey::Cancel) => {
+            DialogKey::Cancel
+        }
         _ => DialogKey::Swallow,
     }
 }
@@ -772,8 +794,15 @@ impl Display {
     }
 
     /// Opens the unsaved-changes prompt before `action` — unless a dialog is
-    /// already open, which can't have asked for it.
+    /// already open, which can't have asked for it. A notice asked for
+    /// nothing either, so it gives way: it waits again at the head of the
+    /// queue, and the prompt goes up.
     pub(super) fn open_unsaved_prompt(&mut self, action: ProjectAction) {
+        if matches!(self.project_dialog, Some(ProjectDialog::Notice { .. }))
+            && let Some(notice) = self.project_dialog.take()
+        {
+            self.pending_notices.push_front(notice);
+        }
         if self.project_dialog.is_none() {
             self.project_dialog = Some(ProjectDialog::Unsaved {
                 action,
@@ -964,7 +993,8 @@ impl Display {
     /// project or template, the replace prompt asks first; else it saves
     /// ([`save_as_confirmed`](Self::save_as_confirmed)). The replace
     /// prompt's Replace saves. The prompt saves and asks for its action again — through
-    /// Save As for a project never saved. The recovery question restores.
+    /// Save As for a project never saved. The recovery question restores. A
+    /// notice has nothing to confirm: its OK closes it, as a Cancel.
     fn confirm_project_dialog(&mut self) {
         match self.project_dialog.take() {
             Some(ProjectDialog::SaveAs(save_as)) => {
@@ -1001,7 +1031,7 @@ impl Display {
                     .send(InputEvent::AnswerRecovery { restore: true })
                     .ok();
             }
-            None => {}
+            Some(ProjectDialog::Notice { .. }) | None => {}
         }
     }
 
@@ -1040,8 +1070,8 @@ mod tests {
     use crate::view::display::fields::TextField;
 
     use super::{
-        DialogButton, DialogKey, LIST_MAX_ROWS, SaveAs, SaveAsFocus, SaveAsHit, button_key,
-        clicked_button, field_key, save_as_key,
+        DialogButton, DialogKey, LIST_MAX_ROWS, ProjectDialog, SaveAs, SaveAsFocus, SaveAsHit,
+        button_key, clicked_button, field_key, save_as_key,
     };
 
     /// The prompt's keymap.
@@ -1052,6 +1082,23 @@ mod tests {
     /// The recovery question's keymap.
     fn recovery_key(key: Key, selected: DialogButton) -> DialogKey {
         button_key(key, selected, DialogButton::RECOVERY)
+    }
+
+    /// A notice has one button, OK, selected and going nowhere: Enter and
+    /// Esc both close it, and closing leaves no dialog behind.
+    #[test]
+    fn a_notice_closes_with_enter_or_esc() {
+        let notice = ProjectDialog::Notice {
+            title: "OPEN",
+            message: "Could not open \"Song\"".to_owned(),
+        };
+        assert_eq!(notice.buttons(), DialogButton::NOTICE);
+        assert_eq!(notice.selected(), Some(DialogButton::Ok));
+        let key = |key| button_key(key, DialogButton::Ok, DialogButton::NOTICE);
+        assert_eq!(key(Key::Enter), DialogKey::Cancel);
+        assert_eq!(key(Key::Escape), DialogKey::Cancel);
+        assert_eq!(key(Key::ArrowLeft), DialogKey::Select(DialogButton::Ok));
+        assert!(notice.back().is_none());
     }
 
     /// A button acts only when the mouse goes down and comes up on it:

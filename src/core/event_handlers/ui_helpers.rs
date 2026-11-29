@@ -45,6 +45,13 @@ impl EventHandlers {
         self.ui_event_tx.send(UiEvent::Status { message }).ok();
     }
 
+    /// Sends a message the user closes ([`UiEvent::Notice`]).
+    pub(crate) fn send_notice_ui_event(&self, title: &'static str, message: String) {
+        self.ui_event_tx
+            .send(UiEvent::Notice { title, message })
+            .ok();
+    }
+
     /// Fans out [`UiEvent::ClipRemoved`] for each of `clips`.
     pub(super) fn send_clips_removed_ui_event(&self, clips: &[ClipMetadata]) {
         for clip in clips {

@@ -5,6 +5,7 @@
 //! buttons' layout is shared with their click test
 //! ([`dialog_button_at`](Display::dialog_button_at)).
 
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
     Align2, CornerRadius, FontId, Id, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, pos2,
     vec2,
@@ -59,6 +60,12 @@ impl Display {
     /// The text's height: the name field, or the prompt's question (two
     /// lines at most).
     const DIALOG_BODY_H: f32 = 44.0 * Self::M_SCALE;
+    /// A notice's text height: four lines, as a load error can run to three
+    /// with the project's name; a longer one is cut short.
+    const DIALOG_NOTICE_BODY_H: f32 = 88.0 * Self::M_SCALE;
+    /// A line of the text, in font sizes, for how many lines a text area
+    /// holds (two in the prompts', four in a notice's).
+    const DIALOG_LINE_SPACING: f32 = 1.4;
     /// Height of Save As's destination row.
     const DIALOG_FOLDER_H: f32 = 34.0 * Self::M_SCALE;
     /// Width of the row's "Save in" label.
@@ -78,9 +85,10 @@ impl Display {
     /// Space between the prompt's buttons.
     const DIALOG_BUTTON_GAP: f32 = 8.0 * Self::M_SCALE;
 
-    /// The dialog's layout in the canvas `rect`: the prompt has a button row
-    /// under its question, Save As a folder row and a note instead.
-    fn dialog_layout(rect: Rect, with_buttons: bool) -> DialogLayout {
+    /// The dialog's layout in the canvas `rect`, its text `body_h` high: the
+    /// prompt has a button row under its question, Save As a folder row and
+    /// a note instead.
+    fn dialog_layout(rect: Rect, with_buttons: bool, body_h: f32) -> DialogLayout {
         let [button_w, button_h] = Self::DIALOG_BUTTON;
         let buttons_h = if with_buttons {
             button_h + Self::DIALOG_PAD * 0.5
@@ -93,7 +101,7 @@ impl Display {
             (Self::DIALOG_FOLDER_H, Self::DIALOG_NOTE_H)
         };
         let panel_h = Self::DIALOG_HEADER_H
-            + Self::DIALOG_BODY_H
+            + body_h
             + folder_h
             + note_h
             + buttons_h
@@ -105,7 +113,7 @@ impl Display {
                 panel.min.x + Self::DIALOG_PAD,
                 panel.min.y + Self::DIALOG_HEADER_H,
             ),
-            vec2(inner_w, Self::DIALOG_BODY_H),
+            vec2(inner_w, body_h),
         );
         let folder_row = Rect::from_min_size(pos2(body.min.x, body.max.y), vec2(inner_w, folder_h));
         let folder_label = Rect::from_min_size(
@@ -172,7 +180,7 @@ impl Display {
         let Some(ProjectDialog::SaveAs(save_as)) = &self.project_dialog else {
             return None;
         };
-        let layout = Self::dialog_layout(self.render.canvas_rect, false);
+        let layout = Self::dialog_layout(self.render.canvas_rect, false, Self::DIALOG_BODY_H);
         if save_as.template {
             return layout.body.contains(pos).then_some(SaveAsHit::Name);
         }
@@ -233,8 +241,9 @@ impl Display {
 
     /// The open dialog's button under canvas point `pos`, if any.
     pub(in crate::view::display) fn dialog_button_at(&self, pos: Pos2) -> Option<DialogButton> {
-        let row = self.project_dialog.as_ref()?.buttons();
-        let layout = Self::dialog_layout(self.render.canvas_rect, true);
+        let dialog = self.project_dialog.as_ref()?;
+        let row = dialog.buttons();
+        let layout = Self::dialog_layout(self.render.canvas_rect, true, Self::body_h(dialog));
         row.iter()
             .zip(layout.row_rects(row))
             .find_map(|(&button, rect)| rect.contains(pos).then_some(button))
@@ -269,18 +278,9 @@ impl Display {
             ProjectDialog::Recovery { name, .. } => {
                 ("RECOVERY", Self::recovery_question(name.as_deref()))
             }
+            ProjectDialog::Notice { title, message } => (*title, message.clone()),
         };
-        if let Some(selected) = dialog.selected() {
-            Self::draw_button_prompt(
-                ui.painter(),
-                rect,
-                title,
-                question,
-                dialog.buttons(),
-                selected,
-                pressed,
-            );
-        }
+        Self::draw_button_prompt(ui.painter(), rect, dialog, title, question, pressed);
     }
 
     /// Save As: the name field, the folder dropdown and its `+` — or, while
@@ -295,7 +295,7 @@ impl Display {
     /// egui focus by turns (`SaveAs::focus`), so typing lands in the one with
     /// the keyboard — neither while the dropdown or the `+` has it.
     fn show_save_as(ui: &mut Ui, rect: Rect, save_as: &mut SaveAs, new_folder_keys: &str) {
-        let layout = Self::dialog_layout(rect, false);
+        let layout = Self::dialog_layout(rect, false, Self::DIALOG_BODY_H);
         Self::draw_modal_frame(
             ui.painter(),
             rect,
@@ -512,18 +512,30 @@ impl Display {
         }
     }
 
-    /// A prompt: the `title`, the `question`, and the button `row`, the
-    /// `selected` one (Enter's) in the accent colour.
+    /// The text height of `dialog`: a notice's is taller.
+    fn body_h(dialog: &ProjectDialog) -> f32 {
+        match dialog {
+            ProjectDialog::Notice { .. } => Self::DIALOG_NOTICE_BODY_H,
+            _ => Self::DIALOG_BODY_H,
+        }
+    }
+
+    /// `dialog` as a prompt: the `title`, the `question`, and its button row,
+    /// the selected one (Enter's) in the accent colour. Nothing for a dialog
+    /// with no buttons.
     fn draw_button_prompt(
         painter: &Painter,
         rect: Rect,
+        dialog: &ProjectDialog,
         title: &str,
         question: String,
-        row: &[DialogButton],
-        selected: DialogButton,
         pressed: Option<DialogButton>,
     ) {
-        let layout = Self::dialog_layout(rect, true);
+        let Some(selected) = dialog.selected() else {
+            return;
+        };
+        let row = dialog.buttons();
+        let layout = Self::dialog_layout(rect, true, Self::body_h(dialog));
         Self::draw_modal_frame(
             painter,
             rect,
@@ -589,12 +601,17 @@ impl Display {
 
     /// A dialog's `text`, wrapped and centred down the body.
     fn draw_dialog_question(painter: &Painter, layout: &DialogLayout, text: String) {
-        let galley = painter.layout(
-            text,
-            FontId::proportional(Self::FONT_LIST),
-            theme::fg(),
-            layout.body.width(),
-        );
+        let font = FontId::proportional(Self::FONT_LIST);
+        // As many lines as the text area holds, the last cut with an
+        // ellipsis: a long name or error never spills over the title or
+        // the buttons.
+        let rows = (layout.body.height() / (Self::FONT_LIST * Self::DIALOG_LINE_SPACING)) as usize;
+        let mut job = LayoutJob::single_section(text, TextFormat::simple(font, theme::fg()));
+        job.wrap = TextWrapping {
+            max_rows: rows.max(1),
+            ..TextWrapping::wrap_at_width(layout.body.width())
+        };
+        let galley = painter.layout_job(job);
         let text_pos = pos2(
             layout.body.min.x,
             layout.body.center().y - galley.size().y * 0.5,

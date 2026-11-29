@@ -28,7 +28,7 @@ use crate::{
 #[cfg(target_os = "macos")]
 use objc2_foundation::{NSFileManager, NSURL};
 
-use super::{dto::ProjectData, smf::read_smf};
+use super::{dto::ProjectData, format::parse_project, smf::read_smf};
 
 /// The extension of the MIDI files the app writes and lists.
 const MIDI_EXTENSION: &str = "mid";
@@ -324,7 +324,7 @@ pub(crate) fn load_project_file(path: &Path) -> Result<ProjectData, Box<dyn Erro
 /// The `.stev` at `path`: its JSON as written, and the project it holds.
 fn read_project(path: &Path) -> Result<(String, ProjectData), Box<dyn Error>> {
     let json = fs::read_to_string(path)?;
-    let data = serde_json::from_str(&json)?;
+    let data = parse_project(&json)?;
     Ok((json, data))
 }
 
@@ -423,7 +423,7 @@ fn copy_project_into(path: &Path, root: &Path) -> Result<String, Box<dyn Error>>
     Ok(name)
 }
 
-/// `path`'s file name without its extension, for the footer.
+/// `path`'s file name without its extension, for a message.
 pub(crate) fn file_stem(path: &Path) -> String {
     path.file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
@@ -619,7 +619,7 @@ fn name_taken() -> io::Error {
 /// isn't `from` under a different case in the same folder (a case-only
 /// rename on a case-insensitive volume, where `to` "exists" because it is
 /// `from`).
-fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     // Only within one folder can `to` be `from` itself: across folders a
     // name differing in case is another file.
     let same_but_case = from.parent() == to.parent()
@@ -678,7 +678,10 @@ fn is_forbidden_in_name(c: char) -> bool {
 /// The first of `name(None)`, `name(Some(2))`, `name(Some(3))`, … that
 /// `taken` doesn't claim: the never-overwrite rule every export's name
 /// follows.
-fn first_free_name(name: impl Fn(Option<u32>) -> String, taken: impl Fn(&str) -> bool) -> String {
+pub(super) fn first_free_name(
+    name: impl Fn(Option<u32>) -> String,
+    taken: impl Fn(&str) -> bool,
+) -> String {
     once(None)
         .chain((2..).map(Some))
         .map(name)

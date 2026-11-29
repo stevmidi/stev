@@ -764,7 +764,7 @@ mod tests {
     };
     use crate::core::midi::message::Controller;
     use crate::core::paths::project_dir;
-    use crate::core::project::{ProjectAction, ProjectData, ProjectOrigin};
+    use crate::core::project::{PROJECT_FORMAT, ProjectAction, ProjectData, ProjectOrigin};
     use crate::core::sequencer::test_support::{clip_at, param_at, rect, stub_instrument};
     use crate::core::sequencer::{SequencerCommand, UndoStep};
     use crate::core::time::Meter;
@@ -1191,7 +1191,7 @@ mod tests {
             .ui_events
             .try_iter()
             .find_map(|event| match event {
-                UiEvent::Status { message } => Some(message),
+                UiEvent::Notice { message, .. } => Some(message),
                 UiEvent::ProjectLoaded { .. } => {
                     panic!("a failed template load replaced the project")
                 }
@@ -1199,11 +1199,40 @@ mod tests {
             })
             .expect("a failed template load says why");
         assert!(
-            status.starts_with("Could not open stev-no-template-"),
+            status.starts_with("Could not open \"stev-no-template-"),
             "{status}"
         );
         assert_eq!(h.sequencer.tracks().len(), tracks);
         assert!(record.can_undo());
+    }
+
+    /// A template saved by a newer Stev is refused in a dialog naming the
+    /// version that saved it, and the open project stays
+    /// (`620-stable-project-file.md` decision 3).
+    #[test]
+    fn a_newer_file_is_refused_in_a_notice() {
+        let mut h = harness();
+        let mut record: Record<UndoStep> = Record::new();
+        let path = std::env::temp_dir().join(format!("stev-newer-{}.stev", std::process::id()));
+        let newer = PROJECT_FORMAT + 1;
+        std::fs::write(&path, format!(r#"{{"format":{newer},"saved_by":"9.0.0"}}"#)).unwrap();
+        let tracks = h.sequencer.tracks().len();
+
+        run_command(
+            &mut h,
+            &mut record,
+            project_action(ProjectAction::NewFromTemplate { path: path.clone() }, true),
+        );
+        let notice = h.ui_events.try_iter().find_map(|event| match event {
+            UiEvent::Notice { title, message } => Some((title, message)),
+            UiEvent::ProjectLoaded { .. } => panic!("a newer file replaced the project"),
+            _ => None,
+        });
+        std::fs::remove_file(path).unwrap();
+        let (title, message) = notice.expect("a newer file says why");
+        assert_eq!(title, "OPEN");
+        assert!(message.contains("saved by Stev 9.0.0"), "{message}");
+        assert_eq!(h.sequencer.tracks().len(), tracks);
     }
 
     /// Finder opening the project already open leaves it as it is while it
@@ -1235,7 +1264,7 @@ mod tests {
         let reloaded = h
             .ui_events
             .try_iter()
-            .any(|event| matches!(event, UiEvent::Status { message } if message.starts_with("Could not open")));
+            .any(|event| matches!(event, UiEvent::Notice { message, .. } if message.starts_with("Could not open")));
         assert!(reloaded);
     }
 
@@ -1268,13 +1297,13 @@ mod tests {
             .ui_events
             .try_iter()
             .find_map(|event| match event {
-                UiEvent::Status { message } => Some(message),
+                UiEvent::Notice { message, .. } => Some(message),
                 UiEvent::UnsavedChanges { .. } => panic!("an unchanged project prompted"),
                 _ => None,
             })
             .expect("a failed open says why");
         assert!(
-            status.starts_with("Could not open stev-missing-"),
+            status.starts_with("Could not open \"stev-missing-"),
             "{status}"
         );
         assert_eq!(h.sequencer.tracks().len(), tracks - 1);
@@ -2449,10 +2478,10 @@ mod tests {
 
         assert_eq!(h.handlers.view_state(), ViewState::Clip);
         let status = h.ui_events.try_iter().find_map(|event| match event {
-            UiEvent::Status { message } => Some(message),
+            UiEvent::Notice { message, .. } => Some(message),
             _ => None,
         });
-        assert!(status.is_some_and(|status| status.starts_with("Could not open stev-gone-")));
+        assert!(status.is_some_and(|status| status.starts_with("Could not open \"stev-gone-")));
     }
 
     /// Decision 13: a write while a modal is up says why and changes

@@ -298,12 +298,13 @@ fn main() {
     let lock = take_recovery_lock();
     // With the lock held, a copy here means a crash. The offer has to be up by
     // the first frame (`archive/410-crash-recovery.md` decision 9); a copy that won't
-    // load stays for the next clean quit to delete (decision 15).
+    // load stays for the next clean quit to delete (decision 15), but for one
+    // a newer Stev wrote, which is kept under another name
+    // (`620-stable-project-file.md` decision 6).
     let offer = lock.as_ref().and_then(|_| {
         read_recovery_copy(&recovery_path()).unwrap_or_else(|e| {
             warn!("Could not read the recovery copy: {e}");
-            event_handlers
-                .send_status_ui_event(format!("Could not restore your unsaved changes: {e}"));
+            event_handlers.send_notice_ui_event("RECOVERY", e.to_string());
             None
         })
     });

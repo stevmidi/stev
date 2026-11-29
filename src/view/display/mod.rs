@@ -135,6 +135,7 @@ use pointer_state::{
 };
 pub(crate) use ui_event::{TrackLane, TrackRoute, UiEvent};
 
+use std::collections::VecDeque;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU16, AtomicU32, Ordering},
@@ -308,6 +309,9 @@ pub(crate) struct Display {
     /// The open Save As field or unsaved-changes prompt, if any — it has the
     /// keyboard while open. See `project_dialog.rs`.
     project_dialog: Option<ProjectDialog>,
+    /// Notices ([`UiEvent::Notice`]) waiting for the open dialog to close,
+    /// oldest first: one never replaces a dialog the user is in.
+    pending_notices: VecDeque<ProjectDialog>,
     /// The prompt button the mouse went down on, if it is still down: the
     /// release acts only over this same button (`clicked_button`, #45), and
     /// the button looks pressed while the pointer is on it.
@@ -548,6 +552,7 @@ impl Display {
             meter_chip: MeterChip::default(),
             knob_panel: KnobPanel::default(),
             project_dialog: None,
+            pending_notices: VecDeque::new(),
             dialog_press: None,
             project_dialog_shown: false,
             raise_main_window: false,

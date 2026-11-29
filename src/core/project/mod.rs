@@ -1,7 +1,8 @@
 //! Project persistence: serializable DTOs (`dto`), `.stev` filesystem layout
 //! (`storage`), the `.mid` reader / writer of the MIDI clip import and
 //! export (`smf`), the recent projects list (`recent`), the [`ProjectAction`]s the unsaved-changes prompt
-//! guards (`action`), the [`StagedProject`] an open with plugins hands
+//! guards (`action`), the `.stev` format version and the one reader of a
+//! project file (`format`), the [`StagedProject`] an open with plugins hands
 //! the view first (`staged`), the [`fingerprint()`] that says what counts as a
 //! change (`fingerprint`), the crash recovery copy on disk (`recovery`), and
 //! the `"storage"` thread's jobs, saves and the copy's (`writer`). Test-only:
@@ -12,6 +13,7 @@
 mod action;
 mod dto;
 mod fingerprint;
+mod format;
 mod recent;
 mod recovery;
 #[cfg(test)]
@@ -30,6 +32,8 @@ pub(crate) use dto::TrackOutputData;
 pub(crate) use dto::{ClipData, EventData};
 pub(crate) use dto::{ProjectData, ProjectSnapshot};
 pub(crate) use fingerprint::{FingerprintCache, fingerprint};
+#[cfg(test)]
+pub(crate) use format::PROJECT_FORMAT;
 pub(crate) use recent::{follow_recent, note_recent, remove_recent};
 pub(crate) use recovery::{RecoveryCopy, read_recovery_copy, recovery_path, take_recovery_lock};
 pub(crate) use smf::write_smf;

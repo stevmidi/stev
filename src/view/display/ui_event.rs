@@ -353,4 +353,13 @@ pub(crate) enum UiEvent {
         /// The text to show.
         message: String,
     },
+    /// A message too important to pass: a dialog the user closes with OK,
+    /// shown once no other project dialog is up. Why a project didn't open,
+    /// or a crash's changes weren't restored (`620-stable-project-file.md`).
+    Notice {
+        /// The dialog's title, after what it is about (`OPEN`, `RECOVERY`).
+        title: &'static str,
+        /// The text to show.
+        message: String,
+    },
 }

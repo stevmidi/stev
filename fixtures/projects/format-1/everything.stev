@@ -1,0 +1,273 @@
+{
+  "format": 1,
+  "saved_by": "0.19.0",
+  "tempo_us": 600000,
+  "meter": [
+    {
+      "bar_index": 0,
+      "numerator": 7,
+      "denominator": 8
+    }
+  ],
+  "performance_lane_key_length": "HalfBar",
+  "region_start": 1920,
+  "region_end": 9600,
+  "tracks": [
+    {
+      "output": {
+        "type": "Instrument",
+        "bundle_path": "/Library/Audio/Plug-Ins/CLAP/Example Synth.clap",
+        "plugin_id": "com.example.synth",
+        "display_name": "Example Synth",
+        "state": "bWFkZS11cCBDTEFQIHN0YXRl"
+      },
+      "volume_db": -6.5,
+      "pan": -0.25,
+      "muted": false,
+      "color": 3,
+      "name": "Lead",
+      "knobs": [
+        {
+          "param": 714
+        },
+        {},
+        {},
+        {},
+        {},
+        {
+          "param": 2001
+        },
+        {},
+        {}
+      ],
+      "clips": [
+        {
+          "start_tick": 0,
+          "region_start": 0,
+          "region_end": 1920,
+          "muted": false,
+          "swing_pct": 62,
+          "events": [
+            {
+              "tick": 0,
+              "length": 240,
+              "midi_message": [
+                144,
+                60,
+                100
+              ],
+              "muted": false
+            },
+            {
+              "tick": 60,
+              "length": 0,
+              "param_move": {
+                "param": 714,
+                "plugin": 1691313702,
+                "value": 0.25
+              },
+              "muted": false
+            },
+            {
+              "tick": 120,
+              "length": 0,
+              "midi_message": [
+                224,
+                0,
+                80
+              ],
+              "muted": false
+            },
+            {
+              "tick": 240,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                0
+              ],
+              "muted": false
+            },
+            {
+              "tick": 300,
+              "length": 0,
+              "midi_message": [
+                176,
+                1,
+                64
+              ],
+              "muted": true
+            },
+            {
+              "tick": 480,
+              "length": 0,
+              "param_move": {
+                "param": 42,
+                "plugin": 478107538,
+                "value": 0.75
+              },
+              "muted": false
+            }
+          ]
+        },
+        {
+          "start_tick": 3840,
+          "region_start": 480,
+          "region_end": 2400,
+          "muted": true,
+          "swing_pct": 50,
+          "events": [
+            {
+              "tick": 480,
+              "length": 0,
+              "midi_message": [
+                176,
+                64,
+                127
+              ],
+              "muted": false
+            },
+            {
+              "tick": 480,
+              "length": 480,
+              "midi_message": [
+                144,
+                64,
+                90
+              ],
+              "muted": false
+            },
+            {
+              "tick": 960,
+              "length": 0,
+              "midi_message": [
+                128,
+                64,
+                0
+              ],
+              "muted": false
+            },
+            {
+              "tick": 1440,
+              "length": 0,
+              "midi_message": [
+                176,
+                64,
+                0
+              ],
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "output": {
+        "type": "Instrument",
+        "bundle_path": "/Library/Audio/Plug-Ins/VST3/Example Keys.vst3",
+        "plugin_id": "ABCDEF0123456789ABCDEF0123456789",
+        "display_name": "Example Keys",
+        "state": "bWFkZS11cCBWU1QzIHN0YXRl"
+      },
+      "volume_db": 0.0,
+      "pan": 0.5,
+      "muted": false,
+      "color": 9,
+      "clips": [
+        {
+          "start_tick": 1920,
+          "region_start": 0,
+          "region_end": 960,
+          "muted": false,
+          "swing_pct": 50,
+          "events": [
+            {
+              "tick": 0,
+              "length": 960,
+              "midi_message": [
+                144,
+                48,
+                80
+              ],
+              "muted": false
+            },
+            {
+              "tick": 960,
+              "length": 0,
+              "midi_message": [
+                128,
+                48,
+                0
+              ],
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "output": {
+        "type": "MidiOut",
+        "channel": 9
+      },
+      "volume_db": -12.0,
+      "pan": 0.0,
+      "muted": true,
+      "color": 14,
+      "name": "Drums",
+      "clips": [
+        {
+          "start_tick": 0,
+          "region_start": 0,
+          "region_end": 480,
+          "muted": false,
+          "swing_pct": 50,
+          "events": [
+            {
+              "tick": 0,
+              "length": 120,
+              "midi_message": [
+                153,
+                36,
+                110
+              ],
+              "muted": false
+            },
+            {
+              "tick": 120,
+              "length": 0,
+              "midi_message": [
+                137,
+                36,
+                0
+              ],
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "output": {
+        "type": "MidiOut",
+        "channel": 3
+      },
+      "volume_db": -12.0,
+      "pan": 0.0,
+      "muted": false,
+      "color": 5,
+      "clips": []
+    }
+  ],
+  "markers": [
+    {
+      "number": 1,
+      "tick": 0,
+      "name": "Intro"
+    },
+    {
+      "number": 3,
+      "tick": 3840
+    }
+  ]
+}

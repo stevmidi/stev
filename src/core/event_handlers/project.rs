@@ -78,7 +78,7 @@ impl EventHandlers {
     }
 
     /// Load a project from disk by folder/filename: on success hand off to
-    /// `open_read_project_workflow`; on failure say why in the footer and
+    /// `open_read_project_workflow`; on failure say why in a notice and
     /// fall back to the Arranger, keeping the current project, its undo
     /// history and `saved`.
     fn open_project_workflow(
@@ -107,7 +107,7 @@ impl EventHandlers {
     /// browser opens it — a template untitled
     /// (`new_from_template_workflow`); one outside copied into the projects root first
     /// (`project::copy_project_in`), which the footer says and a shown
-    /// browser lists, then opened as that copy. A file that won't load is never copied: the footer says
+    /// browser lists, then opened as that copy. A file that won't load is never copied: a notice says
     /// why, and the open project stays.
     fn open_file_workflow(
         &self,
@@ -139,7 +139,7 @@ impl EventHandlers {
     /// mutes, the loop region), then staged or applied like any project, but
     /// untitled — with no name or file, so ⌘S
     /// asks where to save and the template is never written to. On failure
-    /// the footer says why and the open project stays.
+    /// a notice says why and the open project stays.
     fn new_from_template_workflow(
         &self,
         sequencer: &mut Sequencer,
@@ -162,10 +162,11 @@ impl EventHandlers {
         }
     }
 
-    /// A project or template `name` that couldn't be read: the footer says
-    /// why, and the open project stays, the focus with it.
+    /// A project or template `name` that couldn't be read: a dialog says
+    /// why (`620-stable-project-file.md`), and the open project stays, the
+    /// focus with it.
     fn open_failed(&self, name: &str, e: impl Display) {
-        self.send_status_ui_event(format!("Could not open {name}: {e}"));
+        self.send_notice_ui_event("OPEN", format!("Could not open \"{name}\": {e}"));
     }
 
     /// A project just read from disk: without plugins, applies it at once.

@@ -1,0 +1,91 @@
+{
+  "format": 1,
+  "saved_by": "0.19.0",
+  "tempo_us": 666667,
+  "meter": [
+    {
+      "bar_index": 0,
+      "numerator": 4,
+      "denominator": 4
+    }
+  ],
+  "performance_lane_key_length": "Bar",
+  "region_start": 0,
+  "region_end": 7680,
+  "tracks": [
+    {
+      "output": {
+        "type": "MidiOut",
+        "channel": 0
+      },
+      "volume_db": -12.0,
+      "pan": 0.0,
+      "muted": false,
+      "color": 0,
+      "clips": [
+        {
+          "start_tick": 0,
+          "region_start": 0,
+          "region_end": 1920,
+          "muted": false,
+          "swing_pct": 50,
+          "events": [
+            {
+              "tick": 0,
+              "length": 480,
+              "midi_message": [
+                144,
+                60,
+                100
+              ],
+              "muted": false
+            },
+            {
+              "tick": 480,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                0
+              ],
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "output": {
+        "type": "MidiOut",
+        "channel": 1
+      },
+      "volume_db": -12.0,
+      "pan": 0.0,
+      "muted": false,
+      "color": 1,
+      "clips": []
+    },
+    {
+      "output": {
+        "type": "MidiOut",
+        "channel": 2
+      },
+      "volume_db": -12.0,
+      "pan": 0.0,
+      "muted": false,
+      "color": 2,
+      "clips": []
+    },
+    {
+      "output": {
+        "type": "MidiOut",
+        "channel": 3
+      },
+      "volume_db": -12.0,
+      "pan": 0.0,
+      "muted": false,
+      "color": 3,
+      "clips": []
+    }
+  ]
+}

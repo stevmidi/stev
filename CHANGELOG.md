@@ -12,13 +12,30 @@ minor version (0.1 → 0.2); a release of fixes only bumps the patch version
 - **A project file stops loading the same way**: a `.stev` saved by an earlier
   version no longer opens, or opens with something lost or changed. New fields
   that older files simply don't have are not breaking; renamed or removed
-  fields are (`docs/060-persistence.md`).
+  fields are (`docs/060-persistence.md`). A new project format isn't breaking
+  either, as older files still open, but each one is listed under **Changed**
+  as "Projects saved by this version need Stev x.y or later"
+  (`docs/620-stable-project-file.md`).
 - **A change a fork has to deal with**: a large rename or module move, or a new
   ground rule in `AGENTS.md`.
 
 Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
+
+### Added
+
+- A project saved by a newer version of Stev no longer opens in part, losing
+  what this version doesn't know on the next save. Stev now says which version
+  saved it and asks you to update. Unsaved changes a newer Stev left after a
+  crash are kept as `recovery-<version>.json` beside the settings, never
+  deleted or replaced, with how to get them back.
+
+### Changed
+
+- When a project can't be opened, or a crash's unsaved changes can't be
+  restored, Stev says why in a dialog you close with OK, instead of a footer
+  message that passes before you can read it.
 
 ## [0.18.0] - 2026-11-28
 

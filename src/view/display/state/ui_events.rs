@@ -9,8 +9,19 @@ use crate::models::track::TrackShift;
 use super::*;
 
 impl Display {
-    /// Applies every pending `UiEvent` from the sequencer.
+    /// Applies every pending `UiEvent` from the sequencer, then shows the
+    /// oldest waiting notice once nothing has the keyboard: no project
+    /// dialog, no rename or chip being typed in, no overlay. A notice never
+    /// cuts into what the user is doing.
     pub(in crate::view::display) fn handle_ui_events(&mut self) {
+        self.drain_ui_events();
+        if !self.keyboard_taken() {
+            self.project_dialog = self.pending_notices.pop_front();
+        }
+    }
+
+    /// Applies every pending `UiEvent` from the sequencer.
+    fn drain_ui_events(&mut self) {
         while let Ok(event) = self.ui_event_rx.try_recv() {
             match event {
                 UiEvent::TrackSelected { track_idx } => {
@@ -21,6 +32,10 @@ impl Display {
                 }
                 UiEvent::Status { message } => {
                     self.render.status = Some(StatusMessage::new(message));
+                }
+                UiEvent::Notice { title, message } => {
+                    self.pending_notices
+                        .push_back(ProjectDialog::Notice { title, message });
                 }
                 UiEvent::MarkersChanged { markers } => self.follow_markers(markers),
                 // The lane is the selected row, so no track is: the change
