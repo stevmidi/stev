@@ -15,6 +15,7 @@ use super::Display;
 use super::browser::BrowserCategory;
 use super::event_shape::EventShape;
 use super::output_menu::OutputMenuHit;
+use super::rendering::GutterControl;
 use super::settings::keyboard_tab::{KEYBOARD_TAB_ROW, chords_label};
 
 /// A clickable control under the pointer: what shows the pointing hand,
@@ -92,12 +93,15 @@ impl Display {
             Some(HoveredControl::KeyboardChip)
         } else if self.is_pointer_on_browser_toggle() {
             Some(HoveredControl::BrowserToggle)
-        } else if self.is_pointer_on_clip_lane_switch() || self.is_pointer_on_key_length_switch() {
+        } else if self.is_pointer_on_clip_lane_switch() {
             Some(HoveredControl::LaneSwitch)
-        } else if self.is_pointer_on_launch_quantize() {
-            Some(HoveredControl::LaunchQuantize(
-                self.performance_lane_launch_quantize(),
-            ))
+        } else if let Some(control) = self.gutter_switch_under_pointer() {
+            Some(match control {
+                GutterControl::KeyLength(_) => HoveredControl::LaneSwitch,
+                GutterControl::LaunchQuantize => {
+                    HoveredControl::LaunchQuantize(self.performance_lane_launch_quantize())
+                }
+            })
         } else {
             self.browser_category_plus_under_pointer()
                 .and_then(BrowserCategory::plus_action)

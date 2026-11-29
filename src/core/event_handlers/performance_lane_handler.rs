@@ -75,11 +75,10 @@ impl EventHandlers {
             return;
         }
         let target_tick = key_tick(meter, length, key_index);
-        // Running off a beat with launch quantize on, the press waits for
-        // the next one, which the tick pump plays as the key's start
-        // (`land_due_jump`). On a beat it jumps now, and stopped there is no
-        // beat to keep. With it off, it jumps now wherever playback is
-        // (`610` § Turning it off), dropping a jump left waiting (`press`).
+        // Running off a beat, the press waits for the next one, which the
+        // tick pump plays as the key's start (`land_due_jump`); on a beat,
+        // stopped, or with launch quantize off (`610` § Turning it off) it
+        // jumps now, and `press` drops any jump left waiting.
         let quantize = sequencer.performance_lane_launch_quantize();
         let playback_tick = sequencer.playback_tick();
         let lane = sequencer.performance_lane_mut();

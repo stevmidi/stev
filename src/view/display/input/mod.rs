@@ -35,6 +35,7 @@ pub(super) use midi_drag::DragPointer;
 
 use self::gestures::past_drag_threshold;
 use super::browser::BrowserPress;
+use super::rendering::GutterControl;
 use super::settings::is_settings_chord;
 use super::settings::keyboard_tab::is_keyboard_tab_key;
 
@@ -336,21 +337,20 @@ impl Display {
         // track); the performance lane's doesn't.
         if in_header_column {
             // The gutter's `Bar` / `½` / `Beat` pick how far a lane key
-            // jumps, and nothing else: no arming, no selection, no focus
-            // change (`archive/510-performance-lane-keyboard.md` § Step 1b).
-            if let Some(length) = self.key_length_label_at(x, y) {
-                self.input_event_tx
-                    .send(InputEvent::SetPerformanceLaneKeyLength(length))
-                    .ok();
-                return true;
-            }
-            // The gutter's `Q` turns launch quantize on or off, and nothing
-            // else, as the key-length labels (`610` § Turning it off).
-            if self.is_on_launch_quantize_label(x, y) {
-                let on = !self.performance_lane_launch_quantize();
-                self.input_event_tx
-                    .send(InputEvent::SetPerformanceLaneLaunchQuantize(on))
-                    .ok();
+            // jumps and its `Q` turns launch quantize on or off, and nothing
+            // else: no arming, no selection, no focus change
+            // (`archive/510-performance-lane-keyboard.md` § Step 1b, `610`
+            // § Turning it off).
+            if let Some(control) = self.gutter_control_at(x, y) {
+                let event = match control {
+                    GutterControl::KeyLength(length) => {
+                        InputEvent::SetPerformanceLaneKeyLength(length)
+                    }
+                    GutterControl::LaunchQuantize => InputEvent::SetPerformanceLaneLaunchQuantize(
+                        !self.performance_lane_launch_quantize(),
+                    ),
+                };
+                self.input_event_tx.send(event).ok();
                 return true;
             }
             let performance_lane_hit = self.performance_lane_hit_at(y);

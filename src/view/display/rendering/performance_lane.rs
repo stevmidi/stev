@@ -54,22 +54,33 @@ const HELD_KEY_WASH: f32 = 0.25;
 /// stands out inside it. Tune by eye.
 const KEYBED_WINDOW_WASH: f32 = 0.1;
 
-/// The gap between the key-length labels' slot (all three, `½` included, so
-/// the `Q` never moves with the meter) and the `Q`.
-const LAUNCH_QUANTIZE_GAP: f32 = 14.0;
+/// A control in the lane's gutter: a key-length label (`Bar`, `½`,
+/// `Beat`), which picks how far a key jumps, or the `Q`, which turns launch
+/// quantize on or off (`610-launch-quantize.md` § Turning it off). A click
+/// on one does that and nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::view::display) enum GutterControl {
+    /// A key-length label.
+    KeyLength(KeyLength),
+    /// The launch-quantize `Q`.
+    LaunchQuantize,
+}
 
-/// The `Q` cell's width: its text and the room after it.
-const LAUNCH_QUANTIZE_W: f32 = 22.0;
-
-/// A gutter label's cell: its text and the room after it, so a cell's width
-/// is what a click on it takes (`key_length_labels`).
-fn key_length_label(length: KeyLength) -> (&'static str, f32) {
-    match length {
-        KeyLength::Bar => ("Bar", 32.0),
-        KeyLength::HalfBar => ("½", 22.0),
-        KeyLength::Beat => ("Beat", 36.0),
+impl GutterControl {
+    /// Its text and its cell's width: the text and the room after it, so a
+    /// cell's width is what a click on it takes (`gutter_controls`).
+    fn label(self) -> (&'static str, f32) {
+        match self {
+            GutterControl::KeyLength(KeyLength::Bar) => ("Bar", 32.0),
+            GutterControl::KeyLength(KeyLength::HalfBar) => ("½", 22.0),
+            GutterControl::KeyLength(KeyLength::Beat) => ("Beat", 36.0),
+            GutterControl::LaunchQuantize => ("Q", 22.0),
+        }
     }
 }
+
+/// The gap between the key-length labels' slot and the `Q`.
+const LAUNCH_QUANTIZE_GAP: f32 = 14.0;
 
 impl Display {
     /// Draws the performance-lane row (above track 1), from
@@ -109,8 +120,7 @@ impl Display {
                 accent,
             );
         }
-        self.draw_key_length_labels(painter);
-        self.draw_launch_quantize_label(painter);
+        self.draw_gutter_controls(painter);
 
         let content = Rect::from_x_y_ranges(
             self.content_origin_x()..=self.content_right_x(),
@@ -201,140 +211,118 @@ impl Display {
         );
     }
 
-    /// The gutter's label row this frame: zero-width at the labels' left
-    /// edge, the lane's height.
-    fn gutter_label_row(&self) -> Rect {
+    /// The gutter's controls this frame, each with the cell a click on it
+    /// takes: shared by the drawing, the hover and the click, as
+    /// `arranger_layout` is for the row.
+    fn gutter_controls(&self) -> Vec<(GutterControl, Rect)> {
         let layout = self.arranger_layout();
-        Rect::from_min_size(
+        let row = Rect::from_min_size(
             pos2(
                 self.render.canvas_rect.min.x + Self::TRACK_HEADER_INNER_PAD_X,
                 layout.performance_lane_top,
             ),
             vec2(0.0, layout.performance_lane_h),
-        )
-    }
-
-    /// The gutter's key-length labels this frame, each with the cell a click
-    /// on it takes: shared by the drawing and the hit test, as
-    /// `arranger_layout` is for the row.
-    fn key_length_labels(&self) -> Vec<(KeyLength, Rect)> {
-        key_length_labels(self.meter(), self.gutter_label_row())
-    }
-
-    /// Whether `(x, y)` is on the gutter's `Q`. Arranger only: a click on it
-    /// turns launch quantize on or off and does nothing else
-    /// (`610-launch-quantize.md` § Turning it off).
-    pub(in crate::view::display) fn is_on_launch_quantize_label(&self, x: f32, y: f32) -> bool {
-        cell_holds(launch_quantize_cell(self.gutter_label_row()), pos2(x, y))
-    }
-
-    /// Whether the pointer is on the gutter's `Q`: its pointing hand and its
-    /// footer hint.
-    pub(in crate::view::display) fn is_pointer_on_launch_quantize(&mut self) -> bool {
-        self.in_pane(Pane::Arranger, |display| {
-            display
-                .canvas_pointer()
-                .map(|p| display.is_on_launch_quantize_label(p.x, p.y))
-        })
-        .unwrap_or(false)
-    }
-
-    /// Draws the gutter's `Q`, `accent` while launch quantize is on, `fg`
-    /// under the pointer and `fg_dim` otherwise (`toggle_icon_color`).
-    fn draw_launch_quantize_label(&self, painter: &Painter) {
-        let cell = launch_quantize_cell(self.gutter_label_row());
-        let hovered = self.canvas_pointer().is_some_and(|p| cell_holds(cell, p));
-        painter.text(
-            pos2(cell.left(), cell.center().y),
-            Align2::LEFT_CENTER,
-            "Q",
-            FontId::proportional(theme::FONT_SIZE_TL),
-            toggle_icon_color(self.performance_lane_launch_quantize(), hovered),
         );
+        gutter_controls(self.meter(), row)
     }
 
-    /// The key length whose gutter label holds `(x, y)`, if any. Arranger
-    /// only: a click on it picks that length and does nothing else
-    /// (`archive/510-performance-lane-keyboard.md` § Step 1b decision 3).
-    pub(in crate::view::display) fn key_length_label_at(
+    /// The gutter control holding `(x, y)`, if any. Arranger only.
+    pub(in crate::view::display) fn gutter_control_at(
         &self,
         x: f32,
         y: f32,
-    ) -> Option<KeyLength> {
-        key_length_label_in(&self.key_length_labels(), pos2(x, y))
+    ) -> Option<GutterControl> {
+        gutter_control_in(&self.gutter_controls(), pos2(x, y))
     }
 
-    /// Whether the pointer is on a gutter label a click would switch to:
-    /// not the length that plays. Its pointing hand.
-    pub(in crate::view::display) fn is_pointer_on_key_length_switch(&mut self) -> bool {
-        let playing = self.performance_lane_key_length().in_meter(self.meter());
+    /// Whether `control` is lit: the key length that plays in the meter (in
+    /// an odd meter `Beat` when `½` is the stored choice), or the `Q` while
+    /// launch quantize is on.
+    fn is_lit(&self, control: GutterControl) -> bool {
+        match control {
+            GutterControl::KeyLength(length) => {
+                length == self.performance_lane_key_length().in_meter(self.meter())
+            }
+            GutterControl::LaunchQuantize => self.performance_lane_launch_quantize(),
+        }
+    }
+
+    /// The gutter control under the pointer that a click would change: a
+    /// key length that isn't the one playing, or the `Q`. Its pointing hand
+    /// and, for the `Q`, its footer hint.
+    pub(in crate::view::display) fn gutter_switch_under_pointer(
+        &mut self,
+    ) -> Option<GutterControl> {
         self.in_pane(Pane::Arranger, |display| {
             display
                 .canvas_pointer()
-                .and_then(|p| display.key_length_label_at(p.x, p.y))
+                .and_then(|p| display.gutter_control_at(p.x, p.y))
         })
-        .is_some_and(|length| length != playing)
+        .filter(|&control| control == GutterControl::LaunchQuantize || !self.is_lit(control))
     }
 
-    /// Draws `Bar`, `½` and `Beat` in the gutter, coloured as the piano
-    /// roll's lane switch is (`toggle_icon_color`): the length that plays
-    /// `accent`, one under the pointer `fg`, the rest `fg_dim`. In an odd
-    /// meter `½` isn't drawn, and `Beat` is lit if `½` is the stored choice.
-    fn draw_key_length_labels(&self, painter: &Painter) {
-        let playing = self.performance_lane_key_length().in_meter(self.meter());
-        let labels = self.key_length_labels();
+    /// Draws the gutter's controls, coloured as the piano roll's lane switch
+    /// is (`toggle_icon_color`): lit ones (`is_lit`) `accent`, one under the
+    /// pointer `fg`, the rest `fg_dim`.
+    fn draw_gutter_controls(&self, painter: &Painter) {
+        let controls = self.gutter_controls();
         let hovered = self
             .canvas_pointer()
-            .and_then(|p| key_length_label_in(&labels, p));
+            .and_then(|p| gutter_control_in(&controls, p));
         let font = FontId::proportional(theme::FONT_SIZE_TL);
-        for (length, cell) in labels {
+        for (control, cell) in controls {
             painter.text(
                 pos2(cell.left(), cell.center().y),
                 Align2::LEFT_CENTER,
-                key_length_label(length).0,
+                control.label().0,
                 font.clone(),
-                toggle_icon_color(length == playing, hovered == Some(length)),
+                toggle_icon_color(self.is_lit(control), hovered == Some(control)),
             );
         }
     }
 }
 
-/// The gutter's key-length labels laid out left to right from `row`'s left
-/// edge, each cell `row`'s height and its label's width
-/// (`key_length_label`): `Bar`, `½` where `meter` offers half a bar
-/// (`KeyLength::is_offered`), `Beat`.
-fn key_length_labels(meter: Meter, row: Rect) -> Vec<(KeyLength, Rect)> {
+/// The gutter's controls laid out left to right from `row`'s left edge, each
+/// cell `row`'s height and its label's width (`GutterControl::label`):
+/// `Bar`, `½` where `meter` offers half a bar (`KeyLength::is_offered`),
+/// `Beat`, then past a gap the `Q`, placed after the room all three lengths
+/// take so it doesn't move when `½` goes in an odd meter.
+fn gutter_controls(meter: Meter, row: Rect) -> Vec<(GutterControl, Rect)> {
+    let cell = |left: f32, control: GutterControl| {
+        let w = control.label().1;
+        (
+            control,
+            Rect::from_x_y_ranges(left..=left + w, row.y_range()),
+        )
+    };
     let mut left = row.left();
-    KeyLength::ALL
+    let mut controls: Vec<(GutterControl, Rect)> = KeyLength::ALL
         .into_iter()
         .filter(|length| length.is_offered(meter))
         .map(|length| {
-            let w = key_length_label(length).1;
-            let cell = Rect::from_x_y_ranges(left..=left + w, row.y_range());
-            left += w;
-            (length, cell)
+            let control = cell(left, GutterControl::KeyLength(length));
+            left = control.1.right();
+            control
         })
-        .collect()
-}
-
-/// The `Q` cell in `row`: past the slot all three key-length labels take,
-/// so it stays put in an odd meter, where `½` isn't drawn.
-fn launch_quantize_cell(row: Rect) -> Rect {
-    let labels_w: f32 = KeyLength::ALL
+        .collect();
+    let lengths_w: f32 = KeyLength::ALL
         .into_iter()
-        .map(|length| key_length_label(length).1)
+        .map(|length| GutterControl::KeyLength(length).label().1)
         .sum();
-    let left = row.left() + labels_w + LAUNCH_QUANTIZE_GAP;
-    Rect::from_x_y_ranges(left..=left + LAUNCH_QUANTIZE_W, row.y_range())
+    controls.push(cell(
+        row.left() + lengths_w + LAUNCH_QUANTIZE_GAP,
+        GutterControl::LaunchQuantize,
+    ));
+    controls
 }
 
-/// The length whose cell of `labels` holds `pos`. A cell's right edge
+/// The control whose cell of `controls` holds `pos`. A cell's right edge
 /// belongs to the next one.
-fn key_length_label_in(labels: &[(KeyLength, Rect)], pos: Pos2) -> Option<KeyLength> {
-    labels
+fn gutter_control_in(controls: &[(GutterControl, Rect)], pos: Pos2) -> Option<GutterControl> {
+    controls
         .iter()
         .find(|&&(_, cell)| cell_holds(cell, pos))
-        .map(|&(length, _)| length)
+        .map(|&(control, _)| control)
 }
 
 /// Whether `cell` holds `pos`, its right and bottom edges left out, so
@@ -452,10 +440,29 @@ mod tests {
         Rect::from_min_size(pos2(12.0, 100.0), vec2(0.0, 24.0))
     }
 
+    /// The gutter's key-length cells in `meter`, the `Q` left out.
+    fn key_length_cells(meter: Meter) -> Vec<(KeyLength, Rect)> {
+        gutter_controls(meter, gutter_row())
+            .into_iter()
+            .filter_map(|(control, cell)| match control {
+                GutterControl::KeyLength(length) => Some((length, cell)),
+                GutterControl::LaunchQuantize => None,
+            })
+            .collect()
+    }
+
+    /// The `Q`'s cell in `meter`.
+    fn q_cell(meter: Meter) -> Rect {
+        let controls = gutter_controls(meter, gutter_row());
+        let (control, cell) = *controls.last().unwrap();
+        assert_eq!(control, GutterControl::LaunchQuantize, "the Q comes last");
+        cell
+    }
+
     #[test]
     fn the_gutter_shows_bar_half_and_beat_in_an_even_meter() {
         for meter in [Meter::FOUR_FOUR, Meter::new(6, 8).unwrap()] {
-            let labels = key_length_labels(meter, gutter_row());
+            let labels = key_length_cells(meter);
             let lengths: Vec<KeyLength> = labels.iter().map(|&(length, _)| length).collect();
             assert_eq!(lengths, KeyLength::ALL);
             // Side by side from the row's left edge, each the row's height.
@@ -474,7 +481,7 @@ mod tests {
     #[test]
     fn the_gutter_drops_the_half_bar_in_an_odd_meter() {
         for meter in [Meter::new(3, 4).unwrap(), Meter::new(7, 8).unwrap()] {
-            let labels = key_length_labels(meter, gutter_row());
+            let labels = key_length_cells(meter);
             let lengths: Vec<KeyLength> = labels.iter().map(|&(length, _)| length).collect();
             assert_eq!(lengths, [KeyLength::Bar, KeyLength::Beat]);
             assert_eq!(
@@ -486,51 +493,33 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_label_finds_its_length() {
-        let labels = key_length_labels(Meter::FOUR_FOUR, gutter_row());
-        let at = |x, y| key_length_label_in(&labels, pos2(x, y));
-        let (bar, half, beat) = (labels[0].1, labels[1].1, labels[2].1);
-        assert_eq!(at(bar.left(), 112.0), Some(KeyLength::Bar));
-        assert_eq!(at(half.center().x, 101.0), Some(KeyLength::HalfBar));
+    fn a_click_on_a_label_finds_its_control() {
+        let controls = gutter_controls(Meter::FOUR_FOUR, gutter_row());
+        let at = |x, y| gutter_control_in(&controls, pos2(x, y));
+        let (bar, half, beat, q) = (controls[0].1, controls[1].1, controls[2].1, controls[3].1);
+        let length = |length| Some(GutterControl::KeyLength(length));
+        assert_eq!(at(bar.left(), 112.0), length(KeyLength::Bar));
+        assert_eq!(at(half.center().x, 101.0), length(KeyLength::HalfBar));
         assert_eq!(
             at(bar.right(), 112.0),
-            Some(KeyLength::HalfBar),
+            length(KeyLength::HalfBar),
             "an edge is the next cell's"
         );
-        assert_eq!(at(beat.right() - 0.5, 123.5), Some(KeyLength::Beat));
-        assert_eq!(
-            at(beat.right(), 112.0),
-            None,
-            "past the last label: arms the lane"
-        );
+        assert_eq!(at(beat.right() - 0.5, 123.5), length(KeyLength::Beat));
+        assert_eq!(at(beat.right(), 112.0), None, "the gap before the Q");
+        assert_eq!(at(q.left(), 112.0), Some(GutterControl::LaunchQuantize));
+        assert_eq!(at(q.right(), 112.0), None, "past the Q: arms the lane");
         assert_eq!(at(11.0, 112.0), None, "left of the labels, over the marker");
         assert_eq!(at(half.center().x, 99.0), None, "above the row");
         assert_eq!(at(half.center().x, 124.0), None, "below the row");
     }
 
     #[test]
-    fn the_q_sits_past_the_labels_in_every_meter() {
-        let q = launch_quantize_cell(gutter_row());
-        for meter in [Meter::FOUR_FOUR, Meter::new(3, 4).unwrap()] {
-            let labels = key_length_labels(meter, gutter_row());
-            let last = labels.last().unwrap().1;
-            assert!(q.left() > last.right(), "a gap before the Q in {meter:?}");
-            assert!(
-                labels
-                    .iter()
-                    .all(|&(_, cell)| !cell_holds(cell, q.center()))
-            );
-        }
-        assert_eq!(q.y_range(), gutter_row().y_range());
-        assert!(cell_holds(q, pos2(q.left(), 112.0)));
-        assert!(
-            !cell_holds(q, pos2(q.right(), 112.0)),
-            "the right edge is out"
-        );
-        assert!(
-            !cell_holds(q, pos2(q.left() - 1.0, 112.0)),
-            "the gap is no one's"
-        );
+    fn the_q_stays_put_when_the_half_bar_goes() {
+        let q = q_cell(Meter::FOUR_FOUR);
+        assert_eq!(q, q_cell(Meter::new(3, 4).unwrap()));
+        let beat = key_length_cells(Meter::FOUR_FOUR)[2].1;
+        assert!(q.left() > beat.right(), "a gap before the Q");
     }
 
     #[test]

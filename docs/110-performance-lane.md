@@ -228,20 +228,12 @@ launch quantize, nothing else. Key files:
   pointer `fg`, the rest `fg_dim`, with the pointing hand on a label that
   would switch (`HoveredControl::LaneSwitch`, no footer hint). In an odd meter
   `½` isn't drawn (the other two close up) and `Beat` is lit when `½` is the
-  stored choice. One pure layout (`key_length_labels`, each cell its label's
+  stored choice. One pure layout of the gutter's controls (`gutter_controls`, a `GutterControl` each, the `Q` included, each cell its label's
   width and the row's height) serves the drawing and the hit test
-  (`Display::key_length_label_at`). A click on a label picks that length and
+  (`Display::gutter_control_at`). A click on a label picks that length and
   does nothing else: it doesn't arm or disarm the lane, select anything or move
   the focus (checked first in `handle_mouse_click`'s header-column branch); a
-  click anywhere else on the row arms as before. No key and no keymap action.
-- **The gutter's `Q`**: launch quantize (`610` § Turning it off), right of
-  the key-length labels past a gap, at a fixed place (`launch_quantize_cell`
-  leaves room for all three labels, so it doesn't move when `½` goes in an
-  odd meter). In the accent while on, `fg` under the pointer and `fg_dim`
-  otherwise (`toggle_icon_color`), with the pointing hand and a footer hint
-  saying what a press does now (`HoveredControl::LaunchQuantize`). A click
-  turns it on or off (`InputEvent::SetPerformanceLaneLaunchQuantize`) and,
-  as a key-length label, does nothing else. `draw_timeline` starts the
+  click anywhere else on the row arms as before. No key and no keymap action. `draw_timeline` starts the
   arranger's in-lane grid lines under the row (`ArrangerLayout::lanes_top`), so
   no bar or beat line crosses the lane; the key edges, every beat, are the lines
   there. Each key (white or black by `key_pitch_class`, key 0 a C; unnamed
@@ -274,6 +266,14 @@ launch quantize, nothing else. Key files:
   (`Hand::note_on`, the home notes only), where its press landed unless the
   cursor or the buttons have moved the hand since (every copy on screen lit until `560` phase 2). Unarmed, held keys light nothing
   in the lane.
+- **The gutter's `Q`**: launch quantize (`610` § Turning it off), right of
+  the key-length labels past a gap, at a fixed place (`gutter_controls`
+  leaves room for all three labels, so it doesn't move when `½` goes in an
+  odd meter). In the accent while on, `fg` under the pointer and `fg_dim`
+  otherwise (`toggle_icon_color`), with the pointing hand and a footer hint
+  saying what a press does now (`HoveredControl::LaunchQuantize`). A click
+  turns it on or off (`InputEvent::SetPerformanceLaneLaunchQuantize`) and,
+  as a key-length label, does nothing else.
 - **The lit hand** (`570-lane-octave-buttons.md` § 4): the keys the
   player's hand is on get a fainter wash over their span above the strip
   (`KEYBED_WINDOW_WASH`, under a held key's), armed only, as held keys are:

@@ -23,6 +23,8 @@ mod piano_keys;
 mod timeline;
 mod wheel_lane;
 
+pub(in crate::view::display) use performance_lane::GutterControl;
+
 #[cfg(target_os = "macos")]
 use std::io::Write;
 use std::time::{Duration, Instant};
