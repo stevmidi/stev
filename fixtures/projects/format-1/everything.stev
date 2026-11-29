@@ -10,6 +10,7 @@
     }
   ],
   "performance_lane_key_length": "HalfBar",
+  "performance_lane_launch_quantize": false,
   "region_start": 1920,
   "region_end": 9600,
   "tracks": [

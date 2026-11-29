@@ -31,6 +31,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
   crash are kept as `recovery-<version>.json` beside the settings, never
   deleted or replaced, with how to get them back.
 
+- Launch quantize on the performance lane can be turned off with the `Q` in
+  the lane's gutter: a press while playing then jumps to its key at once
+  instead of waiting for the next beat. `Space` still stops on the beat, and
+  a marker recall still waits for it. Saved with the project; on by default.
+
 ### Changed
 
 - When a project can't be opened, or a crash's unsaved changes can't be

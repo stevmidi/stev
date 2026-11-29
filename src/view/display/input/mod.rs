@@ -344,6 +344,15 @@ impl Display {
                     .ok();
                 return true;
             }
+            // The gutter's `Q` turns launch quantize on or off, and nothing
+            // else, as the key-length labels (`610` § Turning it off).
+            if self.is_on_launch_quantize_label(x, y) {
+                let on = !self.performance_lane_launch_quantize();
+                self.input_event_tx
+                    .send(InputEvent::SetPerformanceLaneLaunchQuantize(on))
+                    .ok();
+                return true;
+            }
             let performance_lane_hit = self.performance_lane_hit_at(y);
             let track_idx = (!performance_lane_hit)
                 .then(|| self.track_idx_at(y))

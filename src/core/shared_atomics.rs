@@ -360,6 +360,13 @@ pub(crate) struct SharedAtomics {
     /// draw the keys and the gutter's labels (`archive/510-performance-lane-keyboard.md`
     /// § Step 1b).
     pub(crate) performance_lane_key_length: Arc<AtomicU8>,
+    /// Whether a performance-lane press while running waits for the next
+    /// beat (launch quantize, `610-launch-quantize.md`), else jumps at once.
+    /// Written by the `"sequencer"` thread
+    /// (`Sequencer::set_performance_lane_launch_quantize`), the atomic being
+    /// the source of truth as `performance_lane_key_length` is; read by the
+    /// view to draw the gutter's `Q` (`610` § Turning it off).
+    pub(crate) performance_lane_launch_quantize: Arc<AtomicBool>,
     /// The player's hand on the performance lane, as
     /// [`Hand::to_bits`](crate::models::performance_lane::Hand::to_bits): the
     /// keybed size and where its notes land along the timeline. Written by

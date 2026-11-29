@@ -3,8 +3,8 @@
 A reserved row in the arranger, above track 1, that arms the physical MIDI keyboard
 for jump triggering (a bar, half a bar or a beat a key) instead of normal note
 capture. Played live; `/` renders what was played into ordinary clips at the
-arranger cursor (`archive/520-performance-capture.md`). Saved: the key length, nothing
-else. Key files:
+arranger cursor (`archive/520-performance-capture.md`). Saved: the key length and
+launch quantize, nothing else. Key files:
 `src/models/performance_lane.rs`, `src/core/sequencer/performance_lane.rs`,
 `src/core/event_handlers/performance_lane_handler.rs`,
 `src/view/display/rendering/arranger.rs`.
@@ -23,8 +23,9 @@ else. Key files:
   the lane. No trigger is drawn on the lane or saved: the lane keeps its
   **run** (the presses since playback started, in memory), and `/` renders it
   from the arrangement and inserts the result at the arranger cursor, one
-  undoable edit. `ProjectData` (`060`) carries one performance-lane field,
-  the key length (`performance_lane_key_length`). Don't add trigger data,
+  undoable edit. `ProjectData` (`060`) carries two performance-lane fields,
+  the key length (`performance_lane_key_length`) and launch quantize
+  (`performance_lane_launch_quantize`). Don't add trigger data,
   stored performances or per-trigger drawing to the lane (a first design kept
   performances on eight pads, with a piano roll and a replay; it was removed
   because a stored path drifts with the arrangement, `520` § Why the pads
@@ -165,6 +166,17 @@ else. Key files:
   target was set at the press). Nothing shows a press waiting: the held key
   already lights. A marker recall while running waits the same way, through
   the same waiting jump (`jump_now` with no press), landing when playback is as far into a beat as the marker (`in_beat_phase`), so an off-beat marker keeps the beat too, joining no run (`600` decision 4).
+  **Launch quantize can be turned off** (`610` § Turning it off), with the
+  gutter's `Q` (§ Rendering): a press while running then jumps at once
+  wherever playback is, as the press that starts the transport does, and
+  drops a jump left waiting (a marker recall's, which still waits); the
+  run records it where it jumped, so a take keeps the presses' own timing.
+  The stop on the beat below is unchanged. Owned by the sequencer
+  (`Sequencer::set_performance_lane_launch_quantize`, from
+  `SequencerCommand::SetPerformanceLaneLaunchQuantize`), mirrored to the
+  view through `SharedAtomics::performance_lane_launch_quantize`, saved with
+  the project as the key length is (on for an older project, a new one and
+  a template), counted as unsaved and not an undo step.
   Before `610` a press while running was a phase jump (`archive/550-phase-jumps.md`):
   the key plus the press's offset from the nearest beat, so the same key
   started early or late by the press's timing.
@@ -221,7 +233,15 @@ else. Key files:
   (`Display::key_length_label_at`). A click on a label picks that length and
   does nothing else: it doesn't arm or disarm the lane, select anything or move
   the focus (checked first in `handle_mouse_click`'s header-column branch); a
-  click anywhere else on the row arms as before. No key and no keymap action. `draw_timeline` starts the
+  click anywhere else on the row arms as before. No key and no keymap action.
+- **The gutter's `Q`**: launch quantize (`610` § Turning it off), right of
+  the key-length labels past a gap, at a fixed place (`launch_quantize_cell`
+  leaves room for all three labels, so it doesn't move when `½` goes in an
+  odd meter). In the accent while on, `fg` under the pointer and `fg_dim`
+  otherwise (`toggle_icon_color`), with the pointing hand and a footer hint
+  saying what a press does now (`HoveredControl::LaunchQuantize`). A click
+  turns it on or off (`InputEvent::SetPerformanceLaneLaunchQuantize`) and,
+  as a key-length label, does nothing else. `draw_timeline` starts the
   arranger's in-lane grid lines under the row (`ArrangerLayout::lanes_top`), so
   no bar or beat line crosses the lane; the key edges, every beat, are the lines
   there. Each key (white or black by `key_pitch_class`, key 0 a C; unnamed

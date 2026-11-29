@@ -179,6 +179,11 @@ pub(crate) struct Sequencer {
     /// view (`SharedAtomics::performance_lane_key_length`). Saved with the
     /// project; not an undo step (`archive/510-performance-lane-keyboard.md` § Step 1b).
     pub(super) performance_lane_key_length: Arc<AtomicU8>,
+    /// Whether a lane press while running waits for the next beat (launch
+    /// quantize) or jumps at once, shared with the view
+    /// (`SharedAtomics::performance_lane_launch_quantize`). Saved with the
+    /// project; not an undo step (`610-launch-quantize.md` § Turning it off).
+    pub(super) performance_lane_launch_quantize: Arc<AtomicBool>,
     /// The player's hand on the lane (`Hand::to_bits`), shared with the view
     /// (`SharedAtomics::performance_lane_hand`): placed around the cursor
     /// at every cursor move, a meter, key length or keybed size change and
@@ -226,6 +231,7 @@ impl Sequencer {
         arm_channel: Arc<AtomicU8>,
         performance_lane_armed: Arc<AtomicBool>,
         performance_lane_key_length: Arc<AtomicU8>,
+        performance_lane_launch_quantize: Arc<AtomicBool>,
         performance_lane_hand: Arc<AtomicU32>,
         track_mix: Arc<TrackMixAtomics>,
         audio_export_atomics: Arc<AudioExportAtomics>,
@@ -267,6 +273,7 @@ impl Sequencer {
             performance_lane: PerformanceLane::new(),
             performance_lane_armed,
             performance_lane_key_length,
+            performance_lane_launch_quantize,
             performance_lane_hand,
             markers: Markers::default(),
             marquee: None,
@@ -368,6 +375,21 @@ impl Sequencer {
     /// How far each performance-lane key jumps, as chosen.
     pub(crate) fn performance_lane_key_length(&self) -> KeyLength {
         KeyLength::from_bits(self.performance_lane_key_length.load(Ordering::Relaxed))
+    }
+
+    /// Turns the lane's launch quantize on (a press while running waits for
+    /// the next beat) or off (it jumps at once). A press already waiting
+    /// still lands: it was made under the old choice
+    /// (`610-launch-quantize.md` § Turning it off).
+    pub(crate) fn set_performance_lane_launch_quantize(&self, on: bool) {
+        self.performance_lane_launch_quantize
+            .store(on, Ordering::Relaxed);
+    }
+
+    /// Whether a lane press while running waits for the next beat.
+    pub(crate) fn performance_lane_launch_quantize(&self) -> bool {
+        self.performance_lane_launch_quantize
+            .load(Ordering::Relaxed)
     }
 
     /// Sets both loop-region bounds directly (no normalization / clock realign
@@ -514,6 +536,7 @@ impl Sequencer {
             .store(config::TEMPO_US_DEFAULT, Ordering::Relaxed);
         self.set_meter(Meter::FOUR_FOUR);
         self.set_performance_lane_key_length(KeyLength::default());
+        self.set_performance_lane_launch_quantize(true);
         self.set_performance_lane_armed(false);
         self.markers = Markers::default();
         self.clip_clipboard = None;

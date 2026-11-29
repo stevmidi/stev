@@ -769,6 +769,11 @@ pub(crate) enum SequencerCommand {
     /// next key pressed. Saved with the project, not an undo step
     /// (`archive/510-performance-lane-keyboard.md` § Step 1b).
     SetPerformanceLaneKeyLength(KeyLength),
+    /// The performance lane's gutter `Q`: whether a press while running
+    /// waits for the next beat (on) or jumps at once (off), from the next
+    /// press. Saved with the project, not an undo step
+    /// (`610-launch-quantize.md` § Turning it off).
+    SetPerformanceLaneLaunchQuantize(bool),
     /// The settings modal picked the keyboard's size: the lane's hand is
     /// placed afresh for it (`570-lane-octave-buttons.md` § 2). Settings,
     /// not the project: the view saves it.

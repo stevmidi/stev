@@ -38,7 +38,16 @@ pub(super) enum HoveredControl {
     /// lane (its key cycles them) or the performance lane's key length (no
     /// key). No hint.
     LaneSwitch,
+    /// The performance lane's gutter `Q`, with launch quantize on or off:
+    /// its hint says what a press does now, since `Q` alone doesn't.
+    LaunchQuantize(bool),
 }
+
+/// The footer's line for the lane's `Q`, with launch quantize on.
+const LAUNCH_QUANTIZE_ON_HINT: &str = "Launch quantize on: a lane press waits for the next beat";
+
+/// The footer's line for the lane's `Q`, with launch quantize off.
+const LAUNCH_QUANTIZE_OFF_HINT: &str = "Launch quantize off: a lane press jumps at once";
 
 impl HoveredControl {
     /// The control's footer hint under `keymap`: its key, when its press
@@ -56,6 +65,14 @@ impl HoveredControl {
             HoveredControl::BrowserToggle => Action::ToggleBrowser,
             HoveredControl::CategoryPlus(action) => action,
             HoveredControl::LaneSwitch => return None,
+            HoveredControl::LaunchQuantize(on) => {
+                let hint = if on {
+                    LAUNCH_QUANTIZE_ON_HINT
+                } else {
+                    LAUNCH_QUANTIZE_OFF_HINT
+                };
+                return Some(hint.to_owned());
+            }
         };
         command_hint(action.info().label, keymap.chords(action))
     }
@@ -77,6 +94,10 @@ impl Display {
             Some(HoveredControl::BrowserToggle)
         } else if self.is_pointer_on_clip_lane_switch() || self.is_pointer_on_key_length_switch() {
             Some(HoveredControl::LaneSwitch)
+        } else if self.is_pointer_on_launch_quantize() {
+            Some(HoveredControl::LaunchQuantize(
+                self.performance_lane_launch_quantize(),
+            ))
         } else {
             self.browser_category_plus_under_pointer()
                 .and_then(BrowserCategory::plus_action)

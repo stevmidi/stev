@@ -221,6 +221,10 @@ pub(crate) struct Display {
     /// [`KeyLength::to_bits`]. Read through
     /// [`performance_lane_key_length`](Self::performance_lane_key_length).
     performance_lane_key_length: Arc<AtomicU8>,
+    /// Whether a lane press while running waits for the next beat, written
+    /// by the sequencer. Read through
+    /// [`performance_lane_launch_quantize`](Self::performance_lane_launch_quantize).
+    performance_lane_launch_quantize: Arc<AtomicBool>,
     /// The player's hand on the performance lane, packed by
     /// [`Hand::to_bits`], written by the sequencer. Read through
     /// [`performance_lane_hand`](Self::performance_lane_hand).
@@ -505,6 +509,7 @@ impl Display {
         tempo: Arc<AtomicI32>,
         meter: Arc<AtomicU16>,
         performance_lane_key_length: Arc<AtomicU8>,
+        performance_lane_launch_quantize: Arc<AtomicBool>,
         performance_lane_hand: Arc<AtomicU32>,
         running: Arc<AtomicBool>,
         playback_tick: Arc<AtomicI32>,
@@ -524,6 +529,7 @@ impl Display {
             tempo,
             meter,
             performance_lane_key_length,
+            performance_lane_launch_quantize,
             performance_lane_hand,
             running,
             playback_tick,
@@ -1315,6 +1321,13 @@ impl Display {
     /// odd meter too: `KeyLength::in_meter` gives what plays).
     fn performance_lane_key_length(&self) -> KeyLength {
         KeyLength::from_bits(self.performance_lane_key_length.load(Ordering::Relaxed))
+    }
+
+    /// Whether a lane press while running waits for the next beat
+    /// (`610-launch-quantize.md`), as the sequencer stored it.
+    fn performance_lane_launch_quantize(&self) -> bool {
+        self.performance_lane_launch_quantize
+            .load(Ordering::Relaxed)
     }
 
     /// The player's hand on the performance lane, as the sequencer placed it.

@@ -262,6 +262,7 @@ mod tests {
                 denominator: 8,
             }],
             performance_lane_key_length: KeyLengthData::HalfBar,
+            performance_lane_launch_quantize: false,
             region_start: 1920,
             region_end: 9600,
             tracks: vec![
@@ -399,6 +400,11 @@ mod tests {
                     sequencer.performance_lane_key_length(),
                     KeyLength::HalfBar,
                     "{name}"
+                );
+                assert_eq!(
+                    sequencer.performance_lane_launch_quantize(),
+                    name == "before-format.stev",
+                    "{name}: off where saved, on where the file predates it"
                 );
                 assert_eq!(sequencer.markers().as_slice().len(), 2, "{name}");
                 assert_eq!(state_of(sequencer, 0), CLAP_STATE, "{name}");

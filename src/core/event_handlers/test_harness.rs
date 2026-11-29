@@ -117,6 +117,7 @@ pub(crate) fn harness() -> Harness {
         Arc::new(AtomicU8::new(0)),
         performance_lane_armed.clone(),
         Arc::new(AtomicU8::new(KeyLength::default().to_bits())),
+        Arc::new(AtomicBool::new(true)), // launch quantize
         Arc::new(AtomicU32::new(Hand::default().to_bits())),
         Arc::new(TrackMixAtomics::new()),
         audio_export.clone(),

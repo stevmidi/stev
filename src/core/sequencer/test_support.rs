@@ -56,6 +56,7 @@ pub(super) fn sequencer_with_outputs(
         Arc::new(AtomicU8::new(0)),
         Arc::new(AtomicBool::new(false)),
         Arc::new(AtomicU8::new(KeyLength::default().to_bits())),
+        Arc::new(AtomicBool::new(true)), // launch quantize
         Arc::new(AtomicU32::new(Hand::default().to_bits())),
         Arc::new(TrackMixAtomics::new()),
         Arc::new(AudioExportAtomics::default()),

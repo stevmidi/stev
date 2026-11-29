@@ -107,6 +107,7 @@ fn hash_project(
         meter.numerator(),
         meter.denominator(),
         sequencer.performance_lane_key_length(),
+        sequencer.performance_lane_launch_quantize(),
         sequencer.region_start(),
         sequencer.region_end(),
         sequencer.markers(),
@@ -266,6 +267,9 @@ mod tests {
         ("meter", |s| s.set_meter(Meter::new(3, 4).unwrap())),
         ("performance-lane key length", |s| {
             s.set_performance_lane_key_length(KeyLength::HalfBar);
+        }),
+        ("performance-lane launch quantize", |s| {
+            s.set_performance_lane_launch_quantize(false);
         }),
         ("region start", |s| s.set_global_region(480, s.region_end())),
         ("region end", |s| s.set_global_region(0, 1920)),
@@ -462,6 +466,7 @@ mod tests {
             tempo_us: _,
             meter,
             performance_lane_key_length: _,
+            performance_lane_launch_quantize: _,
             region_start: _,
             region_end: _,
             tracks,

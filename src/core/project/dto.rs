@@ -339,6 +339,11 @@ impl MeterData {
     }
 }
 
+/// The launch quantize a project saved before the choice existed has: on.
+fn launch_quantize_on() -> bool {
+    true
+}
+
 /// The `meter` a project saved before time signatures existed: 4/4.
 fn default_meter_list() -> Vec<MeterData> {
     MeterData::list_for(Meter::FOUR_FOUR)
@@ -451,6 +456,11 @@ pub(crate) struct ProjectData {
     /// before the choice existed, which open at a beat.
     #[serde(default)]
     pub(crate) performance_lane_key_length: KeyLengthData,
+    /// Whether a performance-lane press while running waits for the next
+    /// beat (`610-launch-quantize.md` § Turning it off). Absent in projects
+    /// saved before the choice existed, which open with it on.
+    #[serde(default = "launch_quantize_on")]
+    pub(crate) performance_lane_launch_quantize: bool,
     /// Loop-region start tick.
     pub(crate) region_start: i32,
     /// Loop-region end tick.
@@ -471,6 +481,7 @@ impl Default for ProjectData {
             tempo_us: config::TEMPO_US_DEFAULT,
             meter: default_meter_list(),
             performance_lane_key_length: KeyLengthData::Bar,
+            performance_lane_launch_quantize: true,
             region_start: 0,
             region_end: config::REGION_LENGTH_DEFAULT,
             // One empty MIDI-Out track per slot, channel = track index —
@@ -564,6 +575,7 @@ impl ProjectSnapshot {
                 performance_lane_key_length: KeyLengthData::of(
                     sequencer.performance_lane_key_length(),
                 ),
+                performance_lane_launch_quantize: sequencer.performance_lane_launch_quantize(),
                 region_start: sequencer.region_start(),
                 region_end: sequencer.region_end(),
                 tracks,
@@ -600,6 +612,7 @@ impl ProjectData {
         self.region_start = 0;
         self.region_end = config::REGION_LENGTH_DEFAULT;
         self.performance_lane_key_length = KeyLengthData::Bar;
+        self.performance_lane_launch_quantize = true;
         self.markers.clear();
         for track in &mut self.tracks {
             track.muted = false;
@@ -644,6 +657,7 @@ impl ProjectData {
         sequencer.set_meter(meter_from_list(&self.meter));
         sequencer
             .set_performance_lane_key_length(self.performance_lane_key_length.into_key_length());
+        sequencer.set_performance_lane_launch_quantize(self.performance_lane_launch_quantize);
         sequencer.set_global_region(self.region_start, self.region_end);
         *sequencer.markers_mut() = MarkerData::markers_of(self.markers);
 
@@ -695,13 +709,14 @@ mod tests {
 
     /// A template keeps the instruments and their mix, and drops the
     /// performance: clips, markers, mutes, the loop region and the lane's
-    /// key length.
+    /// key length and launch quantize.
     #[test]
     fn a_template_keeps_the_setup_and_drops_the_performance() {
         let mut data = ProjectData {
             tempo_us: 666_667,
             meter: MeterData::list_for(Meter::new(6, 8).unwrap()),
             performance_lane_key_length: KeyLengthData::Bar,
+            performance_lane_launch_quantize: false,
             region_start: 1920,
             region_end: 7680,
             ..ProjectData::default()
@@ -736,6 +751,7 @@ mod tests {
         expected.region_start = 0;
         expected.region_end = config::REGION_LENGTH_DEFAULT;
         expected.performance_lane_key_length = KeyLengthData::Bar;
+        expected.performance_lane_launch_quantize = true;
         expected.tracks[1].muted = false;
         expected.tracks[1].clips.clear();
 
@@ -1069,6 +1085,32 @@ mod tests {
         sequencer.set_performance_lane_key_length(KeyLength::Bar);
         data.apply_to_sequencer(&mut sequencer);
         assert_eq!(sequencer.performance_lane_key_length(), KeyLength::Beat);
+    }
+
+    /// Launch quantize turned off is saved, and a project saved before the
+    /// choice existed opens with it on, even over a session with it off.
+    #[test]
+    fn launch_quantize_survives_a_save_and_load_and_defaults_on() {
+        let mut sequencer = test_sequencer();
+        sequencer.set_performance_lane_launch_quantize(false);
+        let json = serde_json::to_string(&ProjectData::from_sequencer(&sequencer)).unwrap();
+        sequencer.new_project();
+        assert!(
+            sequencer.performance_lane_launch_quantize(),
+            "a new project has it on"
+        );
+        let data: ProjectData = serde_json::from_str(&json).unwrap();
+        data.apply_to_sequencer(&mut sequencer);
+        assert!(!sequencer.performance_lane_launch_quantize());
+
+        let mut json = serde_json::to_value(ProjectData::default()).unwrap();
+        json.as_object_mut()
+            .unwrap()
+            .remove("performance_lane_launch_quantize");
+        let data: ProjectData = serde_json::from_value(json).unwrap();
+        assert!(data.performance_lane_launch_quantize);
+        data.apply_to_sequencer(&mut sequencer);
+        assert!(sequencer.performance_lane_launch_quantize());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Launch Quantize on the Performance Lane
 
-**Status: drafted, agreed and built 2026-11-28; the § Tuning values stay open to change in use. No issue: it was built the day it was designed (`080` § Design Docs and Issues).** A press on the armed lane while running waits for the next beat, then jumps to its key's start exactly. The same key from the same spot then starts from the same place every time, and the beat still never breaks. This replaces `550`'s phase jump, which isn't kept as an option. A marker recall while running waits the same way. Read `110` (the lane), `archive/550-phase-jumps.md` (what this replaces) and `archive/520-performance-capture.md` (the run and its render) first. `550` was archived when this was built, and its stop on the beat lives on in `110`.
+**Status: drafted, agreed and built 2026-11-28; the § Tuning values stay open to change in use. Revised 2026-11-29: launch quantize can be turned off (§ Turning it off, decision 1). No issue: it was built the day it was designed (`080` § Design Docs and Issues).** A press on the armed lane while running waits for the next beat, then jumps to its key's start exactly. The same key from the same spot then starts from the same place every time, and the beat still never breaks. This replaces `550`'s phase jump, which isn't kept as an option. A marker recall while running waits the same way. Read `110` (the lane), `archive/550-phase-jumps.md` (what this replaces) and `archive/520-performance-capture.md` (the run and its render) first. `550` was archived when this was built, and its stop on the beat lives on in `110`.
 
 ## Background
 
@@ -24,7 +24,7 @@ Either way `T` sounds on a beat of the grid playback was on, so the pulse is unb
 
 ## Decisions
 
-1. **Every press while running waits for the next beat** and lands on its key's start. No setting to begin with, nothing saved, no gutter label: the lane's only saved field stays the key length. `550`'s phase jump goes; keeping it as an option would leave the same confusion one click away. A beat is the finest step that keeps the beat (targets are beat starts, so a 16th boundary would shift the beat by a 16th).
+1. **Every press while running waits for the next beat** and lands on its key's start, while launch quantize is on, as it is by default. `550`'s phase jump goes; keeping it as an option would leave the same confusion one click away. *Revised 2026-11-29:* built with no setting, then found in use to want one: launch quantize can be turned off, so a press jumps to its key's start at once (§ Turning it off). That isn't the phase jump coming back: either way a key starts from its start. A beat is the finest step that keeps the beat (targets are beat starts, so a 16th boundary would shift the beat by a 16th).
 2. **The boundary is playback's beat**: the beats of the position playing, not of the arrangement before the first press, nor the run's own clock. Every jump lands on a beat start and runs on from there, so playback's beat grid is the one the click counts and the one the take is laid on. ½ bar and Bar boundaries are left for later (§ Later: a choice of boundary). Unlike the beat, their grid would move whenever a press shifts the bar.
 3. **The press that starts the transport jumps to `T` at once**, as today. Stopped, there's no grid to keep and nothing to wait for. It still starts the run (`archive/520` decision 2).
 4. **The latest press wins.** A second press while one waits replaces it, with its own key. A release doesn't cancel it: the press was the decision, as in Ableton.
@@ -38,6 +38,17 @@ Either way `T` sounds on a beat of the grid playback was on, so the pulse is unb
 8. **A marker recall while running waits the same way** (`600` decision 4 changes): `1`–`9` or a flag click waits, then jumps to the marker exactly. A marker sits wherever the cursor was, which can be off a beat (a 16th past one), so the wait is for playback to be as far into a beat as the marker (`in_beat_phase`), not for the beat itself: the marker plays from its exact tick and the beat still keeps its place. For a key, always on a beat, that is the beat. (Found in code review 2026-11-28: landing an off-beat marker on a beat shifted the click by its offset, as `550`'s phase jump had too.) One mechanism serves both (§ What changes), so the rules above apply to a recall too: the latest press or recall wins and the same things drop it. A recall still adds nothing to the lane's run, and ends a run it interrupts as today. Stopped, a recall moves the cursor at once, as today.
 9. **The metronome needs no change.** Every jump plays a beat start in place of a beat tick, so the click counting from the playback tick fires once on it and stays a beat apart. `550`'s test (`a_phase_jump_keeps_the_click_a_beat_apart`) becomes the same check for a quantized jump.
 10. **Before bar 1 goes away.** `550` decision 4 let an early press on the first key run below tick 0. A quantized jump always lands on `T ≥ 0`.
+
+## Turning it off
+
+Added 2026-11-29, asked for in use: a choice between a press that waits for the beat and one that lands at once. Off is `610`'s option 1 (§ Background), the old jump, now as a choice beside launch quantize rather than in its place.
+
+- **Off, a press while running jumps to its key's start at once**, wherever playback is in the beat, as the press that starts the transport already does. `handle_performance_lane_midi_input` skips `jump_now` and goes straight to `press` and `jump_and_chase`; `press` drops a jump left waiting, so the latest still wins.
+- **What off costs**, known when it was chosen: the beat restarts at a press (the click counts from the key's start, so the beat before it is cut short), and the run records each press where it jumped, so a take keeps the presses' own timing and its bar lines drift from the grid before it by however early or late a press came. What you play is what you get.
+- **The stop on the beat is unchanged** (`550` § The stop on the beat): `Space` waits for the next beat of what plays, counted from the last jump.
+- **Lane presses only.** A marker recall while running still waits (decision 8) whichever way it is set.
+- **The control is a `Q` in the lane's gutter**, past the key-length labels at a fixed place: lit (the accent) while on, a click turns it on or off and does nothing else, as a key-length label. Its footer hint says what a press does now, since `Q` alone doesn't. No key and no keymap action, as the key length has none.
+- **Saved with the project**, as the key length is, and not an undo step: `ProjectData.performance_lane_launch_quantize`, absent = on, so an older project plays as it did. A new project and a template have it on. It joined format 1 before that format shipped (in 0.19.0), so no bump (`620`).
 
 ## Tuning
 
@@ -57,7 +68,7 @@ How it feels decides these, so they start as below and are changed by hand after
 - **`PerformanceLane`**: `press` loses its offset argument, `Run::lead` and `take_run`'s shift go. `stop_now`/`take_due_stop` keep their on-a-beat test.
 - **`phase_offset`** goes. The stop's test only needs "is this tick on a beat": `is_on_beat`, shared with the jumps.
 - **Dropping it**: `Space` (stop, `stop_now`), the `Stop` command and `begin_running_take` (`cancel_waiting`, which replaced `cancel_stop`) drop a waiting jump. Disarming and a new project drop it in the lane's `clear`, which keeps a waiting stop.
-- No change to the metronome, the transport, the clock, persistence, the view or the key length.
+- No change to the metronome, the transport, the clock, persistence, the view or the key length. (§ Turning it off later added a saved field and a gutter control.)
 
 ## Tests
 

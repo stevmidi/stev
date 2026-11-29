@@ -54,6 +54,13 @@ const HELD_KEY_WASH: f32 = 0.25;
 /// stands out inside it. Tune by eye.
 const KEYBED_WINDOW_WASH: f32 = 0.1;
 
+/// The gap between the key-length labels' slot (all three, `½` included, so
+/// the `Q` never moves with the meter) and the `Q`.
+const LAUNCH_QUANTIZE_GAP: f32 = 14.0;
+
+/// The `Q` cell's width: its text and the room after it.
+const LAUNCH_QUANTIZE_W: f32 = 22.0;
+
 /// A gutter label's cell: its text and the room after it, so a cell's width
 /// is what a click on it takes (`key_length_labels`).
 fn key_length_label(length: KeyLength) -> (&'static str, f32) {
@@ -103,6 +110,7 @@ impl Display {
             );
         }
         self.draw_key_length_labels(painter);
+        self.draw_launch_quantize_label(painter);
 
         let content = Rect::from_x_y_ranges(
             self.content_origin_x()..=self.content_right_x(),
@@ -193,19 +201,56 @@ impl Display {
         );
     }
 
-    /// The gutter's key-length labels this frame, each with the cell a click
-    /// on it takes: shared by the drawing and the hit test, as
-    /// `arranger_layout` is for the row.
-    fn key_length_labels(&self) -> Vec<(KeyLength, Rect)> {
+    /// The gutter's label row this frame: zero-width at the labels' left
+    /// edge, the lane's height.
+    fn gutter_label_row(&self) -> Rect {
         let layout = self.arranger_layout();
-        let row = Rect::from_min_size(
+        Rect::from_min_size(
             pos2(
                 self.render.canvas_rect.min.x + Self::TRACK_HEADER_INNER_PAD_X,
                 layout.performance_lane_top,
             ),
             vec2(0.0, layout.performance_lane_h),
+        )
+    }
+
+    /// The gutter's key-length labels this frame, each with the cell a click
+    /// on it takes: shared by the drawing and the hit test, as
+    /// `arranger_layout` is for the row.
+    fn key_length_labels(&self) -> Vec<(KeyLength, Rect)> {
+        key_length_labels(self.meter(), self.gutter_label_row())
+    }
+
+    /// Whether `(x, y)` is on the gutter's `Q`. Arranger only: a click on it
+    /// turns launch quantize on or off and does nothing else
+    /// (`610-launch-quantize.md` § Turning it off).
+    pub(in crate::view::display) fn is_on_launch_quantize_label(&self, x: f32, y: f32) -> bool {
+        cell_holds(launch_quantize_cell(self.gutter_label_row()), pos2(x, y))
+    }
+
+    /// Whether the pointer is on the gutter's `Q`: its pointing hand and its
+    /// footer hint.
+    pub(in crate::view::display) fn is_pointer_on_launch_quantize(&mut self) -> bool {
+        self.in_pane(Pane::Arranger, |display| {
+            display
+                .canvas_pointer()
+                .map(|p| display.is_on_launch_quantize_label(p.x, p.y))
+        })
+        .unwrap_or(false)
+    }
+
+    /// Draws the gutter's `Q`, `accent` while launch quantize is on, `fg`
+    /// under the pointer and `fg_dim` otherwise (`toggle_icon_color`).
+    fn draw_launch_quantize_label(&self, painter: &Painter) {
+        let cell = launch_quantize_cell(self.gutter_label_row());
+        let hovered = self.canvas_pointer().is_some_and(|p| cell_holds(cell, p));
+        painter.text(
+            pos2(cell.left(), cell.center().y),
+            Align2::LEFT_CENTER,
+            "Q",
+            FontId::proportional(theme::FONT_SIZE_TL),
+            toggle_icon_color(self.performance_lane_launch_quantize(), hovered),
         );
-        key_length_labels(self.meter(), row)
     }
 
     /// The key length whose gutter label holds `(x, y)`, if any. Arranger
@@ -272,16 +317,30 @@ fn key_length_labels(meter: Meter, row: Rect) -> Vec<(KeyLength, Rect)> {
         .collect()
 }
 
+/// The `Q` cell in `row`: past the slot all three key-length labels take,
+/// so it stays put in an odd meter, where `½` isn't drawn.
+fn launch_quantize_cell(row: Rect) -> Rect {
+    let labels_w: f32 = KeyLength::ALL
+        .into_iter()
+        .map(|length| key_length_label(length).1)
+        .sum();
+    let left = row.left() + labels_w + LAUNCH_QUANTIZE_GAP;
+    Rect::from_x_y_ranges(left..=left + LAUNCH_QUANTIZE_W, row.y_range())
+}
+
 /// The length whose cell of `labels` holds `pos`. A cell's right edge
 /// belongs to the next one.
 fn key_length_label_in(labels: &[(KeyLength, Rect)], pos: Pos2) -> Option<KeyLength> {
     labels
         .iter()
-        .find(|(_, cell)| {
-            (cell.left()..cell.right()).contains(&pos.x)
-                && (cell.top()..cell.bottom()).contains(&pos.y)
-        })
+        .find(|&&(_, cell)| cell_holds(cell, pos))
         .map(|&(length, _)| length)
+}
+
+/// Whether `cell` holds `pos`, its right and bottom edges left out, so
+/// cells side by side never both hold a point.
+fn cell_holds(cell: Rect, pos: Pos2) -> bool {
+    (cell.left()..cell.right()).contains(&pos.x) && (cell.top()..cell.bottom()).contains(&pos.y)
 }
 
 /// The keys (0-based, end exclusive) at least partly inside a content area
@@ -447,6 +506,31 @@ mod tests {
         assert_eq!(at(11.0, 112.0), None, "left of the labels, over the marker");
         assert_eq!(at(half.center().x, 99.0), None, "above the row");
         assert_eq!(at(half.center().x, 124.0), None, "below the row");
+    }
+
+    #[test]
+    fn the_q_sits_past_the_labels_in_every_meter() {
+        let q = launch_quantize_cell(gutter_row());
+        for meter in [Meter::FOUR_FOUR, Meter::new(3, 4).unwrap()] {
+            let labels = key_length_labels(meter, gutter_row());
+            let last = labels.last().unwrap().1;
+            assert!(q.left() > last.right(), "a gap before the Q in {meter:?}");
+            assert!(
+                labels
+                    .iter()
+                    .all(|&(_, cell)| !cell_holds(cell, q.center()))
+            );
+        }
+        assert_eq!(q.y_range(), gutter_row().y_range());
+        assert!(cell_holds(q, pos2(q.left(), 112.0)));
+        assert!(
+            !cell_holds(q, pos2(q.right(), 112.0)),
+            "the right edge is out"
+        );
+        assert!(
+            !cell_holds(q, pos2(q.left() - 1.0, 112.0)),
+            "the gap is no one's"
+        );
     }
 
     #[test]

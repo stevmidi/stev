@@ -6,7 +6,8 @@
 //! previous/next buttons move that hand an octave
 //! (`570-lane-octave-buttons.md` § 3). A press while running off a beat
 //! waits for the next one and lands on its key's start, so the beat never
-//! breaks (`land_due_jump`, `610-launch-quantize.md`), and joins the lane's run
+//! breaks (`land_due_jump`, `610-launch-quantize.md`); with launch quantize
+//! turned off it jumps at once (`610` § Turning it off). It joins the lane's run
 //! (`archive/520-performance-capture.md` decision 2), which `/` renders into clips
 //! at the arranger cursor (decision 1). A `NoteOff` does
 //! nothing: releasing the key doesn't stop playback, so a performer stops on
@@ -74,12 +75,15 @@ impl EventHandlers {
             return;
         }
         let target_tick = key_tick(meter, length, key_index);
-        // Running off a beat, the press waits for the next one, which the
-        // tick pump plays as the key's start (`land_due_jump`). On a beat it
-        // jumps now, and stopped there is no beat to keep.
+        // Running off a beat with launch quantize on, the press waits for
+        // the next one, which the tick pump plays as the key's start
+        // (`land_due_jump`). On a beat it jumps now, and stopped there is no
+        // beat to keep. With it off, it jumps now wherever playback is
+        // (`610` § Turning it off), dropping a jump left waiting (`press`).
+        let quantize = sequencer.performance_lane_launch_quantize();
         let playback_tick = sequencer.playback_tick();
         let lane = sequencer.performance_lane_mut();
-        if !started && !lane.jump_now(meter, playback_tick, target_tick, true) {
+        if !started && quantize && !lane.jump_now(meter, playback_tick, target_tick, true) {
             return;
         }
         sequencer.performance_lane_mut().press(target_tick, started);
@@ -435,6 +439,67 @@ mod tests {
         );
         play(&mut h, &mut transport, beat - 300 + 1);
         assert_eq!(h.playback_tick.load(Ordering::Relaxed), 8 * beat + 1);
+    }
+
+    /// `610` § Turning it off: with launch quantize off, a press while
+    /// running jumps to its key at once, wherever playback is in the beat,
+    /// and joins the run there.
+    #[test]
+    fn with_launch_quantize_off_a_press_jumps_at_once() {
+        let beat = Meter::FOUR_FOUR.beat_ticks();
+        let (mut h, mut transport, _record) = armed();
+        h.sequencer.set_performance_lane_launch_quantize(false);
+        press(&mut h, &mut transport, 4);
+        play(&mut h, &mut transport, 300);
+        press(&mut h, &mut transport, 8);
+        assert_eq!(h.playback_tick.load(Ordering::Relaxed), 8 * beat, "at once");
+        play(&mut h, &mut transport, 100);
+        let take = h.sequencer.performance_lane_mut().take_run().unwrap();
+        let stretches: Vec<(i32, i32, i32)> = take
+            .segments
+            .iter()
+            .map(|segment| (segment.at, segment.len, segment.from))
+            .collect();
+        assert_eq!(stretches, [(0, 300, 4 * beat), (300, 100, 8 * beat)]);
+    }
+
+    /// With launch quantize off, a press drops a marker recall waiting for
+    /// the beat: the latest wins, as with it on.
+    #[test]
+    fn with_launch_quantize_off_a_press_drops_a_waiting_recall() {
+        let beat = Meter::FOUR_FOUR.beat_ticks();
+        let (mut h, mut transport, _record) = armed();
+        h.sequencer.set_performance_lane_launch_quantize(false);
+        h.sequencer.markers_mut().set(1, 40 * beat);
+        press(&mut h, &mut transport, 4);
+        play(&mut h, &mut transport, 300);
+        h.handlers.handle_transport_command(
+            &TransportCommand::RecallMarker { number: 1 },
+            &mut transport,
+            &mut h.sequencer,
+            &muted_metronome(),
+        );
+        press(&mut h, &mut transport, 8);
+        play(&mut h, &mut transport, 2 * beat);
+        assert_eq!(h.playback_tick.load(Ordering::Relaxed), 10 * beat);
+    }
+
+    /// With launch quantize off, `Space` still stops on the next beat of
+    /// what plays: the beat counts from the last jump.
+    #[test]
+    fn with_launch_quantize_off_the_stop_still_waits_for_the_beat() {
+        let beat = Meter::FOUR_FOUR.beat_ticks();
+        let (mut h, mut transport, _record) = armed();
+        h.sequencer.set_performance_lane_launch_quantize(false);
+        press(&mut h, &mut transport, 4);
+        play(&mut h, &mut transport, 300);
+        press(&mut h, &mut transport, 8);
+        play(&mut h, &mut transport, 100);
+        space(&mut h, &mut transport);
+        assert!(transport.is_running(), "waits for the beat");
+        play(&mut h, &mut transport, beat - 100);
+        assert!(!transport.is_running());
+        assert_eq!(h.playback_tick.load(Ordering::Relaxed), 9 * beat);
     }
 
     /// A ruler click (`PlayFromTick`) drops a press waiting for the beat;

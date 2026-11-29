@@ -19,7 +19,8 @@
 //! meter per key: a bar, half a bar or a beat). A press while running off a
 //! beat waits for the next one ([`is_on_beat`]) and lands on its key's start,
 //! so a key always starts from the same place and the beat never breaks
-//! (`610-launch-quantize.md`).
+//! (`610-launch-quantize.md`), unless launch quantize is turned off, which the
+//! lane's handler decides (`610` § Turning it off).
 
 use crate::core::time::{Meter, snap_to_grid};
 
