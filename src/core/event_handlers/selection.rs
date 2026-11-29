@@ -10,7 +10,6 @@ use crate::core::input_event::TimeSelectionRect;
 use crate::core::sequencer::ViewSnapshot;
 
 use super::performance_lane_handler::{KEPT_OFF_LANE, performance_kept_status};
-
 use super::*;
 
 impl EventHandlers {
