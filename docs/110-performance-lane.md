@@ -36,10 +36,9 @@ launch quantize, nothing else. Key files:
   playback has advanced since its first press (`PerformanceLane::advance`,
   called from `play_tick` before the transport moves). Monophonic, the latest
   press wins; two on one tick keep the last. Playback anywhere but where the
-  presses left it (a ruler click, a marker recall, `Space` from the cursor) ends the run there
-  and keeps it for `/`, as leaving the lane does (§ Arming / selection;
-  `PerformanceLane::advance`, the footer saying `Kept 6 bars of the
-  performance: commit to insert it`); a new project drops it.
+  presses left it (a ruler click, a marker recall, `Space` from the cursor)
+  ends the run there, as leaving the lane does, and both keep it for `/`
+  (§ Arming / selection, the kept take).
   `/` takes it (`take_run` → a `Take`: a stretch per press from where it jumped,
   lasting until the next press, the last until the capture), the stretches
   of the arrangement it played (`520` decision 1). Each press keeps its
@@ -119,12 +118,15 @@ launch quantize, nothing else. Key files:
   track first, and so leaves the lane.
 - **Leaving the lane keeps the performance** (built 2026-11-29): a slip
   off the lane, a click on a track row to place the cursor, is easy, and
-  used to lose the run (as a ruler click did, § Scope, kept the same way). Disarming (`set_performance_lane_armed(false)` →
-  `PerformanceLane::leave`) ends the run where it is and keeps it as a
+  used to lose the run, as playback moved elsewhere did (a ruler click, a
+  marker recall). Disarming (`set_performance_lane_armed(false)` →
+  `PerformanceLane::leave`) and playback moving elsewhere
+  (`PerformanceLane::advance`) end the run where it is and keep it as a
   `Take` (`PerformanceLane::kept`); what plays after it is no part of it,
   and the loop wrapping again doesn't touch it. The footer says so
-  (`Kept 6 bars of the performance: select the lane and commit to insert it`,
-  `switch_track_workflow`; nothing with no run). Back on the lane, `/`
+  (`performance_kept_status`: `Kept 6 bars of the performance: select the
+  lane and commit to insert it`, or `commit to insert it` still on the lane;
+  nothing with no run). Back on the lane, `/`
   inserts it at the cursor as it is then (`take_run` falls back to it), so
   the insertion point can be placed anywhere first. It is replaced only by
   the next run (its first press, as it lands; a press waiting for the beat

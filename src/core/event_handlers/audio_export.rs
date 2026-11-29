@@ -29,7 +29,7 @@ use crate::core::{
     transport::TickOutcome,
 };
 
-use super::performance_lane_handler::performance_kept_status;
+use super::performance_lane_handler::{KEPT_ON_LANE, performance_kept_status};
 use super::*;
 
 /// The footer's answer where the plugin host, and so the writer, is missing.
@@ -139,7 +139,11 @@ impl EventHandlers {
         // now; playback moved elsewhere (a ruler click) ends and keeps it.
         let playback_tick = sequencer.playback_tick();
         if let Some(length) = sequencer.performance_lane_mut().advance(playback_tick) {
-            self.send_status_ui_event(performance_kept_status(length, sequencer.meter(), true));
+            self.send_status_ui_event(performance_kept_status(
+                length,
+                sequencer.meter(),
+                KEPT_ON_LANE,
+            ));
         }
         if let TickOutcome::Wrapped(anchor) = transport.tick() {
             self.reanchor_playback(anchor, sequencer, transport);

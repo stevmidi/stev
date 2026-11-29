@@ -9,7 +9,7 @@
 use crate::core::input_event::TimeSelectionRect;
 use crate::core::sequencer::ViewSnapshot;
 
-use super::performance_lane_handler::performance_kept_status;
+use super::performance_lane_handler::{KEPT_OFF_LANE, performance_kept_status};
 
 use super::*;
 
@@ -44,7 +44,11 @@ impl EventHandlers {
         }
 
         if let Some(length) = sequencer.set_performance_lane_armed(false) {
-            self.send_status_ui_event(performance_kept_status(length, sequencer.meter(), false));
+            self.send_status_ui_event(performance_kept_status(
+                length,
+                sequencer.meter(),
+                KEPT_OFF_LANE,
+            ));
         }
 
         self.clear_clip_selection_workflow(sequencer);

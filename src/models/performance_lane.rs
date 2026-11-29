@@ -107,8 +107,9 @@ impl PerformanceLane {
     /// replaced. A waiting stop still lands on the beat
     /// (`archive/550-phase-jumps.md` § The stop on the beat).
     pub(crate) fn clear(&mut self) {
-        self.leave();
+        self.run = None;
         self.kept = None;
+        self.waiting = None;
     }
 
     /// The lane was left (disarmed): the run ends where it is and is kept
@@ -139,11 +140,9 @@ impl PerformanceLane {
     pub(crate) fn press(&mut self, target_tick: i32, started: bool) {
         self.stop_pending = false;
         self.waiting = None;
-        if started {
+        if started || self.run.is_none() {
+            // A new performance: the take kept from the one before is gone.
             self.run = None;
-        }
-        if self.run.is_none() {
-            // A new performance: the one kept from leaving the lane is gone.
             self.kept = None;
         }
         let run = self.run.get_or_insert_with(|| Run {
@@ -685,12 +684,18 @@ mod tests {
         assert!(lane.take_run().is_none());
     }
 
-    #[test]
-    fn clearing_the_lane_drops_the_kept_take() {
+    /// A lane left after a run of 10 ticks from bar 1: a take kept.
+    fn kept_lane() -> PerformanceLane {
         let mut lane = PerformanceLane::new();
         lane.press(0, true);
         play(&mut lane, 0, 10);
-        lane.leave();
+        assert_eq!(lane.leave(), Some(10));
+        lane
+    }
+
+    #[test]
+    fn clearing_the_lane_drops_the_kept_take() {
+        let mut lane = kept_lane();
         lane.clear();
         assert!(lane.take_run().is_none());
     }
@@ -710,10 +715,7 @@ mod tests {
 
     #[test]
     fn leaving_with_nothing_played_keeps_the_take_from_before() {
-        let mut lane = PerformanceLane::new();
-        lane.press(0, true);
-        play(&mut lane, 0, 10);
-        lane.leave();
+        let mut lane = kept_lane();
         assert_eq!(lane.leave(), None, "no run: nothing new kept");
         assert_eq!(taken(&mut lane), Some((vec![(0, 10, 0)], 10)));
     }
@@ -723,10 +725,7 @@ mod tests {
     #[test]
     fn a_new_run_replaces_the_kept_take() {
         for started in [true, false] {
-            let mut lane = PerformanceLane::new();
-            lane.press(0, true);
-            play(&mut lane, 0, 10);
-            lane.leave();
+            let mut lane = kept_lane();
             lane.press(1920, started);
             assert!(lane.take_run().is_none(), "nothing in the new run yet");
             assert!(lane.take_run().is_none(), "and the kept take is gone");
@@ -735,10 +734,7 @@ mod tests {
 
     #[test]
     fn a_ruler_click_after_leaving_keeps_the_take() {
-        let mut lane = PerformanceLane::new();
-        lane.press(0, true);
-        play(&mut lane, 0, 10);
-        lane.leave();
+        let mut lane = kept_lane();
         play(&mut lane, 3840, 10);
         assert_eq!(taken(&mut lane), Some((vec![(0, 10, 0)], 10)));
     }

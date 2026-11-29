@@ -36,16 +36,18 @@ const NOTHING_TO_KEEP: &str = "Nothing played on the lane to keep";
 /// the arrangement's end.
 const NOTHING_PLAYED: &str = "Nothing to keep: the run played no clips";
 
+/// How to insert a kept take with the lane still selected (playback moved
+/// elsewhere), for [`performance_kept_status`].
+pub(super) const KEPT_ON_LANE: &str = "commit";
+
+/// How to insert a kept take after leaving the lane, for
+/// [`performance_kept_status`].
+pub(super) const KEPT_OFF_LANE: &str = "select the lane and commit";
+
 /// The footer's line when a run ended other than by `/` and was kept, a
-/// take of `length` ticks (`110-performance-lane.md` § Arming / selection):
-/// playback moved elsewhere with the lane still selected (`on_lane`), or
-/// the lane was left.
-pub(super) fn performance_kept_status(length: i32, meter: Meter, on_lane: bool) -> String {
-    let how = if on_lane {
-        "commit"
-    } else {
-        "select the lane and commit"
-    };
+/// take of `length` ticks (`110-performance-lane.md` § Arming / selection),
+/// `how` saying what inserts it: [`KEPT_ON_LANE`] or [`KEPT_OFF_LANE`].
+pub(super) fn performance_kept_status(length: i32, meter: Meter, how: &str) -> String {
     format!(
         "Kept {} of the performance: {how} to insert it",
         length_label(length, meter)
