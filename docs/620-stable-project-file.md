@@ -1,0 +1,100 @@
+# A Stable Project File
+
+**Status: drafted and agreed 2026-11-29, not yet built. One phase.** Every `.stev` gets a format number. A Stev refuses a file in a newer format than it reads and says why in the footer, so it never opens half a project. A file in an older format goes through a chain of migration steps before it is parsed. A set of frozen fixture files in the tests makes sure that a change to the DTOs can't quietly break old projects. This has to be in place before 1.0, which is when Stev commits to the `.stev` format. Read `060` (persistence, the DTOs and their `#[serde(default)]` rule) first.
+
+## Background
+
+Until now, Stev has changed its file format by rewriting old projects or by giving each new field a neutral default. Examples are tempo in hundredths (#33, "no compat code"), the `start_ticks` → `start_tick` rename (2026-09-05, the files migrated by hand) and the CC knobs that load unassigned (**Breaking**, v0.14). That works while the author is the only user. Before anyone else keeps real work in `.stev` files, three gaps need closing (from the notes, 2026-11-25):
+
+1. **A newer file in an older Stev loads half of it.** `ProjectData` doesn't deny unknown fields, so 0.17 opens a project saved by 0.18, quietly drops its markers, and the next ⌘S deletes them from the file. Nothing tells the user. This can happen today.
+2. **Nothing checks the format against real files.** The `dto.rs` tests build their projects in code, so a DTO change moves the tests and the files together and nothing fails. `fixtures/` holds only capture JSONs.
+3. **There is no policy** for which changes keep old files loading and which need a migration.
+
+Old files in a newer Stev mostly work already: every field added since launch is `#[serde(default)]` (`060`). What's missing is the other direction, plus a guard for both.
+
+## Decisions
+
+1. **`ProjectData.format: u32`, the first key in the file.** It is a format number of its own, not the app version: most releases don't change the format, and a format number is easy to compare. The current one is `PROJECT_FORMAT` in `dto.rs`, which starts at `1`. A file with no `format` key, meaning every `.stev` saved before this change, reads as format 1. Adding the field doesn't need a bump: an older Stev ignores the key and loses nothing.
+2. **The format goes up with any change an older Stev would lose or misread**, not only with breaking ones (agreed 2026-11-29). That covers:
+    - a new field that carries data (the markers: an older Stev would drop them);
+    - a new variant of a saved enum (a third `TrackOutputData`, a fourth `KeyLengthData`), which an older Stev fails to parse or turns into its default;
+    - a wider range for a saved value (a meter `Meter::new` rejects today, such as 5/16, which an older Stev loads as 4/4 without saying so);
+    - a rename, a removal, or a change of meaning (decision 7).
+
+    It does not go up for changes that leave the written JSON alone (a refactor, a new rule on load such as `Markers::from_saved`, which an older Stev doesn't need), or for a field written only by a development build. If in doubt, bump: the only cost is that the file then needs that version of Stev or a later one.
+3. **A newer format is refused, whole, before the project is parsed.** The format is read first through a small header struct (the `format` and `saved_by` keys only, every other key skipped with `IgnoredAny`), so a newer file's message is about its version, never a serde error about some field. A newer file is never partly loaded. The refusal is a typed error (`ProjectLoadError::Newer`), shown in the footer as a failed open is today (`Could not open <name>: …`, `event_handlers/project.rs`), in `fg`, never in an alarm colour:
+    > Could not open Song: it was saved by Stev 0.21.0, newer than this one (0.19.0). Update Stev to open it.
+
+    Without a `saved_by`, it says "saved by a newer Stev". The open project stays as it is.
+4. **`ProjectData.saved_by: Option<String>`, the version of Stev that wrote the file** (`CARGO_PKG_VERSION`). It is for messages and bug reports only and never decides anything: a file opens or is refused by its `format` alone. `#[serde(default)]`, and absent in files saved before this change. It isn't sequencer state, so the unsaved-changes fingerprint doesn't hash it.
+5. **One reader for every path.** `parse_project(json) -> Result<ProjectData, ProjectLoadError>` does the check, the migrations and the parse. `read_project` (`storage.rs`) calls it, so a `.stev` from the browser, a template, a file opened from Finder and a staged project all go through it. The recovery copy has the project inside it (`RecoveryCopy.project`), so `read_recovery_copy` checks `project.format` the same way before it parses the copy.
+6. **A recovery copy in a newer format is moved aside, never deleted** (2026-11-29). This can only happen after a crash followed by a downgrade to an older Stev. `archive/410` decision 15 deletes a copy that won't load at the next clean quit. Leaving the copy in place wouldn't save it either: the recovery writer replaces `recovery.json` as soon as the older Stev has unsaved changes of its own, and the footer would repeat the refusal at every launch until then. So at launch, a newer copy is renamed to `recovery-<saved_by>.json` (or `recovery-newer.json` without a `saved_by`) next to `settings.json`. That's a plain file rename and needs no parse. An existing file of that name is replaced, since only the latest copy matters. The footer says it once, in place of decision 15's message:
+    > Unsaved changes from Stev 0.21.0 kept in recovery-0.21.0.json. Open it with that version or later.
+
+    Nothing reads the renamed file. A newer Stev doesn't look for it, and getting the work back means renaming it back to `recovery.json` by hand. That is enough for a case only a tester going back to an old build should ever hit (it's how apps commonly treat a file they can't read: kept, not deleted). Decision 15 still applies to a copy that fails for any other reason.
+7. **A migration is a step on the JSON, before the typed parse.** `migrate(value: serde_json::Value, from: u32) -> Result<Value, ProjectLoadError>` runs the steps from the file's format up to `PROJECT_FORMAT` in order, and each step is a small pure function (`format_1_to_2`, …). The rule for a change:
+    - **A new field with a neutral default** (decision 2's first three cases): bump the format, no step. `#[serde(default)]` already reads the older file right.
+    - **A rename, a removal or a change of meaning**: bump the format and add a step that rewrites the older JSON into the new shape. The tempo rounding and the `start_tick` rename would each have been a step. With steps, no Stev ever has to rewrite the user's files on disk.
+    - **Steps are never deleted.** A file from any format since 1 still opens.
+    - **A step that would have to throw data away** (as the CC knobs did) is still allowed, but it is **Breaking** in the changelog, and after 1.0 it needs a major version (§ After 1.0).
+8. **The common path costs one extra scan, no extra memory.** A file already in the current format is parsed straight from the string, as today. Only an older format goes through a `Value`, which briefly holds a second copy of the file, plugin state included (`archive/420`'s 50 MB case). The header scan allocates nothing.
+9. **A save always writes the current format**, whatever format the file was opened in. Stev doesn't try to write the lowest format that could hold the project: that would be a second set of rules to get wrong. Opening an older file doesn't mark it unsaved (the migrated project is the loaded state), so nothing asks. The file on disk keeps its old format until the user saves.
+10. **Unknown fields stay ignored.** With the format check in place, an unknown key can only come from a development build (the first `520` design's `performance_pads`, `060`) or a hand edit, and ignoring it is still the kind thing to do. `deny_unknown_fields` would turn those into failed opens and still give a worse message than decision 3 does for a newer file.
+11. **The settings file stays out of scope.** `settings.json` has its own `#[serde(default)]` story (`060`), and losing a setting costs much less than losing a project. The same approach can come later if it's ever needed.
+
+## The fixtures
+
+Real `.stev` files, frozen in the repo, guard the format:
+
+```
+fixtures/projects/
+  format-1/
+    before-format.stev   # as Stev 0.18.0 writes it: no `format`, no `saved_by`
+    minimal.stev         # ⌘N, one note, saved
+    everything.stev      # every field set away from its default
+```
+
+- **`everything.stev`** uses every DTO field with a value that isn't its default: a plugin track (CLAP) and a VST3 track with a state blob, a MIDI Out track on channel 10, names, colours, volume and pan, a muted track, knobs, a 7/8 meter, a half-bar key length, markers with and without names, a loop, clips with swing and mute, muted events, pitch bend, the mod wheel, sustain and a parameter move.
+- **Plugin state in a fixture is made-up bytes**, never a real plugin's blob. A real preset may not be ours to redistribute (`080` § Licensing), and the loader treats the blob as opaque anyway.
+- **A folder is frozen once its format ships.** Its files are never edited or regenerated after that, because they are what users have on disk. A bump adds a new `format-N/` folder, and the older ones stay as they are.
+- `before-format.stev` is written once by 0.18.0's code, before the build adds `format` (the branch's first commit, § Phases), so it is what every user's file looks like today.
+
+## Tests
+
+In `dto.rs` and `storage.rs` `mod tests`:
+
+- **The format is pinned.** `full_project()` builds an every-field `ProjectData` with struct literals only, never `..Default::default()`, so a new DTO field won't compile until it is given a value. Its `saved_by` is the version that froze the fixture (e.g. `"0.19.0"`), a value like any other in the literal, so the frozen file records which Stev wrote it. The test serialises it and compares it with `format-{PROJECT_FORMAT}/everything.stev` as JSON values. When it fails, the message says what to do: *"The saved format changed. If an older Stev would lose or misread this (`docs/620` decision 2), bump `PROJECT_FORMAT` and add `fixtures/projects/format-N/`; never edit a shipped fixture."*
+- **Every fixture loads.** Each file in every `format-N/` goes through `parse_project` and `apply_to_sequencer` without an error, and a few checks per file see that what it holds arrived (the marker count, the meter, a track's output and its state bytes).
+- **The current fixture survives the sequencer.** `everything.stev` is loaded, applied to a `Sequencer`, read back with `from_sequencer` and compared with the file. `from_sequencer` writes the running build's version, which changes with every release, so the test copies the fixture's `saved_by` onto the result before comparing. That is the only value it treats that way (a redaction, as snapshot tests commonly do). That catches a field that `apply_to_sequencer` and `from_sequencer` don't treat the same way, which a DTO-only round trip misses.
+- **Every format has its fixtures.** For each `n` in `1..=PROJECT_FORMAT`, `format-n/` exists and holds an `everything.stev`. Bumping the number without freezing a file fails.
+- **A newer file is refused before it is parsed.** A file at `PROJECT_FORMAT + 1` with a body that isn't a valid project gives `ProjectLoadError::Newer` (naming its `saved_by` when there is one), not a parse error. A recovery copy at a newer format is refused the same way, and is moved aside (decision 6): after the launch path runs, `recovery-<saved_by>.json` holds the copy's bytes unchanged, `recovery.json` is gone, and the footer names the kept file. Without a `saved_by` it becomes `recovery-newer.json`.
+- **No `format` reads as 1.** `before-format.stev` loads, and its migration path is the same as a `format: 1` file's.
+- **Each migration step** gets a unit test of its own, with the JSON before and after. There are none until the first step is written.
+
+## What changes
+
+- `dto.rs`: `format` and `saved_by` on `ProjectData` (written by `from_sequencer` and `ProjectData::default()`), `PROJECT_FORMAT`, the header struct, `ProjectLoadError`, `parse_project`, `migrate` (no steps yet).
+- `storage.rs`: `read_project` calls `parse_project`. `recovery.rs`: `read_recovery_copy` checks the copy's format, and a function that moves a newer copy aside (decision 6).
+- `event_handlers/project.rs`: no change, as the error's `Display` is the message. The startup paths (Finder open, the recovery copy, `main.rs`) already put a failed load in the footer. `main.rs`'s recovery read moves a newer copy aside and shows decision 6's message in place of `Could not restore your unsaved changes`.
+- `fingerprint.rs`: `saved_by` and `format` aren't hashed. `the_direct_hash_sees_every_change_the_json_does` needs to know they are left out on purpose.
+- `fixtures/projects/format-1/`: the three files.
+
+## Docs in the same change
+
+- **`060`**: a new first bullet, § The format version (decisions 1–10 as built). It replaces the top bullet's "migrate the files on disk" advice for a rename with "add a migration step", and adds the bump rule to the `#[serde(default)]` advice: an added field is safe for old files but still bumps the format.
+- **`CHANGELOG.md`**: the preamble's **Breaking** definition says that a format bump isn't breaking (old files still open), but that each one is listed under **Changed** as *"Projects saved by this version need Stev x.y or later."* The build's own entry, under **Added**: Stev refuses a project saved by a newer version instead of opening part of it.
+- **`AGENTS.md`**: the ground rule *Docs stay in sync* adds, for persistence DTOs: "and bump `PROJECT_FORMAT` when an older Stev would lose it (`620`)". The pinned test enforces it anyway, but the rule should be visible before the test fails.
+- **`080` § Changelog and Versions**: one line pointing here for what a format bump means for the version.
+
+## After 1.0
+
+At 1.0 Stev commits to the format. With migration steps, an older file almost always still opens, so "Breaking" for a project file shrinks to one case: a step that has to throw saved data away because the feature behind it is gone. That needs a major version. A format bump on its own is a minor version, like any new feature. Refusing to open a newer file is how forward compatibility works, not a break.
+
+## Phases
+
+One phase, small enough to build and review in one go, in two commits on its branch:
+
+1. **The fixtures and their tests, with today's code.** `before-format.stev`, `minimal.stev` and `everything.stev` written by 0.18.0's code, plus the load and sequencer-round-trip tests. Nothing behaves differently yet.
+2. **The format.** `format`, `saved_by`, `parse_project`, the refusal, the empty migration chain, the pinned test, and the docs. `minimal.stev` and `everything.stev` are re-saved once with the two new keys (before the format ships, so not yet frozen). `before-format.stev` stays as the first commit wrote it.
+
+What a user sees, to test by hand: a project saved by this build opens in this build. The same file with its `format` edited up by one is refused with the message in the footer, and the open project is untouched. A `recovery.json` with its project's `format` edited up by one, put in place before launch, is renamed aside with the footer saying so. A project from 0.18 opens as before.
