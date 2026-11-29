@@ -650,8 +650,9 @@ impl EventHandlers {
                 sequencer.set_performance_lane_key_length(*length);
                 self.request_repaint();
             }
-            SequencerCommand::SetPerformanceLaneLaunchQuantize(on) => {
-                sequencer.set_performance_lane_launch_quantize(*on);
+            SequencerCommand::TogglePerformanceLaneLaunchQuantize => {
+                let on = sequencer.performance_lane_launch_quantize();
+                sequencer.set_performance_lane_launch_quantize(!on);
                 self.request_repaint();
             }
             SequencerCommand::SetKeybedSize(size) => {
@@ -947,15 +948,15 @@ mod tests {
     /// The lane's gutter `Q` turns launch quantize off without an undo step,
     /// and the change counts as unsaved until it is turned back on.
     #[test]
-    fn set_performance_lane_launch_quantize_is_unsaved_but_not_undoable() {
+    fn toggle_performance_lane_launch_quantize_is_unsaved_but_not_undoable() {
         let mut h = harness();
         let mut record = Record::new();
-        let set = SequencerCommand::SetPerformanceLaneLaunchQuantize;
+        let toggle = || SequencerCommand::TogglePerformanceLaneLaunchQuantize;
         assert!(
             h.sequencer.performance_lane_launch_quantize(),
             "on by default"
         );
-        run_command(&mut h, &mut record, set(false));
+        run_command(&mut h, &mut record, toggle());
         assert!(!h.sequencer.performance_lane_launch_quantize());
         run_command(&mut h, &mut record, quit());
         assert_eq!(last_project_reply(&h), Some(Some(ProjectAction::Quit)));
@@ -966,7 +967,8 @@ mod tests {
             "not an undo step"
         );
 
-        run_command(&mut h, &mut record, set(true));
+        run_command(&mut h, &mut record, toggle());
+        assert!(h.sequencer.performance_lane_launch_quantize(), "back on");
         run_command(&mut h, &mut record, quit());
         assert_eq!(last_project_reply(&h), Some(None));
     }

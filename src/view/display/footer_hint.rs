@@ -162,10 +162,33 @@ fn hint_text(label: &str, keys: &str) -> String {
 mod tests {
     use egui::Key;
 
-    use super::{HoveredControl, command_hint, hint_text, velocity_readout};
+    use super::{
+        HoveredControl, LAUNCH_QUANTIZE_OFF_HINT, LAUNCH_QUANTIZE_ON_HINT, command_hint, hint_text,
+        velocity_readout,
+    };
     use crate::core::input_event::KeyModifiers;
     use crate::core::keymap::{Action, Chord, Keymap};
     use crate::view::display::output_menu::OutputMenuHit;
+
+    /// The lane's `Q` says what a press does with launch quantize as it is.
+    #[test]
+    fn the_q_hint_follows_launch_quantize() {
+        let keymap = Keymap::default();
+        assert_eq!(
+            HoveredControl::LaunchQuantize(true)
+                .hint(&keymap)
+                .as_deref(),
+            Some(LAUNCH_QUANTIZE_ON_HINT)
+        );
+        assert_eq!(
+            HoveredControl::LaunchQuantize(false)
+                .hint(&keymap)
+                .as_deref(),
+            Some(LAUNCH_QUANTIZE_OFF_HINT)
+        );
+        assert!(LAUNCH_QUANTIZE_OFF_HINT.contains("at once"));
+        assert!(LAUNCH_QUANTIZE_ON_HINT.contains("waits"));
+    }
 
     #[test]
     fn a_hint_names_the_command_then_its_keys() {

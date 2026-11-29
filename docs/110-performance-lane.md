@@ -173,7 +173,7 @@ launch quantize, nothing else. Key files:
   run records it where it jumped, so a take keeps the presses' own timing.
   The stop on the beat below is unchanged. Owned by the sequencer
   (`Sequencer::set_performance_lane_launch_quantize`, from
-  `SequencerCommand::SetPerformanceLaneLaunchQuantize`), mirrored to the
+  `SequencerCommand::TogglePerformanceLaneLaunchQuantize`, flipped on the sequencer so two quick clicks can't both read the same state), mirrored to the
   view through `SharedAtomics::performance_lane_launch_quantize`, saved with
   the project as the key length is (on for an older project, a new one and
   a template), counted as unsaved and not an undo step.
@@ -272,7 +272,7 @@ launch quantize, nothing else. Key files:
   odd meter). In the accent while on, `fg` under the pointer and `fg_dim`
   otherwise (`toggle_icon_color`), with the pointing hand and a footer hint
   saying what a press does now (`HoveredControl::LaunchQuantize`). A click
-  turns it on or off (`InputEvent::SetPerformanceLaneLaunchQuantize`) and,
+  turns it on or off (`InputEvent::TogglePerformanceLaneLaunchQuantize`) and,
   as a key-length label, does nothing else.
 - **The lit hand** (`570-lane-octave-buttons.md` § 4): the keys the
   player's hand is on get a fainter wash over their span above the strip

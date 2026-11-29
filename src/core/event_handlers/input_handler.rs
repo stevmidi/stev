@@ -767,8 +767,8 @@ impl EventHandlers {
                 self.send_sequencer(SequencerCommand::SetPerformanceLaneKeyLength(*length));
             }
 
-            InputEvent::SetPerformanceLaneLaunchQuantize(on) => {
-                self.send_sequencer(SequencerCommand::SetPerformanceLaneLaunchQuantize(*on));
+            InputEvent::TogglePerformanceLaneLaunchQuantize => {
+                self.send_sequencer(SequencerCommand::TogglePerformanceLaneLaunchQuantize);
             }
 
             InputEvent::SetTrackPan { track_idx, pan } => {

@@ -346,9 +346,9 @@ impl Display {
                     GutterControl::KeyLength(length) => {
                         InputEvent::SetPerformanceLaneKeyLength(length)
                     }
-                    GutterControl::LaunchQuantize => InputEvent::SetPerformanceLaneLaunchQuantize(
-                        !self.performance_lane_launch_quantize(),
-                    ),
+                    GutterControl::LaunchQuantize => {
+                        InputEvent::TogglePerformanceLaneLaunchQuantize
+                    }
                 };
                 self.input_event_tx.send(event).ok();
                 return true;
