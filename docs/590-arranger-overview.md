@@ -23,10 +23,10 @@
 **3. What it draws.** Back to front:
 - **Clips**: one filled rect per `ClipShape` in its track colour, dimmed when muted as in the lanes. No notes, no header. The strip's height is split evenly between the tracks (`overview_row` pure, never under 1px: with many tracks rows touch or share a pixel, which is fine at this size). A clip narrower than a pixel is drawn 1px wide, so a short clip far out doesn't vanish.
 - **No loop band**: one was built (the region as a translucent `region()` fill over the strip's height, at `loop_dim`), but it only repeated the timeline's band right under it and cluttered the strip, so it was dropped after hand-testing (2026-11-26). The loop is moved in the timeline (`580`).
-- **The playhead**: a 1px `accent()` line while the transport runs, as in the lanes.
+- **No playhead or cursor**: both were drawn (the playhead a 1px line while running, the cursor a 1px line in the lanes' cursor colour), but they brought nothing the lanes and the ruler right under them don't show, and distracted, so both were dropped after use (2026-11-29).
 - **The view box**: the strip outside the view is shaded toward `bg()` (0.6), as Ableton's overview does, with no outline. An outline came first (1px, too faint in use; then 1.5px `fg_dim()`), but at full zoom-out the box spans the strip, so the outline framed the whole rail as a bright border under the pane's focus edge (dropped 2026-11-26). From the view's left tick to its right tick. At least `OVERVIEW_MIN_BOX_PX` (6px) wide, centred on the view, so it can still be grabbed zoomed far in.
 
-**4. The cursor is never moved** (agreed with the user 2026-11-25); it is drawn after hand-testing (open question 4). The overview is a view control. A click or drag moves `arranger_scroll_x` and `arranger_px_per_beat` and nothing else: no cursor, no marquee, no selection, no playhead, no focus change. Like every scroll it suspends cursor-follow, so the view stays where it was put even with the cursor off screen; the next cursor move pages back to it as today.
+**4. The cursor is never moved** (agreed with the user 2026-11-25); it was drawn after hand-testing (open question 4), then dropped (2026-11-29). The overview is a view control. A click or drag moves `arranger_scroll_x` and `arranger_px_per_beat` and nothing else: no cursor, no marquee, no selection, no playhead, no focus change. Like every scroll it suspends cursor-follow, so the view stays where it was put even with the cursor off screen; the next cursor move pages back to it as today.
 
 **5. Press and horizontal drag: scroll.** A press anywhere on the strip starts `gesture.overview_drag` (an `OverviewDrag { grab_offset_ticks, last_y, span_end }`), taken before every other arranger press, like the loop band's.
 - **Inside the box**: the press records the pointer's tick offset from the view's left tick (the clip move's `grab_offset`), so the box stays under the hand instead of jumping.
@@ -50,7 +50,7 @@ Each move sets `arranger_scroll_x` from `(pointer_tick − grab_offset) × ppt`,
 
 - **No vertical navigation of the tracks.** The strip squeezes every track into its height; the lanes keep their own vertical scroll. Clicking a track's row in the overview doesn't scroll the lanes to it (a possible follow-up if it is missed in use).
 - **No editing** in the overview: clips can't be moved, the loop can't be dragged there.
-- **No markers or marquee** drawn in it; the cursor is a plain line, not the ruler's triangle.
+- **No markers, marquee, cursor or playhead** drawn in it.
 - **No toggle or resizing** of the strip.
 - **Nothing in the clip view.**
 
@@ -59,7 +59,7 @@ Each move sets `arranger_scroll_x` from `(pointer_tick − grab_offset) × ppt`,
 1. The height (18px) and whether many tracks still read at it.
 2. The zoom sensitivity (60px a doubling) and the direction (down zooms in).
 3. Whether the outside-the-box press should jump at once (as written) or only on release, so a press-and-drag outside could also be read as a new framing.
-4. Whether the cursor *should* be drawn, to find your way back to it. Left out to keep the strip quiet. *Decided in hand-testing (2026-11-25): drawn*, a 1px line in the lanes' cursor colour (2px tried and set back) (`arranger_cursor_color`; `accent()` first, which competed with the playhead) under the playhead and the box. Still never moved by the overview (point 4).
+4. Whether the cursor *should* be drawn, to find your way back to it. Left out to keep the strip quiet. *Decided in hand-testing (2026-11-25): drawn*, a 1px line in the lanes' cursor colour (2px tried and set back) (`arranger_cursor_color`; `accent()` first, which competed with the playhead) under the playhead and the box. Still never moved by the overview (point 4). *Dropped after use (2026-11-29)*, with the playhead: neither added anything the lanes don't show, and both distracted.
 
 ## Docs and tests the build owes
 

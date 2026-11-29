@@ -485,8 +485,7 @@ impl Display {
     }
 
     /// The arranger cursor's colour: `fg_dim`, toned down while the
-    /// arranger doesn't have the keyboard. Shared by the lane accent and
-    /// the overview's cursor line, so the two always match.
+    /// arranger doesn't have the keyboard.
     pub(super) fn arranger_cursor_color(&self) -> Color32 {
         if self.focused_pane() == Pane::Arranger {
             theme::fg_dim()

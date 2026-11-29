@@ -38,6 +38,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- The arranger overview no longer draws the cursor or the playhead; the
+  lanes right under it show both.
+
 - Leaving the performance lane, or clicking the ruler or recalling a marker
   while performing, no longer loses what you played on it. Clicking a track
   (to put the cursor where the performance should go, say), the ruler or a
