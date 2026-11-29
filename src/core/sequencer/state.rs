@@ -538,6 +538,7 @@ impl Sequencer {
         self.set_performance_lane_key_length(KeyLength::default());
         self.set_performance_lane_launch_quantize(true);
         self.set_performance_lane_armed(false);
+        self.performance_lane.clear();
         self.markers = Markers::default();
         self.clip_clipboard = None;
         self.note_clipboard.clear();

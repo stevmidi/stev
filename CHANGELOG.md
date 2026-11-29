@@ -38,6 +38,14 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- Leaving the performance lane, or clicking the ruler or recalling a marker
+  while performing, no longer loses what you played on it. Clicking a track
+  (to put the cursor where the performance should go, say), the ruler or a
+  marker keeps the performance as it was at that moment, and the footer says
+  so. With the lane selected,
+  press `/` to insert it at the cursor. It's kept until you play the next
+  performance or start a new project.
+
 - When a project can't be opened, or a crash's unsaved changes can't be
   restored, Stev says why in a dialog you close with OK, instead of a footer
   message that passes before you can read it.

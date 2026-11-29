@@ -28,15 +28,17 @@ impl Sequencer {
     }
 
     /// Arms / disarms the lane. Shared with `MidiInputForwarder` and
-    /// `Transport`. Disarming ends the run: the presses before it can't be
-    /// kept once the lane is left. Arming places the hand around the cursor,
-    /// so the buttons' moves from before are gone (`570` § 4).
-    pub(crate) fn set_performance_lane_armed(&mut self, armed: bool) {
+    /// `Transport`. Disarming ends the run where it is and keeps it for `/`
+    /// back on the lane (`PerformanceLane::leave`), returning its length
+    /// when it kept one (`None` arming). Arming places the hand around the
+    /// cursor, so the buttons' moves from before are gone (`570` § 4).
+    pub(crate) fn set_performance_lane_armed(&mut self, armed: bool) -> Option<i32> {
         self.performance_lane_armed.store(armed, Ordering::Relaxed);
         if armed {
             self.place_performance_lane_hand();
+            None
         } else {
-            self.performance_lane.clear();
+            self.performance_lane.leave()
         }
     }
 

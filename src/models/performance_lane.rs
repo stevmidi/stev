@@ -7,6 +7,8 @@
 //! advances, which `/` renders into clips at the arranger cursor
 //! (`archive/520-performance-capture.md` decisions 1 and 2): [`PerformanceLane::take_run`]
 //! gives it as a [`Take`], the stretches of the arrangement it played.
+//! Leaving the lane keeps the run as a take for `/` back on it
+//! ([`PerformanceLane::leave`]), so a slip off the lane loses nothing.
 //! The lane's keys run on along the timeline from bar 1, a keyboard of
 //! them, key 0 a C ([`key_pitch_class`], which the arranger draws them
 //! from, `archive/510-performance-lane-keyboard.md`; unnamed,
@@ -31,6 +33,11 @@ use crate::core::time::{Meter, snap_to_grid};
 pub(crate) struct PerformanceLane {
     /// The presses since the run began, `None` with no run.
     run: Option<Run>,
+    /// The run as it was when it ended other than by `/`: the lane left
+    /// ([`leave`](Self::leave)) or playback moved elsewhere
+    /// ([`advance`](Self::advance)), waiting for `/` on the lane: a slip
+    /// never loses a performance. Replaced by the next run, used up by `/`.
+    kept: Option<Take>,
     /// A lane press or a marker recall while running, off a beat: it jumps
     /// on playback's next beat (`610-launch-quantize.md`). The latest wins.
     waiting: Option<WaitingJump>,
@@ -96,12 +103,31 @@ impl PerformanceLane {
         PerformanceLane::default()
     }
 
-    /// Ends the run and drops a waiting jump: the lane was disarmed, or a
-    /// project replaced. A waiting stop still lands on the beat
+    /// Ends the run, drops the kept take and a waiting jump: a project
+    /// replaced. A waiting stop still lands on the beat
     /// (`archive/550-phase-jumps.md` § The stop on the beat).
     pub(crate) fn clear(&mut self) {
-        self.run = None;
+        self.leave();
+        self.kept = None;
+    }
+
+    /// The lane was left (disarmed): the run ends where it is and is kept
+    /// for `/` back on the lane ([`take_run`](Self::take_run)), what played
+    /// after it never part of it; a waiting jump is dropped. A run with
+    /// nothing in it leaves the kept take as it was. Returns the kept
+    /// take's length when this left one, for the footer.
+    pub(crate) fn leave(&mut self) -> Option<i32> {
         self.waiting = None;
+        self.keep_run()
+    }
+
+    /// Ends the run and keeps what it played for `/`, returning its length;
+    /// a run with nothing in it leaves the kept take as it was.
+    fn keep_run(&mut self) -> Option<i32> {
+        let take = self.run.take().and_then(Run::into_take)?;
+        let length = take.length;
+        self.kept = Some(take);
+        Some(length)
     }
 
     /// A press jumped playback to its key's start, `target_tick`. It starts
@@ -115,6 +141,10 @@ impl PerformanceLane {
         self.waiting = None;
         if started {
             self.run = None;
+        }
+        if self.run.is_none() {
+            // A new performance: the one kept from leaving the lane is gone.
+            self.kept = None;
         }
         let run = self.run.get_or_insert_with(|| Run {
             elapsed: 0,
@@ -175,18 +205,19 @@ impl PerformanceLane {
     }
 
     /// Playback is about to advance one tick from `playback_tick`: the run's
-    /// clock counts it, or the run ends if playback isn't where the presses
-    /// left it ([`Run::expected_tick`]). Nothing with no run.
-    pub(crate) fn advance(&mut self, playback_tick: i32) {
-        let Some(run) = &mut self.run else {
-            return;
-        };
+    /// clock counts it, or, if playback isn't where the presses left it
+    /// ([`Run::expected_tick`]: a ruler click, `Space` from the cursor), the
+    /// run ends there and is kept for `/`, as leaving the lane keeps it;
+    /// returns the kept take's length then, for the footer. Nothing with no
+    /// run.
+    pub(crate) fn advance(&mut self, playback_tick: i32) -> Option<i32> {
+        let run = self.run.as_mut()?;
         if run.expected_tick != playback_tick {
-            self.run = None;
-            return;
+            return self.keep_run();
         }
         run.elapsed += 1;
         run.expected_tick += 1;
+        None
     }
 
     /// `Space` while running, with playback about to play `playback_tick`:
@@ -224,22 +255,33 @@ impl PerformanceLane {
     }
 
     /// `/`: what the run played, ending now (running) or where playback
-    /// stopped (stopped: the clock stood still since): a stretch per press
+    /// stopped (stopped: the clock stood still since), else the take kept
+    /// when the lane was left ([`leave`](Self::leave)): a stretch per press
     /// from where it jumped, lasting until the next press (a release doesn't
     /// stop the transport, so that is what played), the last until the
-    /// capture. The run is used up, so the next press starts the next one.
-    /// `None` with no run, or nothing in it that lasts a tick.
+    /// capture. The run (or the kept take) is used up, so the next press
+    /// starts the next one. `None` with neither, or nothing in the run that
+    /// lasts a tick.
     ///
     /// Every press landed on its key's start (`610-launch-quantize.md`
     /// decision 7), so the first key starts at 0 and every stretch sits on
     /// the grid it was heard on.
     pub(crate) fn take_run(&mut self) -> Option<Take> {
-        let run = self.run.take()?;
-        let ends = run.presses.iter().skip(1).map(|&(at, _)| at);
-        let segments: Vec<Segment> = run
+        match self.run.take() {
+            Some(run) => run.into_take(),
+            None => self.kept.take(),
+        }
+    }
+}
+
+impl Run {
+    /// What the run played, as [`PerformanceLane::take_run`] gives it.
+    fn into_take(self) -> Option<Take> {
+        let ends = self.presses.iter().skip(1).map(|&(at, _)| at);
+        let segments: Vec<Segment> = self
             .presses
             .iter()
-            .zip(ends.chain([run.elapsed]))
+            .zip(ends.chain([self.elapsed]))
             .filter_map(|(&(at, from), until)| {
                 let len = until - at;
                 (len > 0).then_some(Segment { at, len, from })
@@ -247,7 +289,7 @@ impl PerformanceLane {
             .collect();
         (!segments.is_empty()).then_some(Take {
             segments,
-            length: run.elapsed,
+            length: self.elapsed,
         })
     }
 }
@@ -603,14 +645,18 @@ mod tests {
         assert_eq!(taken(&mut lane), Some((vec![(0, 10, 1920)], 10)));
     }
 
+    /// Playback moved by anything but a press ends the run where it was,
+    /// kept for `/`; what plays from the new place is no part of it.
     #[test]
-    fn playback_moved_by_anything_but_a_press_ends_the_run() {
+    fn playback_moved_by_anything_but_a_press_ends_and_keeps_the_run() {
         let mut lane = PerformanceLane::new();
         lane.press(0, true);
         play(&mut lane, 0, 100);
         // A ruler click took playback to bar 5.
-        play(&mut lane, 3840, 1);
-        assert!(lane.take_run().is_none());
+        assert_eq!(lane.advance(3840), Some(100));
+        play(&mut lane, 3841, 50);
+        assert_eq!(taken(&mut lane), Some((vec![(0, 100, 0)], 100)));
+        assert!(lane.take_run().is_none(), "used up by the capture");
     }
 
     #[test]
@@ -637,6 +683,64 @@ mod tests {
         play(&mut lane, 0, 10);
         lane.clear();
         assert!(lane.take_run().is_none());
+    }
+
+    #[test]
+    fn clearing_the_lane_drops_the_kept_take() {
+        let mut lane = PerformanceLane::new();
+        lane.press(0, true);
+        play(&mut lane, 0, 10);
+        lane.leave();
+        lane.clear();
+        assert!(lane.take_run().is_none());
+    }
+
+    /// Leaving the lane ends the run where it is and keeps it for `/`; what
+    /// plays after it is no part of it.
+    #[test]
+    fn leaving_the_lane_keeps_the_run_as_it_was() {
+        let mut lane = PerformanceLane::new();
+        lane.press(960, true);
+        play(&mut lane, 960, 100);
+        assert_eq!(lane.leave(), Some(100));
+        play(&mut lane, 1060, 500);
+        assert_eq!(taken(&mut lane), Some((vec![(0, 100, 960)], 100)));
+        assert!(lane.take_run().is_none(), "used up by the capture");
+    }
+
+    #[test]
+    fn leaving_with_nothing_played_keeps_the_take_from_before() {
+        let mut lane = PerformanceLane::new();
+        lane.press(0, true);
+        play(&mut lane, 0, 10);
+        lane.leave();
+        assert_eq!(lane.leave(), None, "no run: nothing new kept");
+        assert_eq!(taken(&mut lane), Some((vec![(0, 10, 0)], 10)));
+    }
+
+    /// The next performance replaces the kept take as soon as its first
+    /// press lands, whether it started the transport or not.
+    #[test]
+    fn a_new_run_replaces_the_kept_take() {
+        for started in [true, false] {
+            let mut lane = PerformanceLane::new();
+            lane.press(0, true);
+            play(&mut lane, 0, 10);
+            lane.leave();
+            lane.press(1920, started);
+            assert!(lane.take_run().is_none(), "nothing in the new run yet");
+            assert!(lane.take_run().is_none(), "and the kept take is gone");
+        }
+    }
+
+    #[test]
+    fn a_ruler_click_after_leaving_keeps_the_take() {
+        let mut lane = PerformanceLane::new();
+        lane.press(0, true);
+        play(&mut lane, 0, 10);
+        lane.leave();
+        play(&mut lane, 3840, 10);
+        assert_eq!(taken(&mut lane), Some((vec![(0, 10, 0)], 10)));
     }
 
     /// A press (`press`) or a recall to `target` off a beat: it waits.
@@ -763,9 +867,15 @@ mod tests {
         assert!(!lane.take_due_stop(Meter::FOUR_FOUR, PPQN));
     }
 
-    /// Disarming drops the run but not a waiting stop: it was asked for.
+    /// Leaving the lane or clearing it ends the run but not a waiting
+    /// stop: it was asked for.
     #[test]
-    fn clearing_keeps_a_waiting_stop() {
+    fn leaving_or_clearing_keeps_a_waiting_stop() {
+        let mut lane = performing();
+        assert!(!lane.stop_now(Meter::FOUR_FOUR, 300, true));
+        lane.leave();
+        assert!(lane.take_due_stop(Meter::FOUR_FOUR, PPQN));
+
         let mut lane = performing();
         assert!(!lane.stop_now(Meter::FOUR_FOUR, 300, true));
         lane.clear();

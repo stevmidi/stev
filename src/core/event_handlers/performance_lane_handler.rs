@@ -21,6 +21,7 @@ use undo::Record;
 use crate::core::agent::{format_position, length_label};
 use crate::core::midi::message::lane_octave;
 use crate::core::sequencer::{DuplicateTimeEdit, UndoStep};
+use crate::core::time::Meter;
 use crate::models::{
     event::{Event, EventType},
     performance_lane::key_tick,
@@ -34,6 +35,22 @@ const NOTHING_TO_KEEP: &str = "Nothing played on the lane to keep";
 /// The footer's line for `/` on the lane when the run played only gaps and
 /// the arrangement's end.
 const NOTHING_PLAYED: &str = "Nothing to keep: the run played no clips";
+
+/// The footer's line when a run ended other than by `/` and was kept, a
+/// take of `length` ticks (`110-performance-lane.md` § Arming / selection):
+/// playback moved elsewhere with the lane still selected (`on_lane`), or
+/// the lane was left.
+pub(super) fn performance_kept_status(length: i32, meter: Meter, on_lane: bool) -> String {
+    let how = if on_lane {
+        "commit"
+    } else {
+        "select the lane and commit"
+    };
+    format!(
+        "Kept {} of the performance: {how} to insert it",
+        length_label(length, meter)
+    )
+}
 
 impl EventHandlers {
     /// Chokepoint for raw MIDI-IN while the performance lane is armed
@@ -113,7 +130,8 @@ impl EventHandlers {
     }
 
     /// `/` on the armed lane (`archive/520-performance-capture.md` decision 1): the
-    /// run so far, ending now or where playback stopped, rendered from the
+    /// run so far, ending now or where playback stopped (or the one kept
+    /// when the lane was last left, `PerformanceLane::leave`), rendered from the
     /// arrangement as it is now and inserted at the arranger cursor, as
     /// Paste Time inserts, one undo step. Nothing is selected and the
     /// clipboard is untouched. The footer names what landed and where, or
@@ -873,15 +891,108 @@ mod tests {
         assert_eq!(statuses(&h), [super::NOTHING_TO_KEEP]);
     }
 
+    /// A slip off the lane never loses a performance: selecting a track
+    /// keeps the run where it was, says so, and `/` back on the lane inserts
+    /// it at the cursor as it is then; what played off the lane is no part
+    /// of it.
     #[test]
-    fn leaving_the_lane_drops_the_run() {
-        let (mut h, mut transport, mut record) = played(7680);
+    fn leaving_the_lane_keeps_the_run_for_slash_back_on_it() {
+        let (mut h, mut transport, mut record) = played(0);
         h.handlers.select_track_workflow(&mut h.sequencer, 0);
+        assert_eq!(
+            statuses(&h),
+            ["Kept 1 beat of the performance: select the lane and commit to insert it"]
+        );
+        play(&mut h, &mut transport, 500);
+        h.sequencer.set_cursor_tick(7680);
         h.handlers
             .select_performance_lane_workflow(&mut h.sequencer);
         play(&mut h, &mut transport, 1);
         slash(&mut h, &mut record);
-        assert!(record.is_empty());
+        assert_eq!(
+            track_clips(&h, 1),
+            [[(3840, 7680, 0)].as_slice(), &RENDER_1].concat(),
+            "inserted at the cursor where it is now"
+        );
+        assert_eq!(record.len(), 1);
+    }
+
+    /// A ruler click on the lane (playback moved by something other than a
+    /// press) ends the run there and keeps it for `/`, as leaving does.
+    #[test]
+    fn a_ruler_click_keeps_the_run_for_slash() {
+        let (mut h, mut transport, mut record) = played(7680);
+        h.handlers.handle_transport_command(
+            &TransportCommand::PlayFromTick { tick: 5000 },
+            &mut transport,
+            &mut h.sequencer,
+            &muted_metronome(),
+        );
+        h.playback_tick.store(5000, Ordering::Relaxed);
+        play(&mut h, &mut transport, 500);
+        assert_eq!(
+            statuses(&h),
+            ["Kept 1 beat of the performance: commit to insert it"]
+        );
+        slash(&mut h, &mut record);
+        assert_eq!(
+            track_clips(&h, 1),
+            [[(3840, 7680, 0)].as_slice(), &RENDER_1].concat(),
+            "what played before the click, nothing after it"
+        );
+    }
+
+    /// A marker recall while performing moves playback as a ruler click
+    /// does, so the run is kept for `/` the same way, up to where the
+    /// recall landed: it waits for playback to be as far into a beat as the
+    /// marker (`610-launch-quantize.md` decision 8), and that wait was heard.
+    #[test]
+    fn a_marker_recall_keeps_the_run_up_to_where_it_landed() {
+        // `played` leaves playback 200 ticks into a beat, 1160 into the run.
+        for (marker, kept) in [(5 * 960, "2 beats"), (5 * 960 + 300, "1 beat")] {
+            let (mut h, mut transport, mut record) = played(7680);
+            h.sequencer.markers_mut().set(1, marker);
+            h.handlers.handle_transport_command(
+                &TransportCommand::RecallMarker { number: 1 },
+                &mut transport,
+                &mut h.sequencer,
+                &muted_metronome(),
+            );
+            play(&mut h, &mut transport, 2 * 960);
+            assert_eq!(
+                statuses(&h),
+                [format!(
+                    "Kept {kept} of the performance: commit to insert it"
+                )],
+                "marker at {marker}"
+            );
+            slash(&mut h, &mut record);
+            assert_eq!(record.len(), 1, "marker at {marker}: inserted");
+        }
+    }
+
+    /// The first press of the next performance replaces the kept take, as
+    /// it lands (here at once: it starts the transport).
+    #[test]
+    fn a_new_run_replaces_the_take_kept_from_leaving() {
+        let (mut h, mut transport, mut record) = played(7680);
+        h.handlers.select_track_workflow(&mut h.sequencer, 0);
+        transport.stop();
+        h.handlers
+            .select_performance_lane_workflow(&mut h.sequencer);
+        press(&mut h, &mut transport, 8);
+        statuses(&h);
+        slash(&mut h, &mut record);
+        assert!(record.is_empty(), "the new run has nothing in it yet");
+        assert_eq!(statuses(&h), [super::NOTHING_TO_KEEP]);
+    }
+
+    /// Leaving the lane with nothing played says nothing.
+    #[test]
+    fn leaving_the_lane_with_no_run_says_nothing() {
+        let (mut h, _transport, _record) = armed();
+        h.handlers.select_track_workflow(&mut h.sequencer, 0);
+        assert!(statuses(&h).is_empty());
     }
 
     #[test]

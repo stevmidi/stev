@@ -36,9 +36,11 @@ launch quantize, nothing else. Key files:
   playback has advanced since its first press (`PerformanceLane::advance`,
   called from `play_tick` before the transport moves). Monophonic, the latest
   press wins; two on one tick keep the last. Playback anywhere but where the
-  presses left it (a ruler click, `Space` from the cursor) ends the run, as
-  does disarming (`set_performance_lane_armed(false)`) or a new project. `/`
-  takes it (`take_run` → a `Take`: a stretch per press from where it jumped,
+  presses left it (a ruler click, a marker recall, `Space` from the cursor) ends the run there
+  and keeps it for `/`, as leaving the lane does (§ Arming / selection;
+  `PerformanceLane::advance`, the footer saying `Kept 6 bars of the
+  performance: commit to insert it`); a new project drops it.
+  `/` takes it (`take_run` → a `Take`: a stretch per press from where it jumped,
   lasting until the next press, the last until the capture), the stretches
   of the arrangement it played (`520` decision 1). Each press keeps its
   jump target, so a key length or meter changed in the middle of a run
@@ -115,6 +117,22 @@ launch quantize, nothing else. Key files:
   click. The cursor still moves with `←`/`→`, and its accent sits on the lane
   row (`draw_selected_track_cursor`). A press on a track row selects that
   track first, and so leaves the lane.
+- **Leaving the lane keeps the performance** (built 2026-11-29): a slip
+  off the lane, a click on a track row to place the cursor, is easy, and
+  used to lose the run (as a ruler click did, § Scope, kept the same way). Disarming (`set_performance_lane_armed(false)` →
+  `PerformanceLane::leave`) ends the run where it is and keeps it as a
+  `Take` (`PerformanceLane::kept`); what plays after it is no part of it,
+  and the loop wrapping again doesn't touch it. The footer says so
+  (`Kept 6 bars of the performance: select the lane and commit to insert it`,
+  `switch_track_workflow`; nothing with no run). Back on the lane, `/`
+  inserts it at the cursor as it is then (`take_run` falls back to it), so
+  the insertion point can be placed anywhere first. It is replaced only by
+  the next run (its first press, as it lands; a press waiting for the beat
+  doesn't yet), used up by `/`, and dropped by a new project
+  (`PerformanceLane::clear`); a ruler click or `Space` from the cursor
+  leaves a kept take alone (with a run going, it ends and keeps the run
+  instead). Like the run it renders from the arrangement as it is at
+  the `/`. Nothing lights on the lane for it (the lane stays inert unarmed).
 - **An undo or redo that puts a track back leaves the lane**: the restore
   selects the step's track the ordinary way, which disarms. Arming is never
   restored: a step recorded while armed has no track in its snapshot and
