@@ -1,12 +1,12 @@
 //! The arranger's overview strip (`590-arranger-overview.md`): the whole
 //! arrangement in miniature above the timeline — every clip in its track
-//! colour — with the strip outside the part on screen shaded. No cursor or
-//! playhead (they only distracted) and no loop band (the timeline's own is
-//! right under it). The
+//! colour — on the timeline strip's background, with the part on screen
+//! outlined by a light grey rounded rectangle. No cursor or playhead (they only
+//! distracted) and no loop band (the timeline's own is right under it). The
 //! geometry is the pure `overview` module's; the drag that moves the view is
 //! in `input/gestures.rs`.
 
-use egui::{CornerRadius, Painter, Rect, Stroke, pos2};
+use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind, pos2};
 
 use crate::view::display::overview::overview_row;
 
@@ -19,9 +19,16 @@ use super::*;
 const CLIP_ALPHA: f32 = 0.45;
 /// Opacity of a muted clip's fill, the lanes' muted header strength.
 const MUTED_CLIP_ALPHA: f32 = 0.2;
-/// Opacity of the shade over the strip outside the view box: the
-/// window's darkest background (`bg`), so the off-screen part sinks back.
-const OUTSIDE_SHADE_ALPHA: f32 = 0.6;
+/// Width of the view box's outline: 4 physical pixels on Retina, so both
+/// edges land crisp (1.25 left a blurred half pixel).
+const BOX_BORDER_W: f32 = 2.0;
+/// Opacity of the view box's `fg_dim` outline: full strength was easy to
+/// find but dominated the strip; translucent, the clips under it show
+/// through and it blends in.
+const BOX_BORDER_ALPHA: f32 = 0.65;
+/// Corner radius of the view box: a control you grab, rounded as the
+/// controls are (the header chips 2, modals 3), where the clips and lanes are square.
+const BOX_RADIUS: u8 = 3;
 /// Width of the groove between the overview and the timeline strip.
 const GROOVE_W: f32 = 1.0;
 /// Gap above and below the clip rows, inside the strip.
@@ -43,8 +50,8 @@ impl Display {
     }
 
     /// Paints the overview strip into the top `OVERVIEW_H` of the arranger
-    /// pane, back to front: the background, the clips, the shade outside the
-    /// view box, and the groove to the timeline strip under it. The track column's corner to its left is the column's
+    /// pane, back to front: the background, the clips, the view box's
+    /// outline, and the groove to the timeline strip under it. The track column's corner to its left is the column's
     /// (`draw_arranger_backgrounds` fills it).
     pub(super) fn draw_overview(&self, painter: &Painter, rect: Rect) {
         let top = rect.min.y + self.track_area_top();
@@ -82,16 +89,24 @@ impl Display {
             );
         }
 
-        // The view box: the strip outside the view shaded down, no outline
-        // (an outline framed the whole strip at full zoom-out), held inside
-        // the strip.
+        // The view box: an outline only, nothing inside or outside it
+        // changes colour. A light grey (`fg_dim`, at `BOX_BORDER_ALPHA`):
+        // the darker greys were too soft to find at a glance (2026-11-29).
+        // Held inside the strip.
         let (view_start, view_end) = self.arranger_view_ticks();
         let (box_left, box_right) = map.view_box(view_start, view_end);
-        shade_outside(
-            &painter,
-            strip,
-            (box_left.round(), box_right.round()),
-            OUTSIDE_SHADE_ALPHA,
+        let view_box = Rect::from_min_max(
+            pos2(box_left.round(), top),
+            pos2(box_right.round(), bottom - GROOVE_W),
+        );
+        painter.rect_stroke(
+            view_box,
+            CornerRadius::same(BOX_RADIUS),
+            Stroke::new(
+                BOX_BORDER_W,
+                theme::fg_dim().gamma_multiply(BOX_BORDER_ALPHA),
+            ),
+            StrokeKind::Inside,
         );
 
         // The groove between the overview and the timeline strip.

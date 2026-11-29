@@ -38,6 +38,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- The arranger overview marks the part on screen with a light grey rounded rectangle
+  instead of shading everything outside it, so the clips keep their colour
+  across the whole strip.
+- The gap under the header is narrower (the gap between two track headers),
+  and the accent line showing which pane has the keyboard sits just above
+  the pane instead of half over its top edge.
 - The arranger overview no longer draws the cursor or the playhead; the
   lanes right under it show both.
 

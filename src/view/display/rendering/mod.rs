@@ -93,6 +93,15 @@ pub(super) fn focus_edge_stroke() -> Stroke {
     Stroke::new(FOCUS_EDGE_W, theme::accent().gamma_multiply(0.7))
 }
 
+/// The y of the focus edge along the top of a pane or column at `top`: the
+/// stroke wholly above it, ending on the top. Centred on the top, as it was
+/// until 2026-11-29, its lower half covered whatever the pane drew in its
+/// first pixels (the overview's view box); in the gap above, it lies in the
+/// header gap (`HEADER_TIMELINE_GAP_Y`) or the docked panes' (`PANE_GAP_Y`).
+fn focus_edge_y(top: f32) -> f32 {
+    top - FOCUS_EDGE_W * 0.5
+}
+
 /// A control's edge in a modal — a text field, Save As's dropdown and `+`:
 /// the focus edge while it has the keyboard, else the modal outline
 /// (`Display::modal_outline`).
@@ -941,7 +950,7 @@ impl Display {
         };
         painter.hline(
             left + offset.x..=focused.max.x + offset.x,
-            focused.min.y + offset.y,
+            focus_edge_y(focused.min.y) + offset.y,
             focus_edge_stroke(),
         );
     }
@@ -963,7 +972,7 @@ impl Display {
         let left = column.min.x + rect.min.x;
         painter.hline(
             left..=(left + width - Self::TRACK_COLUMN_GRID_GAP_X),
-            column.min.y + rect.min.y,
+            focus_edge_y(column.min.y) + rect.min.y,
             focus_edge_stroke(),
         );
     }
@@ -1641,8 +1650,6 @@ impl eframe::App for Display {
                         self.in_pane(pane, |display| display.draw_pane(&clipped, rect));
                     }
                 }
-                // The knob panel first: its fill would cover the lower half
-                // of a focus edge along its top.
                 self.draw_knob_panel(painter, rect);
                 self.draw_pane_split(painter, panes, rect);
                 self.draw_column_focus_edge(painter, panes, rect);
@@ -1883,6 +1890,7 @@ mod tests {
     use super::{
         ClipResizeDrag, ClipResizeEdge, NotePart, clip_edge_hit, note_at_grid_point, note_part_at,
     };
+    use super::{FOCUS_EDGE_W, focus_edge_y};
     use super::{
         MeterBar, TRACK_METER_CHANNEL_GAP, TRACK_METER_FALL, TRACK_METER_GAP, TRACK_METER_W,
         TRACK_METER_ZERO_DB_HEIGHT, audio_meter_bar, db_to_meter_height, meter_centre_rect,
@@ -1893,6 +1901,12 @@ mod tests {
     use crate::core::config::MAX_TRACKS;
     use crate::view::display::fields::track_rename::TRACK_NAME_FONT_SIZE;
     use crate::view::theme::fonts::font_definitions;
+
+    #[test]
+    fn the_focus_edge_ends_on_the_top_of_what_it_marks() {
+        let y = focus_edge_y(54.0);
+        assert_eq!(y + FOCUS_EDGE_W * 0.5, 54.0);
+    }
 
     /// The physical-pixel span `[top, bottom)` a `width`-point line centred
     /// at `y` covers at `ppp`.

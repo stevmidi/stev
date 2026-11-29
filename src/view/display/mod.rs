@@ -121,6 +121,7 @@ use self::pane::{
 use self::project_dialog::{DialogButton, ProjectDialog};
 use self::project_state::ProjectViewState;
 use self::render_state::RenderState;
+use self::rendering::ARRANGER_LANE_SEAM_W;
 use self::settings::SettingsModal;
 use self::settings::midi_tab::MidiTab;
 use self::status_message::StatusMessage;
@@ -468,8 +469,10 @@ impl Display {
     /// column in the clip view (the two are equal
     /// width, so the full keyboard margin is `2 * PIANO_MARGIN_W`).
     const PIANO_MARGIN_W: f32 = 44.0;
-    /// Vertical gap between header info panel and the timeline strip.
-    const HEADER_TIMELINE_GAP_Y: f32 = 4.0;
+    /// Vertical gap between the header info panel and the panes: the
+    /// arranger's lane seam, so it reads as the gap between two track
+    /// headers (4pt until 2026-11-29).
+    const HEADER_TIMELINE_GAP_Y: f32 = ARRANGER_LANE_SEAM_W;
     /// Gap below the lane area, above the status bar.
     const VIEW_BOTTOM_MARGIN_Y: f32 = 8.0;
     /// Height of the dedicated timeline/region strip above the clip lanes:
