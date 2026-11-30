@@ -1,10 +1,11 @@
 //! The arranger's overview strip (`590-arranger-overview.md`): the whole
 //! arrangement in miniature above the timeline — every clip in its track
 //! colour, one thin line per clip — on the timeline strip's background, with
-//! the part on screen under a light translucent pane with a thin outline. No cursor or playhead (they only
-//! distracted) and no loop band (the timeline's own is right under it). The
-//! geometry is the pure `overview` module's; the drag that moves the view is
-//! in `input/gestures.rs`.
+//! the part on screen under a light translucent pane with a thin outline, the
+//! clips outside it dimmed. No cursor or playhead (they only distracted) and
+//! no loop band (the timeline's own is right under it). The geometry is the
+//! pure `overview` module's; the drag that moves the view is in
+//! `input/gestures.rs`.
 
 use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind, pos2};
 
@@ -30,8 +31,6 @@ const BOX_FILL_ALPHA: f32 = 0.12;
 const BOX_BORDER_W: f32 = 1.0;
 /// Opacity of the view box's `fg_dim` outline.
 const BOX_BORDER_ALPHA: f32 = 0.5;
-/// Corner radius of the view box: square, as FL's is.
-const BOX_RADIUS: u8 = 0;
 /// Gap between the strip's top (the pane's focus edge, `focus_edge_y`) and
 /// the view box: the box's fill touching the edge read as one shape. The
 /// groove's width, so the box sits evenly in the strip.
@@ -100,9 +99,6 @@ impl Display {
             };
             let color = self.track_color(track_idx);
             for (lo, hi, inside) in overview_split((x0, x1), box_x) {
-                if lo >= hi {
-                    continue;
-                }
                 let dim = if inside { 1.0 } else { OUTSIDE_DIM };
                 painter.rect_filled(
                     Rect::from_min_max(pos2(lo, line_top), pos2(hi, line_bottom)),
@@ -122,12 +118,12 @@ impl Display {
         );
         painter.rect_filled(
             view_box,
-            CornerRadius::same(BOX_RADIUS),
+            CornerRadius::ZERO,
             theme::fg_dim().gamma_multiply(BOX_FILL_ALPHA),
         );
         painter.rect_stroke(
             view_box,
-            CornerRadius::same(BOX_RADIUS),
+            CornerRadius::ZERO,
             Stroke::new(
                 BOX_BORDER_W,
                 theme::fg_dim().gamma_multiply(BOX_BORDER_ALPHA),

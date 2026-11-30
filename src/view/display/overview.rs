@@ -128,7 +128,7 @@ pub(super) const OVERVIEW_LINE_MAX_H: f32 = 2.0;
 pub(super) fn overview_line(row_top: f32, row_bottom: f32, ppp: f32) -> (f32, f32) {
     let px = 1.0 / ppp;
     let h = ((row_bottom - row_top) * 0.5).clamp(px, OVERVIEW_LINE_MAX_H);
-    let h = ((h * ppp).round() / ppp).max(px);
+    let h = (h * ppp).round() / ppp;
     let centre = (row_top + row_bottom) * 0.5;
     let top = ((centre - h * 0.5) * ppp).round() / ppp;
     (top, top + h)
@@ -136,12 +136,11 @@ pub(super) fn overview_line(row_top: f32, row_bottom: f32, ppp: f32) -> (f32, f3
 
 /// A clip's line `x0 ..= x1` split at the view box `box_left ..= box_right`:
 /// the part before it, the part inside it, the part after it, each with
-/// whether it is inside. A part the clip doesn't reach is empty (`lo >= hi`),
-/// for the caller to skip.
+/// whether it is inside. A part the clip doesn't reach is left out.
 pub(super) fn overview_split(
     (x0, x1): (f32, f32),
     (box_left, box_right): (f32, f32),
-) -> [(f32, f32, bool); 3] {
+) -> impl Iterator<Item = (f32, f32, bool)> {
     let inside_lo = x0.clamp(box_left, box_right);
     let inside_hi = x1.clamp(box_left, box_right);
     [
@@ -149,6 +148,8 @@ pub(super) fn overview_split(
         (inside_lo, inside_hi, true),
         (x0.max(box_right), x1, false),
     ]
+    .into_iter()
+    .filter(|&(lo, hi, _)| lo < hi)
 }
 
 /// The zoom factor for a vertical drag of `dy` points: down (positive) zooms
@@ -329,47 +330,35 @@ mod tests {
     fn a_line_is_capped_and_never_under_a_pixel() {
         let (top, bottom) = overview_line(0.0, 20.0, 2.0);
         assert_eq!(bottom - top, OVERVIEW_LINE_MAX_H);
-        assert_eq!(
-            overview_line(5.0, 5.5, 2.0).1 - overview_line(5.0, 5.5, 2.0).0,
-            0.5
-        );
+        let (top, bottom) = overview_line(5.0, 5.5, 2.0);
+        assert_eq!(bottom - top, 0.5);
         assert_eq!(overview_line(5.0, 6.0, 1.0), (5.0, 6.0));
     }
 
-    /// The non-empty parts of a split, for comparing.
-    fn parts(split: [(f32, f32, bool); 3]) -> Vec<(f32, f32, bool)> {
-        split.into_iter().filter(|(lo, hi, _)| lo < hi).collect()
+    /// The parts of a split, for comparing.
+    fn split(clip: (f32, f32)) -> Vec<(f32, f32, bool)> {
+        overview_split(clip, (30.0, 60.0)).collect()
     }
 
     #[test]
     fn a_clip_across_the_box_splits_at_its_edges() {
-        let split = overview_split((10.0, 90.0), (30.0, 60.0));
         assert_eq!(
-            parts(split),
+            split((10.0, 90.0)),
             vec![(10.0, 30.0, false), (30.0, 60.0, true), (60.0, 90.0, false)]
         );
     }
 
     #[test]
     fn a_clip_wholly_inside_or_outside_stays_whole() {
-        assert_eq!(
-            parts(overview_split((35.0, 50.0), (30.0, 60.0))),
-            vec![(35.0, 50.0, true)]
-        );
-        assert_eq!(
-            parts(overview_split((0.0, 20.0), (30.0, 60.0))),
-            vec![(0.0, 20.0, false)]
-        );
-        assert_eq!(
-            parts(overview_split((70.0, 80.0), (30.0, 60.0))),
-            vec![(70.0, 80.0, false)]
-        );
+        assert_eq!(split((35.0, 50.0)), vec![(35.0, 50.0, true)]);
+        assert_eq!(split((0.0, 20.0)), vec![(0.0, 20.0, false)]);
+        assert_eq!(split((70.0, 80.0)), vec![(70.0, 80.0, false)]);
     }
 
     #[test]
     fn a_clip_over_one_edge_splits_in_two() {
         assert_eq!(
-            parts(overview_split((20.0, 40.0), (30.0, 60.0))),
+            split((20.0, 40.0)),
             vec![(20.0, 30.0, false), (30.0, 40.0, true)]
         );
     }
