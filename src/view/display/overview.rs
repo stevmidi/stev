@@ -120,18 +120,21 @@ pub(super) fn overview_row(
 /// the rows are tall, and the lines stay thin strokes rather than blocks.
 pub(super) const OVERVIEW_LINE_MAX_H: f32 = 2.0;
 
-/// The y span of a clip's line inside its row (`row_top ..= row_bottom`):
-/// half the row, at most `OVERVIEW_LINE_MAX_H`, never under a pixel,
-/// centred in the row with its edges on whole physical pixels, so the
-/// tracks read as separate strokes with a gap between them (FL Studio's
-/// playlist overview) rather than as touching blocks.
+/// The y span of a clip's line inside its row (`row_top ..= row_bottom`,
+/// on whole physical pixels as `overview_row` gives it): half the row
+/// rounded down, at most `OVERVIEW_LINE_MAX_H` (rounded down too, so it is
+/// never passed), never under a pixel, centred in the row with any odd
+/// pixel left below it, so the tracks read as separate strokes with a gap
+/// between them (FL Studio's playlist overview) rather than as touching
+/// blocks. Counted in whole physical pixels (`ppp` per point), so a
+/// fractional scale can't round it past the cap or off centre.
 pub(super) fn overview_line(row_top: f32, row_bottom: f32, ppp: f32) -> (f32, f32) {
-    let px = 1.0 / ppp;
-    let h = ((row_bottom - row_top) * 0.5).clamp(px, OVERVIEW_LINE_MAX_H);
-    let h = (h * ppp).round() / ppp;
-    let centre = (row_top + row_bottom) * 0.5;
-    let top = ((centre - h * 0.5) * ppp).round() / ppp;
-    (top, top + h)
+    let row_top_px = (row_top * ppp).round() as i32;
+    let row_px = ((row_bottom - row_top) * ppp).round() as i32;
+    let max_px = ((OVERVIEW_LINE_MAX_H * ppp).floor() as i32).max(1);
+    let h_px = (row_px / 2).clamp(1, max_px);
+    let top_px = row_top_px + (row_px - h_px).max(0) / 2;
+    (top_px as f32 / ppp, (top_px + h_px) as f32 / ppp)
 }
 
 /// A clip's line `x0 ..= x1` split at the view box `box_left ..= box_right`:
@@ -320,10 +323,27 @@ mod tests {
     fn a_line_is_half_its_row_on_whole_pixels() {
         // A 4pt row at 2x: a 2pt line centred in it.
         assert_eq!(overview_line(10.0, 14.0, 2.0), (11.0, 13.0));
-        // A 2.5pt row at 2x: half is 1.25pt, snapped to 1.5 (3 px), on whole pixels.
-        let (top, bottom) = overview_line(10.0, 12.5, 2.0);
-        assert_eq!((top * 2.0).fract(), 0.0);
-        assert_eq!(bottom - top, 1.5);
+        // A 5px row at 2x: half is 2.5px, rounded down to 2, the odd pixel
+        // left below it.
+        assert_eq!(overview_line(10.0, 12.5, 2.0), (10.5, 11.5));
+        // A 3px row at 1x: a 1px line in its middle, a pixel either side.
+        assert_eq!(overview_line(10.0, 13.0, 1.0), (11.0, 12.0));
+    }
+
+    #[test]
+    fn a_fractional_scale_never_rounds_past_the_cap() {
+        // At 1.25x the 2pt cap is 2.5px: the line gets 2px, not 3.
+        let (top, bottom) = overview_line(0.0, 16.0, 1.25);
+        assert!(bottom - top <= OVERVIEW_LINE_MAX_H);
+        assert!(((bottom - top) * 1.25 - 2.0).abs() < 1e-5);
+    }
+
+    /// Regression: below 0.5 points a pixel the pixel outgrew the 2pt cap,
+    /// and `f32::clamp` panicked on every frame.
+    #[test]
+    fn a_tiny_scale_draws_a_pixel_line_without_panicking() {
+        let (top, bottom) = overview_line(0.0, 20.0, 0.4);
+        assert!(((bottom - top) * 0.4 - 1.0).abs() < 1e-5);
     }
 
     #[test]
