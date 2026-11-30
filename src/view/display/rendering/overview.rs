@@ -1,34 +1,41 @@
 //! The arranger's overview strip (`590-arranger-overview.md`): the whole
 //! arrangement in miniature above the timeline — every clip in its track
-//! colour — on the timeline strip's background, with the part on screen
-//! outlined by a light grey rounded rectangle. No cursor or playhead (they only
+//! colour, one thin line per clip — on the timeline strip's background, with
+//! the part on screen under a light translucent pane with a thin outline. No cursor or playhead (they only
 //! distracted) and no loop band (the timeline's own is right under it). The
 //! geometry is the pure `overview` module's; the drag that moves the view is
 //! in `input/gestures.rs`.
 
 use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind, pos2};
 
-use crate::view::display::overview::overview_row;
+use crate::view::display::overview::{overview_line, overview_row, overview_split};
 
 use super::*;
 
-/// Opacity of a clip's fill in the overview: the lanes' clip header strength
-/// (`draw_clip_body`), so the miniature reads as the arranger from afar and
-/// no louder (0.8 until 2026-11-27, when a full project turned the strip into
-/// the brightest band on the screen).
-const CLIP_ALPHA: f32 = 0.45;
-/// Opacity of a muted clip's fill, the lanes' muted header strength.
-const MUTED_CLIP_ALPHA: f32 = 0.2;
-/// Width of the view box's outline: 4 physical pixels on Retina, so both
-/// edges land crisp (1.25 left a blurred half pixel).
-const BOX_BORDER_W: f32 = 2.0;
-/// Opacity of the view box's `fg_dim` outline: full strength was easy to
-/// find but dominated the strip; translucent, the clips under it show
-/// through and it blends in.
-const BOX_BORDER_ALPHA: f32 = 0.65;
-/// Corner radius of the view box: a control you grab, rounded as the
-/// controls are (the header chips 2, modals 3), where the clips and lanes are square.
-const BOX_RADIUS: u8 = 3;
+/// Opacity of a clip's line in the overview. The lines are thin strokes
+/// (`overview_line`), so near full colour doesn't turn the strip into a
+/// bright band as the filled rows at 0.8 did (2026-11-27).
+const CLIP_ALPHA: f32 = 0.9;
+/// Opacity of a muted clip's line.
+const MUTED_CLIP_ALPHA: f32 = 0.3;
+/// How much of its strength a clip's line keeps outside the view box, so
+/// the part on screen stands out. Only the lines dim, never the background
+/// (shading the whole strip outside the view was dropped 2026-11-29); 1.0
+/// turns it off.
+const OUTSIDE_DIM: f32 = 0.5;
+/// Opacity of the view box's `fg_dim` fill: a light pane over the part on
+/// screen, as FL Studio's playlist overview draws it.
+const BOX_FILL_ALPHA: f32 = 0.12;
+/// Width of the view box's outline: 2 physical pixels on Retina.
+const BOX_BORDER_W: f32 = 1.0;
+/// Opacity of the view box's `fg_dim` outline.
+const BOX_BORDER_ALPHA: f32 = 0.5;
+/// Corner radius of the view box: square, as FL's is.
+const BOX_RADIUS: u8 = 0;
+/// Gap between the strip's top (the pane's focus edge, `focus_edge_y`) and
+/// the view box: the box's fill touching the edge read as one shape. The
+/// groove's width, so the box sits evenly in the strip.
+const BOX_INSET_TOP: f32 = GROOVE_W;
 /// Width of the groove between the overview and the timeline strip.
 const GROOVE_W: f32 = 1.0;
 /// Gap above and below the clip rows, inside the strip.
@@ -50,9 +57,10 @@ impl Display {
     }
 
     /// Paints the overview strip into the top `OVERVIEW_H` of the arranger
-    /// pane, back to front: the background, the clips, the view box's
-    /// outline, and the groove to the timeline strip under it. The track column's corner to its left is the column's
-    /// (`draw_arranger_backgrounds` fills it).
+    /// pane, back to front: the background, the clips (dimmed outside the
+    /// view box), the view box's pane and outline, and the groove to the
+    /// timeline strip under it. The track column's corner to its left is the
+    /// column's (`draw_arranger_backgrounds` fills it).
     pub(super) fn draw_overview(&self, painter: &Painter, rect: Rect) {
         let top = rect.min.y + self.track_area_top();
         let bottom = top + OVERVIEW_H;
@@ -62,10 +70,17 @@ impl Display {
         let painter = painter.with_clip_rect(strip.intersect(painter.clip_rect()));
         painter.rect_filled(strip, CornerRadius::ZERO, theme::bg_timeline());
 
-        // Clips, one row per track, their edges on whole pixels so rows and
-        // neighbouring clips don't smear together, never under a pixel wide.
+        // The view box's x span, held inside the strip, its edges on whole
+        // pixels: the clips split at it, and it is drawn over them.
         let ppp = painter.pixels_per_point();
         let snap = |x: f32| (x * ppp).round() / ppp;
+        let (view_start, view_end) = self.arranger_view_ticks();
+        let (box_left, box_right) = map.view_box(view_start, view_end);
+        let box_x = (snap(box_left), snap(box_right));
+
+        // Clips, one row per track, their edges on whole pixels so rows and
+        // neighbouring clips don't smear together, never under a pixel wide.
+        // The parts outside the view box are dimmed (`OUTSIDE_DIM`).
         let track_count = self.track_count();
         let rows_top = top + ROWS_INSET_Y;
         let rows_h = OVERVIEW_H - 2.0 * ROWS_INSET_Y;
@@ -75,6 +90,7 @@ impl Display {
                 continue;
             }
             let (row_top, row_bottom) = overview_row(track_idx, track_count, rows_top, rows_h, ppp);
+            let (line_top, line_bottom) = overview_line(row_top, row_bottom, ppp);
             let x0 = snap(map.x_of(shape.start_tick() as f32));
             let x1 = snap(map.x_of(shape.end_tick() as f32)).max(x0 + 1.0 / ppp);
             let alpha = if shape.is_muted() {
@@ -82,22 +98,32 @@ impl Display {
             } else {
                 CLIP_ALPHA
             };
-            painter.rect_filled(
-                Rect::from_min_max(pos2(x0, row_top), pos2(x1, row_bottom)),
-                CornerRadius::ZERO,
-                self.track_color(track_idx).gamma_multiply(alpha),
-            );
+            let color = self.track_color(track_idx);
+            for (lo, hi, inside) in overview_split((x0, x1), box_x) {
+                if lo >= hi {
+                    continue;
+                }
+                let dim = if inside { 1.0 } else { OUTSIDE_DIM };
+                painter.rect_filled(
+                    Rect::from_min_max(pos2(lo, line_top), pos2(hi, line_bottom)),
+                    CornerRadius::ZERO,
+                    color.gamma_multiply(alpha * dim),
+                );
+            }
         }
 
-        // The view box: an outline only, nothing inside or outside it
-        // changes colour. A light grey (`fg_dim`, at `BOX_BORDER_ALPHA`):
-        // the darker greys were too soft to find at a glance (2026-11-29).
-        // Held inside the strip.
-        let (view_start, view_end) = self.arranger_view_ticks();
-        let (box_left, box_right) = map.view_box(view_start, view_end);
+        // The view box: a light translucent pane with a thin outline, over
+        // the clips (FL Studio's playlist overview).
+        // Inset from the strip's top, so its fill doesn't run into the
+        // pane's focus edge right above it and read as one shape.
         let view_box = Rect::from_min_max(
-            pos2(box_left.round(), top),
-            pos2(box_right.round(), bottom - GROOVE_W),
+            pos2(box_x.0, top + BOX_INSET_TOP),
+            pos2(box_x.1, bottom - GROOVE_W),
+        );
+        painter.rect_filled(
+            view_box,
+            CornerRadius::same(BOX_RADIUS),
+            theme::fg_dim().gamma_multiply(BOX_FILL_ALPHA),
         );
         painter.rect_stroke(
             view_box,
