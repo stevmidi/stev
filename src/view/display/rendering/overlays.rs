@@ -1,51 +1,127 @@
-//! Painting the always-on overlays: the header info panel (tempo, meter, position, clock time,
-//! DSP/OVR chips, the computer keyboard's chip, the `?` chip into Settings' Keyboard tab), the footer's passing message, the dim in-lane cursor line,
+//! Painting the always-on overlays: the header (the display well with tempo, meter, position and
+//! clock time; the DSP meter and the OVR/XRUN counts; the computer keyboard's chip, the `?` chip
+//! into Settings' Keyboard tab), the footer's passing message, the dim in-lane cursor line,
 //! and the playhead. See
 //! `030-ui-design.md`.
 
 use std::time::Instant;
 
+use egui::text::LayoutJob;
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Galley, Painter, Pos2, Rect, Stroke, StrokeKind, pos2,
-    vec2,
+    Align2, Color32, CornerRadius, FontId, Galley, Painter, Pos2, Rangef, Rect, Stroke, StrokeKind,
+    TextFormat, pos2, vec2,
 };
 
+use crate::core::audio::AudioLoad;
 use crate::core::time::{Meter, format_bpm, sixteenth_straight_ticks, ticks_to_millis_f64};
 use crate::view::display::browser::browser_toggle_rect;
-use crate::view::display::fields::field_rect;
 use crate::view::display::fields::header_chip::HeaderChipRects;
+use crate::view::display::fields::{CHIP_MARGIN, field_rect};
 use crate::view::display::status_message::export_progress_text;
 
 use super::*;
 
 /// Deadline utilisation at which the header's DSP readout switches from the
-/// neutral `fg` tone to `accent`. Below this there is comfortable headroom;
+/// neutral `fg_dim` tone to `accent`. Below this there is comfortable headroom;
 /// above it a single late block is close enough to matter, and the user should
 /// see it before it becomes an audible dropout at 100%.
 const DSP_LOAD_WARN: f32 = 0.70;
 
+/// Height of the header's display well, and of the diagnostics' row beside it.
+const HEADER_WELL_H: f32 = 34.0;
+/// Corner radius of the display well.
+const HEADER_WELL_RADIUS: u8 = 6;
+/// How far the well is darkened from `bg` towards black: a step below the
+/// canvas, so it reads as recessed into the panel.
+const HEADER_WELL_DARKEN: f32 = 0.28;
+/// Corner radius of the keyboard and `?` chips.
+const HEADER_CHIP_RADIUS: u8 = 5;
+/// Space either side of a well cell's caption and value.
+const WELL_CELL_PAD_X: f32 = 14.0;
+/// Space either side of a diagnostics cell's caption and value.
+const DIAG_CELL_PAD_X: f32 = 9.0;
+/// Space kept between the well and the diagnostics when a narrow window
+/// pushes the well left of centre.
+const WELL_DIAG_GAP: f32 = 16.0;
+/// How far a caption's line box overlaps its value's: the font's line
+/// height leaves room above the digits and below the caption, and without
+/// the overlap the two read as separate lines rather than one cell.
+const CAPTION_VALUE_OVERLAP: f32 = 3.5;
+/// Extra space between a caption's letters: tracked caps, so a 9pt word
+/// reads as a tag rather than shrunken text.
+const CAPTION_LETTER_SPACING: f32 = 0.8;
+/// A caption's opacity over `fg_dim`: a step quieter than the values.
+const CAPTION_ALPHA: f32 = 0.8;
+/// Inset of a cell divider from the well's top and bottom.
+const DIVIDER_INSET_Y: f32 = 8.0;
+/// A cell divider's opacity over `separator`.
+const DIVIDER_ALPHA: f32 = 0.6;
+/// Opacity over `fg` of the line under a control's value under the pointer.
+const CONTROL_HOVER_ALPHA: f32 = 0.35;
+/// Width of the DSP meter's bar.
+const DSP_BAR_W: f32 = 44.0;
+/// Height of the DSP meter's bar.
+const DSP_BAR_H: f32 = 4.0;
+/// Gap between the DSP meter's bar and its percentage.
+const DSP_BAR_GAP: f32 = 7.0;
+/// Width of the DSP meter's peak tick.
+const DSP_PEAK_W: f32 = 2.0;
+/// Opacity over `fg_dim` of the DSP meter's empty track.
+const DSP_TRACK_ALPHA: f32 = 0.22;
+
+/// A header readout: its caption, its value in its paint colour, and a
+/// template of its widest everyday value. Each cell is sized to its template
+/// rather than to the value it shows: a cell sized to its value grew and
+/// shrank as the digits changed, which moved the cells beside it. A value
+/// wider than its template (a four-digit bar) still widens its cell.
+struct Readout {
+    /// The tracked-caps caption over the value: `BPM`, `POSITION`, `DSP`.
+    caption: &'static str,
+    /// The value as shown.
+    value: String,
+    /// The value's paint colour.
+    color: Color32,
+    /// The widest everyday value, which sets the value's slot.
+    template: &'static str,
+}
+
+/// A readout laid out for painting: the galleys and the cell's width.
+struct ReadoutCell {
+    /// The caption, laid out in its colour.
+    caption: Arc<Galley>,
+    /// The value, laid out in its colour.
+    value: Arc<Galley>,
+    /// The value's slot: its template's width, or the value's if wider.
+    value_w: f32,
+    /// The whole cell, padding and all, in whole points.
+    width: f32,
+}
+
 impl Display {
-    /// Height of a header chip — the readouts, the keyboard and `?` chips.
+    /// Height of the keyboard and `?` chips.
     const HEADER_CHIP_H: f32 = 28.0;
     /// Gap between the `?` chip and the header's right edge.
     const HELP_CHIP_INSET: f32 = 12.0;
-    /// Gap between the keyboard chip and the `?` chip right of it — the
-    /// readouts' gap.
+    /// Gap between the keyboard chip and the `?` chip right of it, and
+    /// between the keyboard chip and the diagnostics.
     const HEADER_CHIP_GAP: f32 = 8.0;
+    /// Size of the `?` chip's glyph.
+    const HELP_GLYPH_SIZE: f32 = 18.0;
     /// Width of the keyboard chip's piano icon.
     const PIANO_ICON_W: f32 = 16.0;
     /// Height of the keyboard chip's piano icon.
     const PIANO_ICON_H: f32 = 12.0;
 
-    /// The header readouts' value font — the BPM field's too, so the text
-    /// doesn't jump when it opens.
+    /// The header readouts' value font — the BPM and meter fields' too, so
+    /// the text doesn't jump when one opens.
     pub(super) fn header_value_font() -> FontId {
         FontId::proportional(theme::FONT_SIZE_HEADER_VALUE)
     }
 
-    /// Paints the header info panel (tempo, meter, position, clock time, DSP / OVR
-    /// chips), and notes where the BPM and meter chips went
-    /// (`fields/tempo_field.rs`, `fields/meter_field.rs`).
+    /// Paints the header: the display well (tempo, meter, position, clock
+    /// time) centred, the diagnostics (DSP, OVR, XRUN) at the right beside
+    /// the keyboard and `?` chips, and notes where the BPM and meter cells
+    /// went (`fields/tempo_field.rs`, `fields/meter_field.rs`).
     pub(super) fn draw_header(&mut self, painter: &Painter, rect: Rect) {
         let h = theme::HEADER_H;
         let sw = rect.width();
@@ -66,176 +142,325 @@ impl Display {
             Stroke::new(1.0_f32, grid_seam_color()),
         );
 
-        // --- Data ---
+        let well_top = rect.min.y + (h - HEADER_WELL_H) * 0.5;
 
-        let (bar, beat, sixteenth) = song_position(self.playback_tick(), self.meter());
-
-        // --- Readout chips, centred as a group ---
-        // BPM then song position, each a small dim `LABEL` next to its value,
-        // in the same borderless `bg@0.40` chip language as the footer hints.
-        // The group is centred in the header so the row stays balanced as more
-        // readouts (loop, …) get appended here later. BPM is
-        // a control too (`fields/tempo_field.rs`) and stays first, the meter (also a
-        // control, `fields/meter_field.rs`) second: the paint loop below records
-        // where their chips went.
-        //
-        // Each readout carries a template of its widest everyday value, and
-        // its chip is sized to that rather than to the value it shows: a chip
-        // sized to its value grew and shrank as the digits changed, and with
-        // the row centred that moved every chip in it. A value wider than its
-        // template (a four-digit bar, a peak past 100%) still widens its chip.
-        let mut readouts: Vec<(&str, String, Color32, &str)> = vec![
-            ("BPM", format_bpm(self.tempo_us()), theme::fg(), "000.00"),
-            ("METER", self.meter().to_string(), theme::fg(), "16/8"),
-            (
-                "POS",
-                format!("{bar:03}:{beat:02}:{sixteenth:02}"),
-                theme::accent(),
-                "000:00:00",
-            ),
-            (
-                "TIME",
-                clock_time(self.playback_tick(), self.tempo_us()),
-                theme::fg(),
-                "00:00:000",
-            ),
-        ];
-
-        // DSP load — the share of each audio block's real-time deadline the
-        // render actually consumed, not process CPU percent: the audio callback
-        // is a one-thread deadline (5.33 ms at 256 frames / 48 kHz), so this is
-        // the number that predicts a dropout. Shown `average/peak`, the usual
-        // audio-meter pair: the average is steady enough to read and is what a
-        // change should be compared against, while the peak is what actually
-        // goes audible, since one late block is already a glitch. Both are
-        // shown because the colour keys off the *peak* — displaying only the
-        // average made the chip look like it was changing colour at an
-        // arbitrary value. Absent when no output device was found and the app is
-        // running silent.
-        // `fg`, or `accent` when the readout means something is wrong.
-        let alert_color = |alert: bool| if alert { theme::accent() } else { theme::fg() };
-        if let Some(load) = &self.audio_load {
-            let (average, peak) = (load.average(), load.peak());
-            let color = alert_color(peak >= DSP_LOAD_WARN);
-            readouts.push((
-                "DSP",
-                format!("{:.0}/{:.0}%", average * 100.0, peak * 100.0),
-                color,
-                "100/100%",
-            ));
-
-            // Blocks that actually missed the deadline — audible glitches, not
-            // near misses. Latched rather than decayed: an overrun is one block
-            // out of ~187 a second, so nobody is looking at the meter when it
-            // happens. Reset on each transport start (`Display::ui`), so it
-            // reads "this take".
-            //
-            // Always shown, including at `0`. Hiding it until it fires was tried
-            // and is worse: a diagnostic nobody has ever seen work is
-            // indistinguishable from a broken one, and the first thing it
-            // provokes is a hunt for the missing chip. `theme::fg()` at zero
-            // keeps it as quiet as the BPM readout; `theme::accent()` is
-            // reserved for a count that actually means something.
-            let overruns = load.overruns();
-            readouts.push((
-                "OVR",
-                overruns.to_string(),
-                alert_color(overruns > 0),
-                "000",
-            ));
-
-            // The backend's own overload count (CoreAudio's
-            // `kAudioDeviceProcessorOverload`, via cpal `ErrorKind::Xrun`),
-            // same latching and colour rules as `OVR`. Read the pair together:
-            // `OVR` without `XRUN` was absorbed by the device's safety offset
-            // and never went audible; `XRUN` without `OVR` is a glitch from
-            // *outside* the render (IO thread pre-empted, device contention) —
-            // the case the render-side timer can't see. See `AudioLoad::xruns`.
-            let xruns = load.xruns();
-            readouts.push(("XRUN", xruns.to_string(), alert_color(xruns > 0), "000"));
-        }
-
-        let value_font = Self::header_value_font();
-        let label_font = FontId::proportional(theme::FONT_SIZE_LABEL);
-
-        let chip_h = Self::HEADER_CHIP_H;
-        let chip_pad_x = 10.0;
-        let label_value_gap = 7.0;
-
-        // Each chip's label and value laid out once, in their paint colours:
-        // the widths centre the row, the galleys are what gets painted. The
-        // value's slot is its template's width, or the value's if wider.
-        let chips: Vec<_> = readouts
-            .into_iter()
-            .map(|(label, value, value_color, template)| {
-                let label =
-                    painter.layout_no_wrap(label.to_owned(), label_font.clone(), theme::fg_dim());
-                let value = painter.layout_no_wrap(value, value_font.clone(), value_color);
-                let template_w = painter
-                    .layout_no_wrap(template.to_owned(), value_font.clone(), value_color)
-                    .size()
-                    .x;
-                let value_w = value.size().x.max(template_w);
-                let width = chip_pad_x + label.size().x + label_value_gap + value_w + chip_pad_x;
-                (label, value, value_color, width)
-            })
-            .collect();
-        let total_w: f32 = chips.iter().map(|chip| chip.3).sum::<f32>()
-            + Self::HEADER_CHIP_GAP * (chips.len() as f32 - 1.0);
-
-        let mut cx = rect.min.x + sw * 0.5 - total_w * 0.5;
-        let chip_y = rect.min.y + (h - chip_h) * 0.5;
-        let mid_y = chip_y + chip_h * 0.5;
-        let paint_left_centred = |x: f32, galley: Arc<Galley>, color: Color32| {
-            let min = Align2::LEFT_CENTER
-                .anchor_size(pos2(x, mid_y), galley.size())
-                .min;
-            painter.galley(min, galley, color);
+        // The diagnostics first: their left edge bounds the well's.
+        let diag_right = Self::keyboard_chip_rect(rect).min.x - Self::HEADER_CHIP_GAP;
+        let diag_left = match &self.audio_load {
+            Some(load) => Self::draw_diagnostics(painter, load, diag_right, well_top),
+            None => diag_right,
         };
 
-        for (idx, (label, value, value_color, cw)) in chips.into_iter().enumerate() {
-            let label_w = label.size().x;
-            let chip = Rect::from_min_size(pos2(cx, chip_y), vec2(cw, chip_h));
+        self.draw_display_well(painter, rect, well_top, diag_left - WELL_DIAG_GAP);
+
+        // The `?` chip at the right edge, apart from the readouts: the way
+        // into Settings' Keyboard tab, coloured as the keyboard chip beside
+        // it — accent while that tab is up, `fg` under the pointer otherwise.
+        let help_chip = Self::help_chip_rect(rect);
+        painter.rect_filled(
+            help_chip,
+            CornerRadius::same(HEADER_CHIP_RADIUS),
+            Self::header_chip_fill(),
+        );
+        painter.text(
+            help_chip.center(),
+            Align2::CENTER_CENTER,
+            "?",
+            FontId::proportional(Self::HELP_GLYPH_SIZE),
+            toggle_icon_color(self.keyboard_tab_showing(), self.is_pointer_on_help_chip()),
+        );
+
+        self.draw_keyboard_chip(painter, rect);
+    }
+
+    /// The display well: one recessed rounded panel holding the musical
+    /// readouts, each a cell with a small tracked caption over its value,
+    /// thin dividers between. BPM and the meter are controls
+    /// (`fields/tempo_field.rs`, `fields/meter_field.rs`), always the first
+    /// two cells: this notes where they went, and underlines a control's
+    /// value under the pointer. Centred in the header, unless that would run
+    /// it past `right_limit` (the diagnostics' left edge, less a gap).
+    fn draw_display_well(&mut self, painter: &Painter, rect: Rect, top: f32, right_limit: f32) {
+        let (bar, beat, sixteenth) = song_position(self.playback_tick(), self.meter());
+        let readouts = [
+            Readout {
+                caption: "BPM",
+                value: format_bpm(self.tempo_us()),
+                color: theme::fg(),
+                template: "000.00",
+            },
+            Readout {
+                caption: "METER",
+                value: self.meter().to_string(),
+                color: theme::fg(),
+                template: "16/8",
+            },
+            Readout {
+                caption: "POSITION",
+                value: format!("{bar:03}:{beat:02}:{sixteenth:02}"),
+                // Accent: the "accent = position in time" convention.
+                color: theme::accent(),
+                template: "000:00:00",
+            },
+            Readout {
+                caption: "TIME",
+                value: clock_time(self.playback_tick(), self.tempo_us()),
+                color: theme::fg(),
+                template: "00:00:000",
+            },
+        ];
+        let value_font = Self::header_value_font();
+        let caption_color = theme::fg_dim().gamma_multiply(CAPTION_ALPHA);
+        let cells: Vec<_> = readouts
+            .into_iter()
+            .map(|readout| {
+                Self::readout_cell(
+                    painter,
+                    readout,
+                    caption_color,
+                    &value_font,
+                    WELL_CELL_PAD_X,
+                )
+            })
+            .collect();
+        let well_w: f32 = cells.iter().map(|cell| cell.width).sum();
+        let well = Rect::from_min_size(
+            pos2(header_well_left(rect.x_range(), well_w, right_limit), top),
+            vec2(well_w, HEADER_WELL_H),
+        );
+        painter.rect_filled(
+            well,
+            CornerRadius::same(HEADER_WELL_RADIUS),
+            theme::bg().lerp_to_gamma(Color32::BLACK, HEADER_WELL_DARKEN),
+        );
+
+        let pointer = self.canvas_pointer();
+        let editing = [self.tempo_chip.editing(), self.meter_chip.editing()];
+        let mut x = well.min.x;
+        for (idx, cell) in cells.into_iter().enumerate() {
+            let cell_rect = Rect::from_min_size(pos2(x, top), vec2(cell.width, HEADER_WELL_H));
+            if idx > 0 {
+                Self::paint_cell_divider(painter, cell_rect);
+            }
+            x += cell.width;
+            let value_rect = Self::paint_readout_cell(painter, cell_rect, cell, WELL_CELL_PAD_X);
+
             let control = match idx {
                 0 => Some(&mut self.tempo_chip.rects),
                 1 => Some(&mut self.meter_chip.rects),
                 _ => None,
             };
             if let Some(rects) = control {
-                let value_x = cx + chip_pad_x + label_w + label_value_gap * 0.5;
+                // The field's text sits `CHIP_MARGIN` in from its rect, so
+                // the rect starts that far left of the painted value.
+                let value_x = value_rect.min.x - CHIP_MARGIN.leftf();
                 *rects = Some(HeaderChipRects {
-                    chip,
+                    chip: cell_rect,
                     value: field_rect(
-                        Rect::from_min_max(pos2(value_x, chip.min.y), chip.max),
+                        Rect::from_min_max(
+                            pos2(value_x, value_rect.min.y),
+                            pos2(cell_rect.max.x, value_rect.max.y),
+                        ),
                         value_font.size,
                     ),
                 });
+                if !editing[idx] && pointer.is_some_and(|p| cell_rect.contains(p)) {
+                    painter.hline(
+                        value_rect.x_range(),
+                        value_rect.max.y - 1.0,
+                        Stroke::new(1.0, theme::fg().gamma_multiply(CONTROL_HOVER_ALPHA)),
+                    );
+                }
             }
-            painter.rect_filled(chip, CornerRadius::ZERO, Self::header_chip_fill());
-            paint_left_centred(cx + chip_pad_x, label, theme::fg_dim());
-            paint_left_centred(
-                cx + chip_pad_x + label_w + label_value_gap,
-                value,
-                value_color,
-            );
-
-            cx += cw + Self::HEADER_CHIP_GAP;
         }
+    }
 
-        // The `?` chip at the right edge, apart from the readouts: the way
-        // into Settings' Keyboard tab, coloured as the keyboard chip beside
-        // it — accent while that tab is up, `fg` under the pointer otherwise.
-        let help_chip = Self::help_chip_rect(rect);
-        painter.rect_filled(help_chip, CornerRadius::ZERO, Self::header_chip_fill());
-        painter.text(
-            help_chip.center(),
-            Align2::CENTER_CENTER,
-            "?",
-            value_font,
-            toggle_icon_color(self.keyboard_tab_showing(), self.is_pointer_on_help_chip()),
+    /// The diagnostics, right-aligned to `right` on the bare panel: `DSP` as
+    /// a meter, `OVR` and `XRUN` as counts, each a caption over its value in
+    /// `fg_dim`, all of a cell in `accent` once it means something is wrong.
+    /// Returns their left edge.
+    ///
+    /// `DSP` is the share of each audio block's real-time deadline the
+    /// render consumed, not process CPU percent: the audio callback is a
+    /// one-thread deadline (5.33 ms at 256 frames / 48 kHz), so this is the
+    /// number that predicts a dropout. The bar fills to the average, the
+    /// steady figure to read and compare against, which the number beside it
+    /// spells out; a tick marks the decaying peak, which is what actually
+    /// goes audible, since one late block is already a glitch. The alert
+    /// keys off the peak, and the tick shows why. Absent, with the rest of
+    /// the diagnostics, when no output device was found and the app is
+    /// running silent.
+    ///
+    /// `OVR` counts blocks that actually missed the deadline — audible
+    /// glitches, not near misses. Latched rather than decayed: an overrun is
+    /// one block out of ~187 a second, so nobody is looking at the meter
+    /// when it happens. Reset on each transport start (`Display::ui`), so it
+    /// reads "this take". `XRUN` is the backend's own overload count
+    /// (CoreAudio's `kAudioDeviceProcessorOverload`, via cpal
+    /// `ErrorKind::Xrun`), same rules. Read the pair together: `OVR` without
+    /// `XRUN` was absorbed by the device's safety offset and never went
+    /// audible; `XRUN` without `OVR` is a glitch from *outside* the render
+    /// (IO thread pre-empted, device contention). See `AudioLoad::xruns`.
+    ///
+    /// Always shown, including at `0`. Hiding them until they fire was tried
+    /// and is worse: a diagnostic nobody has ever seen work is
+    /// indistinguishable from a broken one.
+    fn draw_diagnostics(painter: &Painter, load: &AudioLoad, right: f32, top: f32) -> f32 {
+        let tone = |alert: bool| {
+            if alert {
+                (theme::accent(), theme::accent())
+            } else {
+                (
+                    theme::fg_dim(),
+                    theme::fg_dim().gamma_multiply(CAPTION_ALPHA),
+                )
+            }
+        };
+        let font = FontId::proportional(theme::FONT_SIZE_HEADER_DIAG);
+        let (average, peak) = (load.average(), load.peak());
+        let (overruns, xruns) = (load.overruns(), load.xruns());
+        let dsp_alert = peak >= DSP_LOAD_WARN;
+
+        let readout = |caption, value: String, alert: bool, template| {
+            let (color, caption_color) = tone(alert);
+            let readout = Readout {
+                caption,
+                value,
+                color,
+                template,
+            };
+            Self::readout_cell(painter, readout, caption_color, &font, DIAG_CELL_PAD_X)
+        };
+        let mut dsp = readout("DSP", format!("{:.0}%", average * 100.0), dsp_alert, "100%");
+        // The bar sits before the percentage, on its line.
+        dsp.width = (2.0 * DIAG_CELL_PAD_X
+            + (DSP_BAR_W + DSP_BAR_GAP + dsp.value_w).max(dsp.caption.size().x))
+        .round();
+        let cells = [
+            dsp,
+            readout("OVR", overruns.to_string(), overruns > 0, "00"),
+            readout("XRUN", xruns.to_string(), xruns > 0, "00"),
+        ];
+
+        let left = right - cells.iter().map(|cell| cell.width).sum::<f32>();
+        let mut x = left;
+        for (idx, cell) in cells.into_iter().enumerate() {
+            let cell_rect = Rect::from_min_size(pos2(x, top), vec2(cell.width, HEADER_WELL_H));
+            x += cell.width;
+            if idx > 0 {
+                Self::paint_cell_divider(painter, cell_rect);
+                Self::paint_readout_cell(painter, cell_rect, cell, DIAG_CELL_PAD_X);
+                continue;
+            }
+            // DSP: the percentage right-aligned in its slot after the bar.
+            let shift = DSP_BAR_W + DSP_BAR_GAP + cell.value_w - cell.value.size().x;
+            let value_rect =
+                Self::paint_readout_cell_at(painter, cell_rect, cell, DIAG_CELL_PAD_X, shift);
+            let track = Rect::from_center_size(
+                pos2(
+                    cell_rect.min.x + DIAG_CELL_PAD_X + DSP_BAR_W * 0.5,
+                    value_rect.center().y,
+                ),
+                vec2(DSP_BAR_W, DSP_BAR_H),
+            );
+            let radius = CornerRadius::same((DSP_BAR_H * 0.5) as u8);
+            let (fill, peak_tick) = dsp_bar_parts(track, average, peak);
+            painter.rect_filled(
+                track,
+                radius,
+                theme::fg_dim().gamma_multiply(DSP_TRACK_ALPHA),
+            );
+            painter.rect_filled(fill, radius, tone(dsp_alert).0);
+            let peak_color = if dsp_alert {
+                theme::accent()
+            } else {
+                theme::fg()
+            };
+            painter.rect_filled(peak_tick, CornerRadius::ZERO, peak_color);
+        }
+        left
+    }
+
+    /// Lays out `readout` for a cell with `pad_x` either side: its caption
+    /// in `caption_color` and its value in `font`, and the cell's width —
+    /// whole points, so the dividers land on whole pixels.
+    fn readout_cell(
+        painter: &Painter,
+        readout: Readout,
+        caption_color: Color32,
+        font: &FontId,
+        pad_x: f32,
+    ) -> ReadoutCell {
+        let caption = Self::caption_galley(painter, readout.caption, caption_color);
+        let template_w = painter
+            .layout_no_wrap(readout.template.to_owned(), font.clone(), readout.color)
+            .size()
+            .x;
+        let value = painter.layout_no_wrap(readout.value, font.clone(), readout.color);
+        let value_w = value.size().x.max(template_w);
+        let width = (2.0 * pad_x + value_w.max(caption.size().x)).round();
+        ReadoutCell {
+            caption,
+            value,
+            value_w,
+            width,
+        }
+    }
+
+    /// A caption: tracked caps in the caption font.
+    fn caption_galley(painter: &Painter, text: &str, color: Color32) -> Arc<Galley> {
+        let format = TextFormat {
+            font_id: FontId::proportional(theme::FONT_SIZE_HEADER_CAPTION),
+            color,
+            extra_letter_spacing: CAPTION_LETTER_SPACING,
+            ..TextFormat::default()
+        };
+        painter.layout_job(LayoutJob::single_section(text.to_owned(), format))
+    }
+
+    /// Paints `cell` in `cell_rect`, its caption over its value, `pad_x` in
+    /// from the left. Returns where the value went.
+    fn paint_readout_cell(
+        painter: &Painter,
+        cell_rect: Rect,
+        cell: ReadoutCell,
+        pad_x: f32,
+    ) -> Rect {
+        Self::paint_readout_cell_at(painter, cell_rect, cell, pad_x, 0.0)
+    }
+
+    /// [`paint_readout_cell`](Self::paint_readout_cell), the value moved
+    /// `value_shift` right of the caption.
+    fn paint_readout_cell_at(
+        painter: &Painter,
+        cell_rect: Rect,
+        cell: ReadoutCell,
+        pad_x: f32,
+        value_shift: f32,
+    ) -> Rect {
+        let (caption_top, value_top) = stacked_tops(
+            cell_rect.y_range(),
+            cell.caption.size().y,
+            cell.value.size().y,
         );
+        let x = cell_rect.min.x + pad_x;
+        let value_rect = Rect::from_min_size(pos2(x + value_shift, value_top), cell.value.size());
+        // The galleys carry their own colours; the fallback is unused.
+        painter.galley(pos2(x, caption_top), cell.caption, theme::fg_dim());
+        painter.galley(value_rect.min, cell.value, theme::fg());
+        value_rect
+    }
 
-        self.draw_keyboard_chip(painter, rect);
+    /// A thin divider at `cell_rect`'s left edge, inset from its top and
+    /// bottom, on whole pixels.
+    fn paint_cell_divider(painter: &Painter, cell_rect: Rect) {
+        // `seam_y` snaps an x as well as a y.
+        let x = seam_y(cell_rect.min.x, 1.0, painter.pixels_per_point());
+        painter.vline(
+            x,
+            cell_rect.shrink2(vec2(0.0, DIVIDER_INSET_Y)).y_range(),
+            Stroke::new(1.0, theme::separator().gamma_multiply(DIVIDER_ALPHA)),
+        );
     }
 
     /// The computer keyboard's chip, left of the `?` chip: a piano icon,
@@ -244,7 +469,11 @@ impl Display {
     /// neutral, as the footer's panel toggle's does.
     fn draw_keyboard_chip(&self, painter: &Painter, rect: Rect) {
         let chip = Self::keyboard_chip_rect(rect);
-        painter.rect_filled(chip, CornerRadius::ZERO, Self::header_chip_fill());
+        painter.rect_filled(
+            chip,
+            CornerRadius::same(HEADER_CHIP_RADIUS),
+            Self::header_chip_fill(),
+        );
         let color = toggle_icon_color(
             self.computer_keyboard.enabled(),
             self.is_pointer_on_keyboard_chip(),
@@ -286,7 +515,7 @@ impl Display {
         }
     }
 
-    /// A header chip's fill — the readouts' and the `?` chip's.
+    /// The keyboard and `?` chips' fill.
     fn header_chip_fill() -> Color32 {
         theme::bg().gamma_multiply(0.40)
     }
@@ -642,12 +871,112 @@ fn clock_time(tick: i32, tempo_us: i32) -> String {
     format!("{minutes:02}:{seconds:02}:{millis:03}")
 }
 
+/// Where the display well of width `well_w` starts in `header`: centred,
+/// unless that runs it past `right_limit` (the diagnostics' left edge, less
+/// a gap), when it moves left — but never past the `?` chip's inset from the
+/// header's left edge. Pure geometry.
+fn header_well_left(header: Rangef, well_w: f32, right_limit: f32) -> f32 {
+    let centred = header.center() - well_w * 0.5;
+    centred
+        .min(right_limit - well_w)
+        .max(header.min + Display::HELP_CHIP_INSET)
+        .round()
+}
+
+/// Where a caption of height `caption_h` and its value of height `value_h`
+/// go, stacked and centred as one block in `cell`'s height, their line boxes
+/// overlapping by `CAPTION_VALUE_OVERLAP`: the caption's top and the value's.
+/// Pure geometry.
+fn stacked_tops(cell: Rangef, caption_h: f32, value_h: f32) -> (f32, f32) {
+    let block_h = caption_h + value_h - CAPTION_VALUE_OVERLAP;
+    let caption_top = (cell.min + (cell.span() - block_h) * 0.5).round();
+    (caption_top, caption_top + caption_h - CAPTION_VALUE_OVERLAP)
+}
+
+/// The DSP meter's fill and peak tick in its `track`: the fill to the
+/// `average` load, the tick centred on the `peak`, both clamped to the track
+/// (a load past 100% fills it, and the tick never pokes out of either end).
+/// Pure geometry.
+fn dsp_bar_parts(track: Rect, average: f32, peak: f32) -> (Rect, Rect) {
+    let x_at = |load: f32| track.min.x + track.width() * load.clamp(0.0, 1.0);
+    let fill = Rect::from_min_max(track.min, pos2(x_at(average), track.max.y));
+    let tick_left = (x_at(peak) - DSP_PEAK_W * 0.5).clamp(track.min.x, track.max.x - DSP_PEAK_W);
+    let tick = Rect::from_min_size(
+        pos2(tick_left, track.min.y),
+        vec2(DSP_PEAK_W, track.height()),
+    );
+    (fill, tick)
+}
+
 #[cfg(test)]
 mod tests {
     use egui::Color32;
 
-    use super::{clock_time, song_position, track_row_y_range, unfocused_tone};
+    use egui::{Rangef, Rect, pos2, vec2};
+
+    use super::{
+        CAPTION_VALUE_OVERLAP, DSP_PEAK_W, clock_time, dsp_bar_parts, header_well_left,
+        song_position, stacked_tops, track_row_y_range, unfocused_tone,
+    };
     use crate::core::time::{Meter, PPQN, bpm_to_tempo_us};
+
+    #[test]
+    fn the_well_is_centred_when_there_is_room() {
+        assert_eq!(
+            header_well_left(Rangef::new(0.0, 1200.0), 400.0, 900.0),
+            400.0
+        );
+    }
+
+    #[test]
+    fn the_diagnostics_push_the_well_left_of_centre() {
+        // Centred it would end at 700, past the diagnostics' limit at 650.
+        assert_eq!(
+            header_well_left(Rangef::new(0.0, 1000.0), 400.0, 650.0),
+            250.0
+        );
+    }
+
+    #[test]
+    fn the_well_never_starts_past_the_left_inset() {
+        assert_eq!(
+            header_well_left(Rangef::new(100.0, 500.0), 400.0, 300.0),
+            112.0
+        );
+    }
+
+    #[test]
+    fn caption_and_value_stack_centred_in_the_cell() {
+        let (caption_top, value_top) = stacked_tops(Rangef::new(10.0, 44.0), 12.0, 21.0);
+        assert_eq!(value_top, caption_top + 12.0 - CAPTION_VALUE_OVERLAP);
+        let block_bottom = value_top + 21.0;
+        // Equal room above and below, to the rounding of the top.
+        assert!(((caption_top - 10.0) - (44.0 - block_bottom)).abs() <= 1.0);
+    }
+
+    #[test]
+    fn the_dsp_bar_fills_to_the_average_and_ticks_at_the_peak() {
+        let track = Rect::from_min_size(pos2(100.0, 20.0), vec2(40.0, 4.0));
+        let (fill, tick) = dsp_bar_parts(track, 0.25, 0.5);
+        assert_eq!(
+            fill,
+            Rect::from_min_max(pos2(100.0, 20.0), pos2(110.0, 24.0))
+        );
+        assert_eq!(tick.center().x, 120.0);
+        assert_eq!(tick.width(), DSP_PEAK_W);
+        assert_eq!(tick.y_range(), track.y_range());
+    }
+
+    #[test]
+    fn the_dsp_bar_stays_inside_its_track() {
+        let track = Rect::from_min_size(pos2(100.0, 20.0), vec2(40.0, 4.0));
+        let (fill, tick) = dsp_bar_parts(track, 1.7, 1.7);
+        assert_eq!(fill, track);
+        assert_eq!(tick.max.x, track.max.x);
+        let (fill, tick) = dsp_bar_parts(track, 0.0, 0.0);
+        assert_eq!(fill.width(), 0.0);
+        assert_eq!(tick.min.x, track.min.x);
+    }
 
     #[test]
     fn clock_time_formats_minutes_seconds_and_millis() {

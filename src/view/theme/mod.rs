@@ -183,10 +183,19 @@ pub(crate) const HEADER_H: f32 = 42.0;
 pub(crate) const STATUS_H: f32 = 28.0;
 
 // --- Font sizes ---
-/// Header readout value size (BPM, position, DSP…), pixels. Kept modest so
-/// the values read as information, not headlines, beside their
-/// `FONT_SIZE_LABEL` labels.
-pub(crate) const FONT_SIZE_HEADER_VALUE: f32 = 18.0;
+/// The header display well's value size (BPM, meter, position, time), and
+/// its fields', pixels. Kept modest so the values read as information, not
+/// headlines, and so caption and value stack in the well.
+pub(crate) const FONT_SIZE_HEADER_VALUE: f32 = 16.0;
+
+/// The header's caption size (`BPM`, `POSITION`, `DSP`…), tracked caps over
+/// each value, pixels.
+pub(crate) const FONT_SIZE_HEADER_CAPTION: f32 = 9.0;
+
+/// The header diagnostics' value size (the DSP percentage, `OVR`, `XRUN`),
+/// pixels: a step below the well's, the app reporting on itself rather than
+/// on the music.
+pub(crate) const FONT_SIZE_HEADER_DIAG: f32 = 13.0;
 
 /// Timeline font size, pixels.
 pub(crate) const FONT_SIZE_TL: f32 = 12.0;

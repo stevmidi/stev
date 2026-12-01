@@ -38,6 +38,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- The header's readouts sit in one recessed display: BPM, meter, position and time
+  each a small caption over its value, with thin dividers between. DSP load is now
+  a small meter (the bar fills to the average, a tick marks the peak) beside the
+  OVR and XRUN counts, all quieter, at the right next to the keyboard and `?`
+  chips. Hovering over BPM or the meter underlines its value.
 - The arranger overview draws each clip as a thin line in its track colour
   and marks the part on screen with a light translucent box, the clips
   outside it dimmed, instead of shading everything outside it.
