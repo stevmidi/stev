@@ -383,6 +383,63 @@ pub(super) fn clip_body_band(lane_y: f32, lane_h: f32, ppp: f32) -> (f32, f32) {
     seam_inset_band(lane_y, lane_y + lane_h, CLIP_V_INSET, ppp)
 }
 
+/// Corner radius of an arranger clip body, in points. Small enough to keep
+/// the flat card look, enough that a clip reads as an object rather than a
+/// grid cell (`030-ui-design.md` § Clip Anatomy).
+pub(super) const CLIP_CORNER_R: u8 = 3;
+
+/// Height of the full-colour accent line along the top of a clip's header.
+pub(super) const CLIP_ACCENT_LINE_H: f32 = 2.0;
+
+/// The corners of a clip body: [`CLIP_CORNER_R`] at each end that is the
+/// clip's own edge, square at an end the viewport cuts off (`left_edge` /
+/// `right_edge` false), so a clip scrolled half out of view doesn't look as
+/// if it ended at the view's edge. Pure, unit-tested.
+pub(super) fn clip_corners(left_edge: bool, right_edge: bool) -> CornerRadius {
+    let left = if left_edge { CLIP_CORNER_R } else { 0 };
+    let right = if right_edge { CLIP_CORNER_R } else { 0 };
+    CornerRadius {
+        nw: left,
+        sw: left,
+        ne: right,
+        se: right,
+    }
+}
+
+/// The corners of `part`, a rect inside the clip body `body` drawn with
+/// `corners`: each corner keeps the body's rounding only where `part` reaches
+/// that corner of the body, so a header strip or a marquee overlay follows
+/// the body's outline without poking past its rounded corners. Pure,
+/// unit-tested.
+pub(super) fn corners_within(corners: CornerRadius, body: Rect, part: Rect) -> CornerRadius {
+    let left = part.min.x <= body.min.x;
+    let right = part.max.x >= body.max.x;
+    let top = part.min.y <= body.min.y;
+    let bottom = part.max.y >= body.max.y;
+    let keep = |on: bool, r: u8| if on { r } else { 0 };
+    CornerRadius {
+        nw: keep(left && top, corners.nw),
+        ne: keep(right && top, corners.ne),
+        sw: keep(left && bottom, corners.sw),
+        se: keep(right && bottom, corners.se),
+    }
+}
+
+/// Height of a note bar in an arranger clip's thumbnail for a note area
+/// `body_h` tall: grows with the lane, from 2px in a short lane to 4px in a
+/// tall one, whole points. Pure, unit-tested.
+pub(super) fn thumbnail_note_h(body_h: f32) -> f32 {
+    (body_h * 0.06).round().clamp(2.0, 4.0)
+}
+
+/// Top y of a `note_h`-tall thumbnail note bar at `pitch_frac` (0.0 lowest,
+/// 1.0 highest) in a note area `[body_top, body_top + body_h)`: the lowest
+/// pitch sits on the area's bottom edge, the highest on its top. Pure,
+/// unit-tested.
+pub(super) fn thumbnail_note_y(body_top: f32, body_h: f32, note_h: f32, pitch_frac: f32) -> f32 {
+    body_top + (1.0 - pitch_frac) * (body_h - note_h).max(0.0)
+}
+
 /// Width of the arranger's horizontal lane boundaries — the track-to-track
 /// seams, the performance lane's bottom edge and the timeline strip's bottom
 /// edge (all three kept equal so no row gets a thinner border than its
@@ -1877,7 +1934,7 @@ fn note_part_at(x: f32, left: f32, right: f32) -> NotePart {
 #[cfg(test)]
 mod tests {
     use egui::epaint::{Fonts, TextOptions};
-    use egui::{Color32, FontId};
+    use egui::{Color32, CornerRadius, FontId, Rect, pos2};
     use uuid::Uuid;
 
     use super::{
@@ -1887,6 +1944,7 @@ mod tests {
         gap_spans, nearest_snap_tick, seam_inset_band, seam_y, snap_edge_ticks, tick_overlap,
         track_header_rects, track_name_row,
     };
+    use super::{CLIP_CORNER_R, clip_corners, corners_within, thumbnail_note_h, thumbnail_note_y};
     use super::{
         ClipResizeDrag, ClipResizeEdge, NotePart, clip_edge_hit, note_at_grid_point, note_part_at,
     };
@@ -2092,6 +2150,63 @@ mod tests {
         );
         // A lane taller than the viewport shows its top.
         assert_eq!(arranger_scroll_y_to_show(0.0, 50.0, 200.0, lane_h), 200.0);
+    }
+
+    #[test]
+    fn clip_corners_round_only_the_clips_own_ends() {
+        let r = CLIP_CORNER_R;
+        assert_eq!(clip_corners(true, true), CornerRadius::same(r));
+        let cut_right = clip_corners(true, false);
+        assert_eq!((cut_right.nw, cut_right.sw), (r, r));
+        assert_eq!((cut_right.ne, cut_right.se), (0, 0));
+        let cut_left = clip_corners(false, true);
+        assert_eq!((cut_left.nw, cut_left.sw), (0, 0));
+        assert_eq!((cut_left.ne, cut_left.se), (r, r));
+        assert_eq!(clip_corners(false, false), CornerRadius::ZERO);
+    }
+
+    #[test]
+    fn corners_within_keeps_only_the_body_corners_a_part_reaches() {
+        let corners = CornerRadius::same(3);
+        let body = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 80.0));
+
+        // The header: the full width along the top.
+        let header = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 40.0));
+        let c = corners_within(corners, body, header);
+        assert_eq!((c.nw, c.ne, c.sw, c.se), (3, 3, 0, 0));
+
+        // A marquee overlay over the middle of the clip, full height.
+        let middle = Rect::from_min_max(pos2(40.0, 20.0), pos2(70.0, 80.0));
+        assert_eq!(corners_within(corners, body, middle), CornerRadius::ZERO);
+
+        // A marquee overlay reaching the clip's right end.
+        let right = Rect::from_min_max(pos2(40.0, 20.0), pos2(110.0, 80.0));
+        let c = corners_within(corners, body, right);
+        assert_eq!((c.nw, c.ne, c.sw, c.se), (0, 3, 0, 3));
+
+        // The whole body keeps the body's own corners, square ones included.
+        let cut = clip_corners(true, false);
+        assert_eq!(corners_within(cut, body, body), cut);
+    }
+
+    #[test]
+    fn thumbnail_note_h_grows_with_the_lane_within_bounds() {
+        assert_eq!(thumbnail_note_h(0.0), 2.0);
+        assert_eq!(thumbnail_note_h(20.0), 2.0);
+        assert_eq!(thumbnail_note_h(50.0), 3.0);
+        assert_eq!(thumbnail_note_h(200.0), 4.0);
+    }
+
+    /// Regression: the bars were placed as if 6px tall but drawn 2px, so the
+    /// lowest note floated 4px above the bottom of the note area.
+    #[test]
+    fn thumbnail_notes_span_the_whole_note_area() {
+        let (top, h) = (100.0, 40.0);
+        let note_h = thumbnail_note_h(h);
+        assert_eq!(thumbnail_note_y(top, h, note_h, 1.0), top);
+        assert_eq!(thumbnail_note_y(top, h, note_h, 0.0) + note_h, top + h);
+        // A note area shorter than a bar pins every note to its top.
+        assert_eq!(thumbnail_note_y(top, 1.0, 2.0, 0.0), top);
     }
 
     #[test]

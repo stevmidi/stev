@@ -20,6 +20,12 @@ use crate::view::display::fields::track_rename::{TRACK_NAME_FONT_SIZE, track_num
 /// selection block (`030-ui-design.md` § Arranger Track Header).
 const MIX_BAR_STRENGTH: f32 = 0.75;
 
+/// How far a clip thumbnail's notes sit from the track colour towards
+/// `theme::fg()`: lifted, so the notes read as the brightest thing on the
+/// clip rather than a murky wash of its colour (`030-ui-design.md` § Clip
+/// Anatomy). Eye-tuned.
+const THUMBNAIL_NOTE_LIFT: f32 = 0.3;
+
 impl Display {
     /// Paints the arranger lane fills, gutter, per-track header chrome and the
     /// groove seams between tracks. Called from `rendering/mod.rs` **before**
@@ -414,7 +420,12 @@ impl Display {
         // note-thumbnail math.
         let x = window_x.max(content_x).round();
         let end_x = window_end_x.min(content_right).round();
-        let width = end_x - x;
+        // An end the viewport cuts off stays square (`clip_corners`).
+        let left_edge = window_x >= content_x;
+        let right_edge = window_end_x <= content_right;
+        // A clip's own right edge gives up its last pixel column, so two
+        // touching clips keep a 1px gap of lane between them.
+        let width = end_x - x - if right_edge { 1.0 } else { 0.0 };
 
         if width <= 0.0 {
             return;
@@ -423,10 +434,8 @@ impl Display {
         self.draw_clip_body(
             painter,
             shape,
-            x,
-            clip_y,
-            width,
-            clip_h,
+            Rect::from_min_size(pos2(x, clip_y), vec2(width, clip_h)),
+            clip_corners(left_edge, right_edge),
             original_x,
             original_width,
             alpha,
@@ -660,19 +669,18 @@ impl Display {
         );
     }
 
-    /// Paints one clip rectangle: fill, border, mute dimming, the marquee
-    /// highlight, and the note thumbnail. `alpha` scales every fill (1.0 for a real
-    /// clip; `CLIP_GHOST_ALPHA` for the band-drag ghost, which also skips the
+    /// Paints one clip body `body` with rounded `corners`: fill, tint, the
+    /// marquee highlight, the header with its accent line, mute dimming and
+    /// the note thumbnail. `alpha` scales every fill (1.0 for a real clip;
+    /// `CLIP_GHOST_ALPHA` for the band-drag ghost, which also skips the
     /// marquee highlight — a ghost is part of no selection).
     #[allow(clippy::too_many_arguments)]
     fn draw_clip_body(
         &self,
         painter: &Painter,
         shape: &ClipShape,
-        x: f32,
-        clip_y: f32,
-        width: f32,
-        clip_h: f32,
+        body: Rect,
+        corners: CornerRadius,
         original_x: f32,
         original_width: f32,
         alpha: f32,
@@ -681,20 +689,21 @@ impl Display {
         const BODY_TINT: f32 = 0.16;
         let base = self.track_color(shape.track_idx());
         let is_muted = shape.is_muted();
-        // The header accent sits toned down so a lane packed with clips
-        // reads calmly; a muted clip is dimmer still. The strip is
-        // `CLIP_HEADER_H` (20px), so an untamed row of them would shout.
-        // Untouched by `time_selection` — the marquee highlight below is the
-        // only selection signal a clip ever carries.
-        let header_alpha = if is_muted { 0.2 } else { 0.45 };
-        let note_alpha = if is_muted { 0.25 } else { 0.65 };
+        let (x, clip_y, width, clip_h) = (body.min.x, body.min.y, body.width(), body.height());
+        // The header is a quiet wash with one crisp line of full track
+        // colour along its top: the colour signal comes from the line, so the
+        // `CLIP_HEADER_H` (20px) strip itself stays calm in a lane packed
+        // with clips. A muted clip is dimmer still. Untouched by
+        // `time_selection` — the marquee highlight below is the only
+        // selection signal a clip ever carries.
+        let (header_alpha, accent_alpha) = if is_muted { (0.12, 0.35) } else { (0.28, 1.0) };
+        // Notes are the clip's content, so they are its brightest part: the
+        // track colour lifted towards the text colour, opaque. Muted, they
+        // dim as a muted note does in the piano roll.
+        let note_scale = if is_muted { 0.35 } else { 1.0 };
 
         // Clip body background
-        painter.rect_filled(
-            Rect::from_min_size(pos2(x, clip_y), vec2(width, clip_h)),
-            CornerRadius::ZERO,
-            theme::bg_panel().gamma_multiply(alpha),
-        );
+        painter.rect_filled(body, corners, theme::bg_panel().gamma_multiply(alpha));
         // Tint: every clip reads the same flat way, tinted with its own
         // track colour like the header strip below — a clip that isn't part
         // of an active marquee must render exactly as if there were no
@@ -715,11 +724,7 @@ impl Display {
         // track colour, so a marquee spanning several tracks still reads as
         // one unified selection rather than a patchwork of per-track tints.
         // See `020-views-and-state.md`.
-        painter.rect_filled(
-            Rect::from_min_size(pos2(x, clip_y), vec2(width, clip_h)),
-            CornerRadius::ZERO,
-            base.gamma_multiply(BODY_TINT * alpha),
-        );
+        painter.rect_filled(body, corners, base.gamma_multiply(BODY_TINT * alpha));
         if alpha >= 1.0
             && let Some(sel) = self
                 .gesture
@@ -734,19 +739,29 @@ impl Display {
                 let ov_x = self.tick_to_screen_x(ov_start).clamp(x, x + width);
                 let ov_end_x = self.tick_to_screen_x(ov_end).clamp(x, x + width);
                 if ov_end_x > ov_x {
+                    let overlay =
+                        Rect::from_min_size(pos2(ov_x, clip_y), vec2(ov_end_x - ov_x, clip_h));
                     painter.rect_filled(
-                        Rect::from_min_size(pos2(ov_x, clip_y), vec2(ov_end_x - ov_x, clip_h)),
-                        CornerRadius::ZERO,
+                        overlay,
+                        corners_within(corners, body, overlay),
                         theme::fg_dim().gamma_multiply(MARQUEE_TINT),
                     );
                 }
             }
         }
-        // Header strip
+        // Header strip, and its accent line along the clip's top edge
+        let header = Rect::from_min_size(pos2(x, clip_y), vec2(width, CLIP_HEADER_H.min(clip_h)));
         painter.rect_filled(
-            Rect::from_min_size(pos2(x, clip_y), vec2(width, CLIP_HEADER_H)),
-            CornerRadius::ZERO,
+            header,
+            corners_within(corners, body, header),
             base.gamma_multiply(header_alpha * alpha),
+        );
+        let accent =
+            Rect::from_min_size(pos2(x, clip_y), vec2(width, CLIP_ACCENT_LINE_H.min(clip_h)));
+        painter.rect_filled(
+            accent,
+            corners_within(corners, body, accent),
+            base.gamma_multiply(accent_alpha * alpha),
         );
 
         let body_top = clip_y + CLIP_HEADER_H + 2.0;
@@ -765,8 +780,8 @@ impl Display {
             self.draw_note_thumbnails(
                 painter,
                 shape,
-                base,
-                note_alpha * alpha,
+                base.lerp_to_gamma(theme::fg(), THUMBNAIL_NOTE_LIFT),
+                note_scale * alpha,
                 body_top,
                 body_h,
                 original_x,
@@ -775,22 +790,15 @@ impl Display {
                 clip_right,
             );
         }
-
-        // Right-edge divider
-        painter.vline(
-            x + width - 1.0,
-            clip_y..=(clip_y + clip_h),
-            Stroke::new(1.0_f32, theme::bg().gamma_multiply(alpha)),
-        );
     }
 
-    /// Draw the clip's note thumbnails.
+    /// Draw the clip's note thumbnails in `note_color` scaled by `note_alpha`.
     #[allow(clippy::too_many_arguments)]
     fn draw_note_thumbnails(
         &self,
         painter: &Painter,
         shape: &ClipShape,
-        base: Color32,
+        note_color: Color32,
         note_alpha: f32,
         body_top: f32,
         body_h: f32,
@@ -799,10 +807,9 @@ impl Display {
         x: f32,
         clip_right: f32,
     ) {
-        const PIXELS_PER_SEMITONE: f32 = 0.5;
-
-        let note_color = base.gamma_multiply(note_alpha);
-        let note_height = (PIXELS_PER_SEMITONE * 12.0).max(2.0);
+        let note_color = note_color.gamma_multiply(note_alpha);
+        let note_h = thumbnail_note_h(body_h);
+        let rounding = CornerRadius::same((note_h / 2.0).floor() as u8);
         // Each thumbnail is normalised (x_start, x_end, pitch) over the clip.
         for &(x_start, x_end, pitch_frac) in shape.note_thumbnails() {
             let nx_start = original_x + x_start * original_width;
@@ -813,10 +820,10 @@ impl Display {
                 continue;
             }
 
-            let ny = body_top + (1.0 - pitch_frac) * (body_h - note_height);
+            let ny = thumbnail_note_y(body_top, body_h, note_h, pitch_frac);
             painter.rect_filled(
-                Rect::from_min_size(pos2(draw_x, ny), vec2(draw_end - draw_x, 2.0)),
-                CornerRadius::ZERO,
+                Rect::from_min_size(pos2(draw_x, ny), vec2(draw_end - draw_x, note_h)),
+                rounding,
                 note_color,
             );
         }

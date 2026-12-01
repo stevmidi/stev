@@ -46,6 +46,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
   the pane instead of half over its top edge.
 - The arranger overview no longer draws the cursor or the playhead; the
   lanes right under it show both.
+- Arranger clips have a fresher look: rounded corners, a quieter header with
+  a thin line of the track colour along its top, and brighter, slightly
+  thicker notes. The lowest notes now reach the bottom of the clip instead of
+  floating a few pixels above it.
 
 - Leaving the performance lane, or clicking the ruler or recalling a marker
   while performing, no longer loses what you played on it. Clicking a track
