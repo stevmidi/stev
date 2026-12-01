@@ -16,7 +16,6 @@ use crate::core::audio::AudioLoad;
 use crate::core::time::{Meter, format_bpm, sixteenth_straight_ticks, ticks_to_millis_f64};
 use crate::view::display::browser::browser_toggle_rect;
 use crate::view::display::fields::header_chip::HeaderChipRects;
-use crate::view::display::fields::{CHIP_MARGIN, field_rect};
 use crate::view::display::status_message::export_progress_text;
 
 use super::*;
@@ -31,9 +30,9 @@ const DSP_LOAD_WARN: f32 = 0.70;
 const HEADER_WELL_H: f32 = 34.0;
 /// Corner radius of the display well.
 const HEADER_WELL_RADIUS: u8 = 6;
-/// How far the well is darkened from `bg` towards black: a step below the
-/// canvas, so it reads as recessed into the panel.
-const HEADER_WELL_DARKEN: f32 = 0.28;
+/// How far below `bg` the well's fill sits (`shifted_rgb`): the lane seams'
+/// groove tone, so it reads as recessed into the panel.
+const HEADER_WELL_SHIFT: i16 = -8;
 /// Corner radius of the keyboard and `?` chips.
 const HEADER_CHIP_RADIUS: u8 = 5;
 /// Space either side of a well cell's caption and value.
@@ -66,8 +65,15 @@ const DSP_BAR_H: f32 = 4.0;
 const DSP_BAR_GAP: f32 = 7.0;
 /// Width of the DSP meter's peak tick.
 const DSP_PEAK_W: f32 = 2.0;
-/// Opacity over `fg_dim` of the DSP meter's empty track.
-const DSP_TRACK_ALPHA: f32 = 0.22;
+
+/// Which header control a well cell is, for the pointer and its field.
+#[derive(Clone, Copy)]
+enum HeaderControl {
+    /// The BPM cell (`fields/tempo_field.rs`).
+    Tempo,
+    /// The meter cell (`fields/meter_field.rs`).
+    Meter,
+}
 
 /// A header readout: its caption, its value in its paint colour, and a
 /// template of its widest everyday value. Each cell is sized to its template
@@ -77,12 +83,16 @@ const DSP_TRACK_ALPHA: f32 = 0.22;
 struct Readout {
     /// The tracked-caps caption over the value: `BPM`, `POSITION`, `DSP`.
     caption: &'static str,
+    /// The caption's colour.
+    caption_color: Color32,
     /// The value as shown.
     value: String,
     /// The value's paint colour.
     color: Color32,
     /// The widest everyday value, which sets the value's slot.
     template: &'static str,
+    /// Room kept before the value on its line: the DSP meter's bar, else 0.
+    lead: f32,
 }
 
 /// A readout laid out for painting: the galleys and the cell's width.
@@ -91,10 +101,18 @@ struct ReadoutCell {
     caption: Arc<Galley>,
     /// The value, laid out in its colour.
     value: Arc<Galley>,
-    /// The value's slot: its template's width, or the value's if wider.
-    value_w: f32,
+    /// Room kept before the value on its line.
+    lead: f32,
     /// The whole cell, padding and all, in whole points.
     width: f32,
+}
+
+/// Where a painted cell went: the whole cell, and its value.
+struct PaintedCell {
+    /// The whole cell, the row's full height.
+    cell: Rect,
+    /// The value's galley, after the cell's lead.
+    value: Rect,
 }
 
 impl Display {
@@ -176,53 +194,55 @@ impl Display {
     /// The display well: one recessed rounded panel holding the musical
     /// readouts, each a cell with a small tracked caption over its value,
     /// thin dividers between. BPM and the meter are controls
-    /// (`fields/tempo_field.rs`, `fields/meter_field.rs`), always the first
-    /// two cells: this notes where they went, and underlines a control's
-    /// value under the pointer. Centred in the header, unless that would run
-    /// it past `right_limit` (the diagnostics' left edge, less a gap).
+    /// (`fields/tempo_field.rs`, `fields/meter_field.rs`): this notes where
+    /// they went, and underlines a control's value under the pointer.
+    /// Centred in the header, unless that would run it past `right_limit`
+    /// (the diagnostics' left edge, less a gap).
     fn draw_display_well(&mut self, painter: &Painter, rect: Rect, top: f32, right_limit: f32) {
-        let (bar, beat, sixteenth) = song_position(self.playback_tick(), self.meter());
+        let tick = self.playback_tick();
+        let (bar, beat, sixteenth) = song_position(tick, self.meter());
+        let caption_color = theme::fg_dim().gamma_multiply(CAPTION_ALPHA);
+        let readout = |caption, value, color, template| Readout {
+            caption,
+            caption_color,
+            value,
+            color,
+            template,
+            lead: 0.0,
+        };
         let readouts = [
-            Readout {
-                caption: "BPM",
-                value: format_bpm(self.tempo_us()),
-                color: theme::fg(),
-                template: "000.00",
-            },
-            Readout {
-                caption: "METER",
-                value: self.meter().to_string(),
-                color: theme::fg(),
-                template: "16/8",
-            },
-            Readout {
-                caption: "POSITION",
-                value: format!("{bar:03}:{beat:02}:{sixteenth:02}"),
+            (
+                Some(HeaderControl::Tempo),
+                readout("BPM", format_bpm(self.tempo_us()), theme::fg(), "000.00"),
+            ),
+            (
+                Some(HeaderControl::Meter),
+                readout("METER", self.meter().to_string(), theme::fg(), "16/8"),
+            ),
+            (
+                None,
                 // Accent: the "accent = position in time" convention.
-                color: theme::accent(),
-                template: "000:00:00",
-            },
-            Readout {
-                caption: "TIME",
-                value: clock_time(self.playback_tick(), self.tempo_us()),
-                color: theme::fg(),
-                template: "00:00:000",
-            },
+                readout(
+                    "POSITION",
+                    format!("{bar:03}:{beat:02}:{sixteenth:02}"),
+                    theme::accent(),
+                    "000:00:00",
+                ),
+            ),
+            (
+                None,
+                readout(
+                    "TIME",
+                    clock_time(tick, self.tempo_us()),
+                    theme::fg(),
+                    "00:00:000",
+                ),
+            ),
         ];
         let value_font = Self::header_value_font();
-        let caption_color = theme::fg_dim().gamma_multiply(CAPTION_ALPHA);
-        let cells: Vec<_> = readouts
-            .into_iter()
-            .map(|readout| {
-                Self::readout_cell(
-                    painter,
-                    readout,
-                    caption_color,
-                    &value_font,
-                    WELL_CELL_PAD_X,
-                )
-            })
-            .collect();
+        let controls = readouts.each_ref().map(|(control, _)| *control);
+        let cells = readouts
+            .map(|(_, readout)| Self::readout_cell(painter, readout, &value_font, WELL_CELL_PAD_X));
         let well_w: f32 = cells.iter().map(|cell| cell.width).sum();
         let well = Rect::from_min_size(
             pos2(header_well_left(rect.x_range(), well_w, right_limit), top),
@@ -231,46 +251,32 @@ impl Display {
         painter.rect_filled(
             well,
             CornerRadius::same(HEADER_WELL_RADIUS),
-            theme::bg().lerp_to_gamma(Color32::BLACK, HEADER_WELL_DARKEN),
+            shifted_rgb(theme::bg(), HEADER_WELL_SHIFT),
         );
 
+        let painted = Self::paint_cell_row(painter, well.min.x, top, cells, WELL_CELL_PAD_X);
         let pointer = self.canvas_pointer();
-        let editing = [self.tempo_chip.editing(), self.meter_chip.editing()];
-        let mut x = well.min.x;
-        for (idx, cell) in cells.into_iter().enumerate() {
-            let cell_rect = Rect::from_min_size(pos2(x, top), vec2(cell.width, HEADER_WELL_H));
-            if idx > 0 {
-                Self::paint_cell_divider(painter, cell_rect);
-            }
-            x += cell.width;
-            let value_rect = Self::paint_readout_cell(painter, cell_rect, cell, WELL_CELL_PAD_X);
-
-            let control = match idx {
-                0 => Some(&mut self.tempo_chip.rects),
-                1 => Some(&mut self.meter_chip.rects),
-                _ => None,
-            };
-            if let Some(rects) = control {
-                // The field's text sits `CHIP_MARGIN` in from its rect, so
-                // the rect starts that far left of the painted value.
-                let value_x = value_rect.min.x - CHIP_MARGIN.leftf();
-                *rects = Some(HeaderChipRects {
-                    chip: cell_rect,
-                    value: field_rect(
-                        Rect::from_min_max(
-                            pos2(value_x, value_rect.min.y),
-                            pos2(cell_rect.max.x, value_rect.max.y),
-                        ),
-                        value_font.size,
-                    ),
-                });
-                if !editing[idx] && pointer.is_some_and(|p| cell_rect.contains(p)) {
-                    painter.hline(
-                        value_rect.x_range(),
-                        value_rect.max.y - 1.0,
-                        Stroke::new(1.0, theme::fg().gamma_multiply(CONTROL_HOVER_ALPHA)),
-                    );
+        for (control, painted) in controls.into_iter().zip(painted) {
+            let (editing, rects) = match control {
+                Some(HeaderControl::Tempo) => {
+                    (self.tempo_chip.editing(), &mut self.tempo_chip.rects)
                 }
+                Some(HeaderControl::Meter) => {
+                    (self.meter_chip.editing(), &mut self.meter_chip.rects)
+                }
+                None => continue,
+            };
+            *rects = Some(HeaderChipRects::new(
+                painted.cell,
+                painted.value,
+                value_font.size,
+            ));
+            if !editing && pointer.is_some_and(|p| painted.cell.contains(p)) {
+                painter.hline(
+                    painted.value.x_range(),
+                    painted.value.max.y - 1.0,
+                    Stroke::new(1.0, theme::fg().gamma_multiply(CONTROL_HOVER_ALPHA)),
+                );
             }
         }
     }
@@ -306,103 +312,72 @@ impl Display {
     /// and is worse: a diagnostic nobody has ever seen work is
     /// indistinguishable from a broken one.
     fn draw_diagnostics(painter: &Painter, load: &AudioLoad, right: f32, top: f32) -> f32 {
-        let tone = |alert: bool| {
-            if alert {
-                (theme::accent(), theme::accent())
-            } else {
-                (
-                    theme::fg_dim(),
-                    theme::fg_dim().gamma_multiply(CAPTION_ALPHA),
-                )
-            }
-        };
         let font = FontId::proportional(theme::FONT_SIZE_HEADER_DIAG);
         let (average, peak) = (load.average(), load.peak());
         let (overruns, xruns) = (load.overruns(), load.xruns());
         let dsp_alert = peak >= DSP_LOAD_WARN;
-
-        let readout = |caption, value: String, alert: bool, template| {
-            let (color, caption_color) = tone(alert);
-            let readout = Readout {
-                caption,
-                value,
-                color,
-                template,
-            };
-            Self::readout_cell(painter, readout, caption_color, &font, DIAG_CELL_PAD_X)
+        let alert_color = |alert: bool, quiet: Color32| if alert { theme::accent() } else { quiet };
+        let readout = |caption, value, alert, template, lead| Readout {
+            caption,
+            caption_color: alert_color(alert, theme::fg_dim().gamma_multiply(CAPTION_ALPHA)),
+            value,
+            color: alert_color(alert, theme::fg_dim()),
+            template,
+            lead,
         };
-        let mut dsp = readout("DSP", format!("{:.0}%", average * 100.0), dsp_alert, "100%");
-        // The bar sits before the percentage, on its line.
-        dsp.width = (2.0 * DIAG_CELL_PAD_X
-            + (DSP_BAR_W + DSP_BAR_GAP + dsp.value_w).max(dsp.caption.size().x))
-        .round();
-        let cells = [
-            dsp,
-            readout("OVR", overruns.to_string(), overruns > 0, "00"),
-            readout("XRUN", xruns.to_string(), xruns > 0, "00"),
+        let readouts = [
+            readout(
+                "DSP",
+                format!("{:.0}%", average * 100.0),
+                dsp_alert,
+                "100%",
+                DSP_BAR_W + DSP_BAR_GAP,
+            ),
+            readout("OVR", overruns.to_string(), overruns > 0, "00", 0.0),
+            readout("XRUN", xruns.to_string(), xruns > 0, "00", 0.0),
         ];
-
+        let cells =
+            readouts.map(|readout| Self::readout_cell(painter, readout, &font, DIAG_CELL_PAD_X));
         let left = right - cells.iter().map(|cell| cell.width).sum::<f32>();
-        let mut x = left;
-        for (idx, cell) in cells.into_iter().enumerate() {
-            let cell_rect = Rect::from_min_size(pos2(x, top), vec2(cell.width, HEADER_WELL_H));
-            x += cell.width;
-            if idx > 0 {
-                Self::paint_cell_divider(painter, cell_rect);
-                Self::paint_readout_cell(painter, cell_rect, cell, DIAG_CELL_PAD_X);
-                continue;
-            }
-            // DSP: the percentage right-aligned in its slot after the bar.
-            let shift = DSP_BAR_W + DSP_BAR_GAP + cell.value_w - cell.value.size().x;
-            let value_rect =
-                Self::paint_readout_cell_at(painter, cell_rect, cell, DIAG_CELL_PAD_X, shift);
-            let track = Rect::from_center_size(
-                pos2(
-                    cell_rect.min.x + DIAG_CELL_PAD_X + DSP_BAR_W * 0.5,
-                    value_rect.center().y,
-                ),
-                vec2(DSP_BAR_W, DSP_BAR_H),
-            );
-            let radius = CornerRadius::same((DSP_BAR_H * 0.5) as u8);
-            let (fill, peak_tick) = dsp_bar_parts(track, average, peak);
-            painter.rect_filled(
-                track,
-                radius,
-                theme::fg_dim().gamma_multiply(DSP_TRACK_ALPHA),
-            );
-            painter.rect_filled(fill, radius, tone(dsp_alert).0);
-            let peak_color = if dsp_alert {
-                theme::accent()
-            } else {
-                theme::fg()
-            };
-            painter.rect_filled(peak_tick, CornerRadius::ZERO, peak_color);
-        }
+        let painted = Self::paint_cell_row(painter, left, top, cells, DIAG_CELL_PAD_X);
+
+        // The DSP meter in its cell's lead, centred on the percentage's line.
+        let dsp = &painted[0];
+        let track = Rect::from_center_size(
+            pos2(
+                dsp.value.min.x - DSP_BAR_GAP - DSP_BAR_W * 0.5,
+                dsp.value.center().y,
+            ),
+            vec2(DSP_BAR_W, DSP_BAR_H),
+        );
+        let radius = CornerRadius::same((DSP_BAR_H * 0.5) as u8);
+        let (fill, peak_tick) = dsp_bar_parts(track, average, peak);
+        painter.rect_filled(track, radius, grid_seam_color());
+        painter.rect_filled(fill, radius, alert_color(dsp_alert, theme::fg_dim()));
+        painter.rect_filled(
+            peak_tick,
+            CornerRadius::ZERO,
+            alert_color(dsp_alert, theme::fg()),
+        );
         left
     }
 
     /// Lays out `readout` for a cell with `pad_x` either side: its caption
-    /// in `caption_color` and its value in `font`, and the cell's width —
-    /// whole points, so the dividers land on whole pixels.
-    fn readout_cell(
-        painter: &Painter,
-        readout: Readout,
-        caption_color: Color32,
-        font: &FontId,
-        pad_x: f32,
-    ) -> ReadoutCell {
-        let caption = Self::caption_galley(painter, readout.caption, caption_color);
+    /// and its value in `font`, and the cell's width — whole points, so the
+    /// dividers land on whole pixels.
+    fn readout_cell(painter: &Painter, readout: Readout, font: &FontId, pad_x: f32) -> ReadoutCell {
+        let caption = Self::caption_galley(painter, readout.caption, readout.caption_color);
         let template_w = painter
             .layout_no_wrap(readout.template.to_owned(), font.clone(), readout.color)
             .size()
             .x;
         let value = painter.layout_no_wrap(readout.value, font.clone(), readout.color);
-        let value_w = value.size().x.max(template_w);
-        let width = (2.0 * pad_x + value_w.max(caption.size().x)).round();
+        let line_w = readout.lead + value.size().x.max(template_w);
+        let width = (2.0 * pad_x + line_w.max(caption.size().x)).round();
         ReadoutCell {
             caption,
             value,
-            value_w,
+            lead: readout.lead,
             width,
         }
     }
@@ -418,46 +393,44 @@ impl Display {
         painter.layout_job(LayoutJob::single_section(text.to_owned(), format))
     }
 
-    /// Paints `cell` in `cell_rect`, its caption over its value, `pad_x` in
-    /// from the left. Returns where the value went.
-    fn paint_readout_cell(
+    /// Paints `cells` side by side from `left`, `HEADER_WELL_H` tall from
+    /// `top`, each its caption over its value `pad_x` in (the value after
+    /// its lead), a thin divider between each two. Returns where each cell
+    /// and its value went.
+    fn paint_cell_row<const N: usize>(
         painter: &Painter,
-        cell_rect: Rect,
-        cell: ReadoutCell,
+        left: f32,
+        top: f32,
+        cells: [ReadoutCell; N],
         pad_x: f32,
-    ) -> Rect {
-        Self::paint_readout_cell_at(painter, cell_rect, cell, pad_x, 0.0)
-    }
-
-    /// [`paint_readout_cell`](Self::paint_readout_cell), the value moved
-    /// `value_shift` right of the caption.
-    fn paint_readout_cell_at(
-        painter: &Painter,
-        cell_rect: Rect,
-        cell: ReadoutCell,
-        pad_x: f32,
-        value_shift: f32,
-    ) -> Rect {
-        let (caption_top, value_top) = stacked_tops(
-            cell_rect.y_range(),
-            cell.caption.size().y,
-            cell.value.size().y,
-        );
-        let x = cell_rect.min.x + pad_x;
-        let value_rect = Rect::from_min_size(pos2(x + value_shift, value_top), cell.value.size());
-        // The galleys carry their own colours; the fallback is unused.
-        painter.galley(pos2(x, caption_top), cell.caption, theme::fg_dim());
-        painter.galley(value_rect.min, cell.value, theme::fg());
-        value_rect
+    ) -> [PaintedCell; N] {
+        let mut x = left;
+        cells.map(|cell| {
+            let rect = Rect::from_min_size(pos2(x, top), vec2(cell.width, HEADER_WELL_H));
+            if x > left {
+                Self::paint_cell_divider(painter, rect);
+            }
+            x += cell.width;
+            let (caption_top, value_top) =
+                stacked_tops(rect.y_range(), cell.caption.size().y, cell.value.size().y);
+            let text_x = rect.min.x + pad_x;
+            let value = Rect::from_min_size(pos2(text_x + cell.lead, value_top), cell.value.size());
+            // The galleys carry their own colours.
+            painter.galley(
+                pos2(text_x, caption_top),
+                cell.caption,
+                Color32::PLACEHOLDER,
+            );
+            painter.galley(value.min, cell.value, Color32::PLACEHOLDER);
+            PaintedCell { cell: rect, value }
+        })
     }
 
     /// A thin divider at `cell_rect`'s left edge, inset from its top and
-    /// bottom, on whole pixels.
+    /// bottom, on a pixel centre.
     fn paint_cell_divider(painter: &Painter, cell_rect: Rect) {
-        // `seam_y` snaps an x as well as a y.
-        let x = seam_y(cell_rect.min.x, 1.0, painter.pixels_per_point());
         painter.vline(
-            x,
+            painter.round_to_pixel_center(cell_rect.min.x),
             cell_rect.shrink2(vec2(0.0, DIVIDER_INSET_Y)).y_range(),
             Stroke::new(1.0, theme::separator().gamma_multiply(DIVIDER_ALPHA)),
         );
@@ -520,8 +493,8 @@ impl Display {
         theme::bg().gamma_multiply(0.40)
     }
 
-    /// Where the header's `?` chip sits in the canvas `rect`: a square the
-    /// readout chips' height, at the header's right edge. Pure geometry.
+    /// Where the header's `?` chip sits in the canvas `rect`: a
+    /// `HEADER_CHIP_H` square at the header's right edge. Pure geometry.
     fn help_chip_rect(rect: Rect) -> Rect {
         let size = Self::HEADER_CHIP_H;
         Rect::from_min_size(

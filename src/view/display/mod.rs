@@ -469,7 +469,7 @@ impl Display {
     /// column in the clip view (the two are equal
     /// width, so the full keyboard margin is `2 * PIANO_MARGIN_W`).
     const PIANO_MARGIN_W: f32 = 44.0;
-    /// Vertical gap between the header info panel and the panes: the
+    /// Vertical gap between the header and the panes: the
     /// arranger's lane seam, so it reads as the gap between two track
     /// headers (4pt until 2026-11-29).
     const HEADER_TIMELINE_GAP_Y: f32 = ARRANGER_LANE_SEAM_W;

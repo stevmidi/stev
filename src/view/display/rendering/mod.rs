@@ -73,7 +73,7 @@ const TOGGLE_ICON_STROKE: f32 = 1.5;
 const TOGGLE_ICON_RADIUS: u8 = 2;
 
 /// How often the UI wakes while the transport is stopped, so the header's
-/// DSP chip keeps reading the audio load rather than freezing between input
+/// DSP meter keeps reading the audio load rather than freezing between input
 /// events. See `030-ui-design.md` § Rendering Performance.
 const DSP_IDLE_REFRESH: Duration = Duration::from_millis(250);
 
