@@ -6,7 +6,7 @@
 //! See `030-ui-design.md`.
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align2, Color32, CornerRadius, FontId, Painter, Rect, Stroke, pos2, vec2};
+use egui::{Align2, Color32, CornerRadius, FontId, Painter, Rect, Shape, Stroke, pos2, vec2};
 
 use crate::core::audio::mix;
 
@@ -689,7 +689,6 @@ impl Display {
         const BODY_TINT: f32 = 0.16;
         let base = self.track_color(shape.track_idx());
         let is_muted = shape.is_muted();
-        let (x, clip_y, width, clip_h) = (body.min.x, body.min.y, body.width(), body.height());
         // The header is a quiet wash with one crisp line of full track
         // colour along its top: the colour signal comes from the line, so the
         // `CLIP_HEADER_H` (20px) strip itself stays calm in a lane packed
@@ -736,11 +735,14 @@ impl Display {
                 && let Some((ov_start, ov_end)) =
                     tick_overlap(shape.start_tick(), shape.end_tick(), sel.start, sel.end)
             {
-                let ov_x = self.tick_to_screen_x(ov_start).clamp(x, x + width);
-                let ov_end_x = self.tick_to_screen_x(ov_end).clamp(x, x + width);
+                let ov_x = self
+                    .tick_to_screen_x(ov_start)
+                    .clamp(body.left(), body.right());
+                let ov_end_x = self
+                    .tick_to_screen_x(ov_end)
+                    .clamp(body.left(), body.right());
                 if ov_end_x > ov_x {
-                    let overlay =
-                        Rect::from_min_size(pos2(ov_x, clip_y), vec2(ov_end_x - ov_x, clip_h));
+                    let overlay = body.with_min_x(ov_x).with_max_x(ov_end_x);
                     painter.rect_filled(
                         overlay,
                         corners_within(corners, body, overlay),
@@ -750,27 +752,20 @@ impl Display {
             }
         }
         // Header strip, and its accent line along the clip's top edge
-        let header = Rect::from_min_size(pos2(x, clip_y), vec2(width, CLIP_HEADER_H.min(clip_h)));
+        let header = body.with_max_y((body.top() + CLIP_HEADER_H).min(body.bottom()));
         painter.rect_filled(
             header,
             corners_within(corners, body, header),
             base.gamma_multiply(header_alpha * alpha),
         );
-        // The line is the top of the body's own rounded outline, cut to the
-        // line's height: a 2px rect of its own gets its rounding clamped to
-        // half its height by egui, and its full-colour corners then square
-        // off the body's rounded top corners.
-        let accent =
-            Rect::from_min_size(pos2(x, clip_y), vec2(width, CLIP_ACCENT_LINE_H.min(clip_h)));
-        painter.with_clip_rect(accent).rect_filled(
-            body,
-            corners,
+        painter.add(Shape::convex_polygon(
+            rounded_top_band(body, corners, CLIP_ACCENT_LINE_H),
             base.gamma_multiply(accent_alpha * alpha),
-        );
+            Stroke::NONE,
+        ));
 
-        let body_top = clip_y + CLIP_HEADER_H + 2.0;
-        let body_h = (clip_h - CLIP_HEADER_H - 4.0).max(0.0);
-        let clip_right = x + width;
+        let body_top = body.top() + CLIP_HEADER_H + 2.0;
+        let body_h = (body.height() - CLIP_HEADER_H - 4.0).max(0.0);
 
         // Draw static and live note thumbnails whenever there is a body to
         // draw them in. No minimum clip width: at 32 bars per viewport a
@@ -784,41 +779,38 @@ impl Display {
             self.draw_note_thumbnails(
                 painter,
                 shape,
-                base.lerp_to_gamma(theme::fg(), THUMBNAIL_NOTE_LIFT),
-                note_scale * alpha,
+                base.lerp_to_gamma(theme::fg(), THUMBNAIL_NOTE_LIFT)
+                    .gamma_multiply(note_scale * alpha),
                 body_top,
                 body_h,
                 original_x,
                 original_width,
-                x,
-                clip_right,
+                body,
             );
         }
     }
 
-    /// Draw the clip's note thumbnails in `note_color` scaled by `note_alpha`.
+    /// Draw the clip's note thumbnails in `note_color`, cut to `body`'s
+    /// left and right edges.
     #[allow(clippy::too_many_arguments)]
     fn draw_note_thumbnails(
         &self,
         painter: &Painter,
         shape: &ClipShape,
         note_color: Color32,
-        note_alpha: f32,
         body_top: f32,
         body_h: f32,
         original_x: f32,
         original_width: f32,
-        x: f32,
-        clip_right: f32,
+        body: Rect,
     ) {
-        let note_color = note_color.gamma_multiply(note_alpha);
         let note_h = thumbnail_note_h(body_h);
         // Each thumbnail is normalised (x_start, x_end, pitch) over the clip.
         for &(x_start, x_end, pitch_frac) in shape.note_thumbnails() {
             let nx_start = original_x + x_start * original_width;
             let nx_end = (original_x + x_end * original_width).max(nx_start + 1.0);
-            let draw_x = nx_start.max(x);
-            let draw_end = nx_end.min(clip_right);
+            let draw_x = nx_start.max(body.left());
+            let draw_end = nx_end.min(body.right());
             if draw_end <= draw_x {
                 continue;
             }

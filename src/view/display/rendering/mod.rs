@@ -25,6 +25,7 @@ mod wheel_lane;
 
 pub(in crate::view::display) use performance_lane::GutterControl;
 
+use std::f32::consts::FRAC_PI_2;
 #[cfg(target_os = "macos")]
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -423,6 +424,44 @@ pub(super) fn corners_within(corners: CornerRadius, body: Rect, part: Rect) -> C
         sw: keep(left && bottom, corners.sw),
         se: keep(right && bottom, corners.se),
     }
+}
+
+/// Segments per corner arc in [`rounded_top_band`]: plenty at
+/// [`CLIP_CORNER_R`].
+const BAND_ARC_STEPS: usize = 4;
+
+/// The outline of the top `h` points of `body` drawn with `corners`, as a
+/// convex polygon: the clip header's accent line, following the body's own
+/// rounded top corners. A rect of its own can't: egui clamps a rect's
+/// rounding to half its height, so a 2pt line got ~1pt corners and squared
+/// off the body's in full colour. A polygon on the same painter, not the
+/// body's shape under a clip rect, since every clip-rect change starts a new
+/// mesh (a draw call) in egui's tessellator. Corner radii are clamped as
+/// egui clamps the body's. Pure, unit-tested.
+pub(super) fn rounded_top_band(body: Rect, corners: CornerRadius, h: f32) -> Vec<Pos2> {
+    let h = h.min(body.height());
+    let max_r = body.width().min(body.height()) / 2.0;
+    // One side, from the band's bottom up to the top edge.
+    let side = |edge_x: f32, inward: f32, r: u8| -> Vec<Pos2> {
+        let r = f32::from(r).min(max_r);
+        if r <= 0.0 {
+            return vec![pos2(edge_x, body.top() + h), pos2(edge_x, body.top())];
+        }
+        let mut points = Vec::with_capacity(BAND_ARC_STEPS + 2);
+        if h > r {
+            points.push(pos2(edge_x, body.top() + h));
+        }
+        let start = ((r - h) / r).max(0.0).asin();
+        let (cx, cy) = (edge_x + inward * r, body.top() + r);
+        for step in 0..=BAND_ARC_STEPS {
+            let t = start + (FRAC_PI_2 - start) * step as f32 / BAND_ARC_STEPS as f32;
+            points.push(pos2(cx - inward * r * t.cos(), cy - r * t.sin()));
+        }
+        points
+    };
+    let mut points = side(body.left(), 1.0, corners.nw);
+    points.extend(side(body.right(), -1.0, corners.ne).into_iter().rev());
+    points
 }
 
 /// Height of a note bar in an arranger clip's thumbnail for a note area
@@ -1944,7 +1983,10 @@ mod tests {
         gap_spans, nearest_snap_tick, seam_inset_band, seam_y, snap_edge_ticks, tick_overlap,
         track_header_rects, track_name_row,
     };
-    use super::{CLIP_CORNER_R, clip_corners, corners_within, thumbnail_note_h, thumbnail_note_y};
+    use super::{
+        CLIP_CORNER_R, clip_corners, corners_within, rounded_top_band, thumbnail_note_h,
+        thumbnail_note_y,
+    };
     use super::{
         ClipResizeDrag, ClipResizeEdge, NotePart, clip_edge_hit, note_at_grid_point, note_part_at,
     };
@@ -2187,6 +2229,59 @@ mod tests {
         // The whole body keeps the body's own corners, square ones included.
         let cut = clip_corners(true, false);
         assert_eq!(corners_within(cut, body, body), cut);
+    }
+
+    #[test]
+    fn rounded_top_band_follows_the_bodys_rounded_corners() {
+        let body = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 80.0));
+        let r = f32::from(CLIP_CORNER_R);
+        let points = rounded_top_band(body, clip_corners(true, true), 2.0);
+        for p in &points {
+            assert!(
+                p.y >= 20.0 - 1e-4 && p.y <= 22.0 + 1e-4,
+                "{p:?} outside the band"
+            );
+            assert!(
+                p.x >= 10.0 - 1e-4 && p.x <= 110.0 + 1e-4,
+                "{p:?} outside the body"
+            );
+        }
+        // Along the top edge it reaches exactly where the arcs end.
+        assert!(
+            points
+                .iter()
+                .any(|p| (*p - pos2(10.0 + r, 20.0)).length() < 1e-4)
+        );
+        assert!(
+            points
+                .iter()
+                .any(|p| (*p - pos2(110.0 - r, 20.0)).length() < 1e-4)
+        );
+        // At the band's bottom it starts on the arc, inside the body's edge.
+        let first = points[0];
+        assert!((first.y - 22.0).abs() < 1e-4);
+        assert!(first.x > 10.0 && first.x < 10.0 + r);
+        let last = points[points.len() - 1];
+        assert!((last.y - 22.0).abs() < 1e-4);
+        assert!(last.x < 110.0 && last.x > 110.0 - r);
+    }
+
+    #[test]
+    fn rounded_top_band_is_a_rect_at_square_corners_and_below_the_arcs() {
+        let body = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 80.0));
+        assert_eq!(
+            rounded_top_band(body, CornerRadius::ZERO, 2.0),
+            vec![
+                pos2(10.0, 22.0),
+                pos2(10.0, 20.0),
+                pos2(110.0, 20.0),
+                pos2(110.0, 22.0)
+            ]
+        );
+        // Taller than the radius, the band runs straight down each side.
+        let tall = rounded_top_band(body, clip_corners(true, true), 10.0);
+        assert_eq!(tall[0], pos2(10.0, 30.0));
+        assert_eq!(tall[tall.len() - 1], pos2(110.0, 30.0));
     }
 
     #[test]
