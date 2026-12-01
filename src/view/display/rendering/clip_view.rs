@@ -294,7 +294,7 @@ impl Display {
             };
 
             // A note that doesn't play — muted, or kept outside the window —
-            // reads dimmer, same intent as a muted clip's `note_alpha` in
+            // reads dimmer, same intent as a muted clip's `note_scale` in
             // the arranger — the selected tint stays visible (it's still the
             // lead selection) but toned down. The whole note body is the
             // selection indicator here (no separate border), so dimming it
