@@ -200,7 +200,7 @@ pub(crate) const FONT_SIZE_HEADER_DIAG: f32 = 13.0;
 /// Timeline font size, pixels.
 pub(crate) const FONT_SIZE_TL: f32 = 12.0;
 
-/// Small dim label font size (header chip labels, the footer message), pixels.
+/// Small dim label font size (the footer message), pixels.
 pub(crate) const FONT_SIZE_LABEL: f32 = 13.0;
 
 #[cfg(test)]

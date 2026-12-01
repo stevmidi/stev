@@ -113,6 +113,28 @@ struct PaintedCell {
     cell: Rect,
     /// The value's galley, after the cell's lead.
     value: Rect,
+    /// The caption's baseline: where its letters end.
+    caption_baseline: f32,
+}
+
+/// The diagnostics laid out, not yet painted: their cells, and what the
+/// DSP meter in the first one draws.
+struct Diagnostics {
+    /// `DSP`, `OVR`, `XRUN`.
+    cells: [ReadoutCell; 3],
+    /// The average load, the meter's fill.
+    average: f32,
+    /// The decaying peak load, the meter's tick.
+    peak: f32,
+    /// Whether the peak has crossed `DSP_LOAD_WARN`.
+    dsp_alert: bool,
+}
+
+impl Diagnostics {
+    /// The row's width.
+    fn width(&self) -> f32 {
+        self.cells.iter().map(|cell| cell.width).sum()
+    }
 }
 
 impl Display {
@@ -160,16 +182,24 @@ impl Display {
             Stroke::new(1.0_f32, grid_seam_color()),
         );
 
-        let well_top = rect.min.y + (h - HEADER_WELL_H) * 0.5;
-
-        // The diagnostics first: their left edge bounds the well's.
-        let diag_right = Self::keyboard_chip_rect(rect).min.x - Self::HEADER_CHIP_GAP;
-        let diag_left = match &self.audio_load {
-            Some(load) => Self::draw_diagnostics(painter, load, diag_right, well_top),
-            None => diag_right,
-        };
-
-        self.draw_display_well(painter, rect, well_top, diag_left - WELL_DIAG_GAP);
+        let top = rect.min.y + (h - HEADER_WELL_H) * 0.5;
+        let (controls, cells) = self.well_cells(painter);
+        let diagnostics = self
+            .audio_load
+            .as_deref()
+            .map(|load| Self::diagnostic_cells(painter, load));
+        let well_w = cells.iter().map(|cell| cell.width).sum();
+        let right = Self::keyboard_chip_rect(rect).min.x - Self::HEADER_CHIP_GAP;
+        let layout = header_row_layout(
+            rect.x_range(),
+            well_w,
+            diagnostics.as_ref().map(Diagnostics::width),
+            right,
+        );
+        if let (Some(diagnostics), Some(left)) = (diagnostics, layout.diagnostics_left) {
+            Self::paint_diagnostics(painter, diagnostics, left, top);
+        }
+        self.paint_display_well(painter, controls, cells, layout.well_left, top);
 
         // The `?` chip at the right edge, apart from the readouts: the way
         // into Settings' Keyboard tab, coloured as the keyboard chip beside
@@ -191,14 +221,10 @@ impl Display {
         self.draw_keyboard_chip(painter, rect);
     }
 
-    /// The display well: one recessed rounded panel holding the musical
-    /// readouts, each a cell with a small tracked caption over its value,
-    /// thin dividers between. BPM and the meter are controls
-    /// (`fields/tempo_field.rs`, `fields/meter_field.rs`): this notes where
-    /// they went, and underlines a control's value under the pointer.
-    /// Centred in the header, unless that would run it past `right_limit`
-    /// (the diagnostics' left edge, less a gap).
-    fn draw_display_well(&mut self, painter: &Painter, rect: Rect, top: f32, right_limit: f32) {
+    /// The display well's readouts laid out, each with the header control it
+    /// is, if any: BPM and the meter are controls (`fields/tempo_field.rs`,
+    /// `fields/meter_field.rs`).
+    fn well_cells(&self, painter: &Painter) -> ([Option<HeaderControl>; 4], [ReadoutCell; 4]) {
         let tick = self.playback_tick();
         let (bar, beat, sixteenth) = song_position(tick, self.meter());
         let caption_color = theme::fg_dim().gamma_multiply(CAPTION_ALPHA);
@@ -243,19 +269,35 @@ impl Display {
         let controls = readouts.each_ref().map(|(control, _)| *control);
         let cells = readouts
             .map(|(_, readout)| Self::readout_cell(painter, readout, &value_font, WELL_CELL_PAD_X));
-        let well_w: f32 = cells.iter().map(|cell| cell.width).sum();
-        let well = Rect::from_min_size(
-            pos2(header_well_left(rect.x_range(), well_w, right_limit), top),
-            vec2(well_w, HEADER_WELL_H),
-        );
+        (controls, cells)
+    }
+
+    /// The display well from `left`: one recessed rounded panel holding the
+    /// musical readouts, each a cell with a small tracked caption over its
+    /// value, thin dividers between. Notes where the control cells went, and
+    /// underlines a control's value under the pointer while no button is
+    /// held — a drag crossing the header, the tempo drag included, owns the
+    /// pointer.
+    fn paint_display_well(
+        &mut self,
+        painter: &Painter,
+        controls: [Option<HeaderControl>; 4],
+        cells: [ReadoutCell; 4],
+        left: f32,
+        top: f32,
+    ) {
+        let well_w = cells.iter().map(|cell| cell.width).sum();
         painter.rect_filled(
-            well,
+            Rect::from_min_size(pos2(left, top), vec2(well_w, HEADER_WELL_H)),
             CornerRadius::same(HEADER_WELL_RADIUS),
             shifted_rgb(theme::bg(), HEADER_WELL_SHIFT),
         );
 
-        let painted = Self::paint_cell_row(painter, well.min.x, top, cells, WELL_CELL_PAD_X);
-        let pointer = self.canvas_pointer();
+        let painted = Self::paint_cell_row(painter, left, top, cells, WELL_CELL_PAD_X);
+        let pointer = self.canvas_pointer().filter(|_| {
+            !self.pointer_held_drag() && !painter.ctx().input(|i| i.pointer.any_down())
+        });
+        let font_size = theme::FONT_SIZE_HEADER_VALUE;
         for (control, painted) in controls.into_iter().zip(painted) {
             let (editing, rects) = match control {
                 Some(HeaderControl::Tempo) => {
@@ -269,7 +311,8 @@ impl Display {
             *rects = Some(HeaderChipRects::new(
                 painted.cell,
                 painted.value,
-                value_font.size,
+                painted.caption_baseline,
+                font_size,
             ));
             if !editing && pointer.is_some_and(|p| painted.cell.contains(p)) {
                 painter.hline(
@@ -281,10 +324,9 @@ impl Display {
         }
     }
 
-    /// The diagnostics, right-aligned to `right` on the bare panel: `DSP` as
-    /// a meter, `OVR` and `XRUN` as counts, each a caption over its value in
-    /// `fg_dim`, all of a cell in `accent` once it means something is wrong.
-    /// Returns their left edge.
+    /// The diagnostics laid out: `DSP` as a meter, `OVR` and `XRUN` as
+    /// counts, each a caption over its value in `fg_dim`, all of a cell in
+    /// `accent` once it means something is wrong.
     ///
     /// `DSP` is the share of each audio block's real-time deadline the
     /// render consumed, not process CPU percent: the audio callback is a
@@ -311,7 +353,7 @@ impl Display {
     /// Always shown, including at `0`. Hiding them until they fire was tried
     /// and is worse: a diagnostic nobody has ever seen work is
     /// indistinguishable from a broken one.
-    fn draw_diagnostics(painter: &Painter, load: &AudioLoad, right: f32, top: f32) -> f32 {
+    fn diagnostic_cells(painter: &Painter, load: &AudioLoad) -> Diagnostics {
         let font = FontId::proportional(theme::FONT_SIZE_HEADER_DIAG);
         let (average, peak) = (load.average(), load.peak());
         let (overruns, xruns) = (load.overruns(), load.xruns());
@@ -336,12 +378,26 @@ impl Display {
             readout("OVR", overruns.to_string(), overruns > 0, "00", 0.0),
             readout("XRUN", xruns.to_string(), xruns > 0, "00", 0.0),
         ];
-        let cells =
-            readouts.map(|readout| Self::readout_cell(painter, readout, &font, DIAG_CELL_PAD_X));
-        let left = right - cells.iter().map(|cell| cell.width).sum::<f32>();
-        let painted = Self::paint_cell_row(painter, left, top, cells, DIAG_CELL_PAD_X);
+        Diagnostics {
+            cells: readouts
+                .map(|readout| Self::readout_cell(painter, readout, &font, DIAG_CELL_PAD_X)),
+            average,
+            peak,
+            dsp_alert,
+        }
+    }
 
-        // The DSP meter in its cell's lead, centred on the percentage's line.
+    /// Paints `diagnostics` from `left` on the bare panel, the DSP meter in
+    /// its cell's lead, centred on the percentage's line.
+    fn paint_diagnostics(painter: &Painter, diagnostics: Diagnostics, left: f32, top: f32) {
+        let Diagnostics {
+            cells,
+            average,
+            peak,
+            dsp_alert,
+        } = diagnostics;
+        let alert_color = |quiet: Color32| if dsp_alert { theme::accent() } else { quiet };
+        let painted = Self::paint_cell_row(painter, left, top, cells, DIAG_CELL_PAD_X);
         let dsp = &painted[0];
         let track = Rect::from_center_size(
             pos2(
@@ -353,13 +409,8 @@ impl Display {
         let radius = CornerRadius::same((DSP_BAR_H * 0.5) as u8);
         let (fill, peak_tick) = dsp_bar_parts(track, average, peak);
         painter.rect_filled(track, radius, grid_seam_color());
-        painter.rect_filled(fill, radius, alert_color(dsp_alert, theme::fg_dim()));
-        painter.rect_filled(
-            peak_tick,
-            CornerRadius::ZERO,
-            alert_color(dsp_alert, theme::fg()),
-        );
-        left
+        painter.rect_filled(fill, radius, alert_color(theme::fg_dim()));
+        painter.rect_filled(peak_tick, CornerRadius::ZERO, alert_color(theme::fg()));
     }
 
     /// Lays out `readout` for a cell with `pad_x` either side: its caption
@@ -415,6 +466,7 @@ impl Display {
                 stacked_tops(rect.y_range(), cell.caption.size().y, cell.value.size().y);
             let text_x = rect.min.x + pad_x;
             let value = Rect::from_min_size(pos2(text_x + cell.lead, value_top), cell.value.size());
+            let caption_baseline = caption_top + baseline(&cell.caption);
             // The galleys carry their own colours.
             painter.galley(
                 pos2(text_x, caption_top),
@@ -422,7 +474,11 @@ impl Display {
                 Color32::PLACEHOLDER,
             );
             painter.galley(value.min, cell.value, Color32::PLACEHOLDER);
-            PaintedCell { cell: rect, value }
+            PaintedCell {
+                cell: rect,
+                value,
+                caption_baseline,
+            }
         })
     }
 
@@ -824,7 +880,7 @@ fn unfocused_tone(fg: Color32, bg: Color32) -> Color32 {
 /// `CLIP_V_INSET`'s inset-from-lane-bounds precedent.
 const SELECTED_TRACK_CURSOR_MARGIN_Y: f32 = 2.0;
 
-/// The header's `POS` readout for `tick`, one-based: bar, counted beat
+/// The header's `POSITION` readout for `tick`, one-based: bar, counted beat
 /// within it (an eighth in x/8), and the 16th within that beat.
 fn song_position(tick: i32, meter: Meter) -> (i32, i32, i32) {
     let in_bar = tick % meter.bar_ticks();
@@ -844,16 +900,53 @@ fn clock_time(tick: i32, tempo_us: i32) -> String {
     format!("{minutes:02}:{seconds:02}:{millis:03}")
 }
 
-/// Where the display well of width `well_w` starts in `header`: centred,
-/// unless that runs it past `right_limit` (the diagnostics' left edge, less
-/// a gap), when it moves left — but never past the `?` chip's inset from the
-/// header's left edge. Pure geometry.
-fn header_well_left(header: Rangef, well_w: f32, right_limit: f32) -> f32 {
-    let centred = header.center() - well_w * 0.5;
-    centred
-        .min(right_limit - well_w)
-        .max(header.min + Display::HELP_CHIP_INSET)
-        .round()
+/// Where the header's two groups go along `header`.
+#[derive(Debug, PartialEq)]
+struct HeaderRowLayout {
+    /// The display well's left edge.
+    well_left: f32,
+    /// The diagnostics' left edge, or `None` when they are left out.
+    diagnostics_left: Option<f32>,
+}
+
+/// Lays out the header row: the display well of width `well_w` centred, the
+/// diagnostics of width `diagnostics_w` (`None` without an audio device)
+/// right-aligned to `right` (the keyboard chip's left edge, less a gap).
+/// The well moves left of centre to stay `WELL_DIAG_GAP` clear of the
+/// diagnostics, never past the `?` chip's inset from the header's left edge;
+/// when even that leaves no room, the diagnostics are left out rather than
+/// drawn under the well. Pure geometry.
+fn header_row_layout(
+    header: Rangef,
+    well_w: f32,
+    diagnostics_w: Option<f32>,
+    right: f32,
+) -> HeaderRowLayout {
+    let min_left = header.min + Display::HELP_CHIP_INSET;
+    let place = |right_limit: f32| {
+        (header.center() - well_w * 0.5)
+            .min(right_limit - well_w)
+            .max(min_left)
+            .round()
+    };
+    match diagnostics_w {
+        Some(w) if right - w - WELL_DIAG_GAP - well_w >= min_left => HeaderRowLayout {
+            well_left: place(right - w - WELL_DIAG_GAP),
+            diagnostics_left: Some(right - w),
+        },
+        _ => HeaderRowLayout {
+            well_left: place(right),
+            diagnostics_left: None,
+        },
+    }
+}
+
+/// `galley`'s first line's baseline, from its top: where a caption's letters
+/// end (caps, so nothing hangs below it).
+fn baseline(galley: &Galley) -> f32 {
+    galley.rows.first().map_or(galley.size().y, |row| {
+        row.pos.y + row.row.glyphs.first().map_or(0.0, |glyph| glyph.pos.y)
+    })
 }
 
 /// Where a caption of height `caption_h` and its value of height `value_h`
@@ -883,39 +976,54 @@ fn dsp_bar_parts(track: Rect, average: f32, peak: f32) -> (Rect, Rect) {
 
 #[cfg(test)]
 mod tests {
-    use egui::Color32;
-
-    use egui::{Rangef, Rect, pos2, vec2};
+    use egui::{Color32, Rangef, Rect, pos2, vec2};
 
     use super::{
-        CAPTION_VALUE_OVERLAP, DSP_PEAK_W, clock_time, dsp_bar_parts, header_well_left,
-        song_position, stacked_tops, track_row_y_range, unfocused_tone,
+        CAPTION_VALUE_OVERLAP, DSP_PEAK_W, HeaderRowLayout, WELL_DIAG_GAP, clock_time,
+        dsp_bar_parts, header_row_layout, song_position, stacked_tops, track_row_y_range,
+        unfocused_tone,
     };
     use crate::core::time::{Meter, PPQN, bpm_to_tempo_us};
 
     #[test]
     fn the_well_is_centred_when_there_is_room() {
+        let layout = header_row_layout(Rangef::new(0.0, 1200.0), 400.0, Some(150.0), 1100.0);
         assert_eq!(
-            header_well_left(Rangef::new(0.0, 1200.0), 400.0, 900.0),
-            400.0
+            layout,
+            HeaderRowLayout {
+                well_left: 400.0,
+                diagnostics_left: Some(950.0),
+            }
         );
     }
 
     #[test]
     fn the_diagnostics_push_the_well_left_of_centre() {
-        // Centred it would end at 700, past the diagnostics' limit at 650.
-        assert_eq!(
-            header_well_left(Rangef::new(0.0, 1000.0), 400.0, 650.0),
-            250.0
-        );
+        // Centred it would end at 700, past 750 - 100 - WELL_DIAG_GAP.
+        let layout = header_row_layout(Rangef::new(0.0, 1000.0), 400.0, Some(100.0), 750.0);
+        assert_eq!(layout.well_left, 750.0 - 100.0 - WELL_DIAG_GAP - 400.0);
+        assert_eq!(layout.diagnostics_left, Some(650.0));
+    }
+
+    #[test]
+    fn the_diagnostics_are_left_out_rather_than_overlapped() {
+        // 12 + 400 + 16 + 200 > 500: no room for both.
+        let layout = header_row_layout(Rangef::new(0.0, 600.0), 400.0, Some(200.0), 500.0);
+        assert_eq!(layout.diagnostics_left, None);
+        assert_eq!(layout.well_left, 100.0);
+    }
+
+    #[test]
+    fn without_diagnostics_the_well_only_keeps_clear_of_the_chips() {
+        let layout = header_row_layout(Rangef::new(0.0, 600.0), 400.0, None, 450.0);
+        assert_eq!(layout.well_left, 50.0);
+        assert_eq!(layout.diagnostics_left, None);
     }
 
     #[test]
     fn the_well_never_starts_past_the_left_inset() {
-        assert_eq!(
-            header_well_left(Rangef::new(100.0, 500.0), 400.0, 300.0),
-            112.0
-        );
+        let layout = header_row_layout(Rangef::new(100.0, 500.0), 400.0, None, 300.0);
+        assert_eq!(layout.well_left, 112.0);
     }
 
     #[test]

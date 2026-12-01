@@ -376,7 +376,7 @@ tier needs no reactivation.
 Any one of these, not the general wish for headroom:
 
 1. Plugins get much heavier than the current set — large sampled instruments,
-   convolution reverb — and the `DSP` peak sits near the ~80% working ceiling
+   convolution reverb — and the `DSP` meter's peak tick sits near the ~80% working ceiling
    with the workgroup and cost-ordered claiming already in.
 2. Per-track effect *chains* arrive. That is also when the fan-in shape this
    pool relies on (*Why it is tractable here*) stops holding, so the two changes
