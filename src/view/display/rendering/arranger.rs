@@ -813,7 +813,6 @@ impl Display {
     ) {
         let note_color = note_color.gamma_multiply(note_alpha);
         let note_h = thumbnail_note_h(body_h);
-        let rounding = CornerRadius::same((note_h / 2.0).floor() as u8);
         // Each thumbnail is normalised (x_start, x_end, pitch) over the clip.
         for &(x_start, x_end, pitch_frac) in shape.note_thumbnails() {
             let nx_start = original_x + x_start * original_width;
@@ -827,7 +826,7 @@ impl Display {
             let ny = thumbnail_note_y(body_top, body_h, note_h, pitch_frac);
             painter.rect_filled(
                 Rect::from_min_size(pos2(draw_x, ny), vec2(draw_end - draw_x, note_h)),
-                rounding,
+                CornerRadius::ZERO,
                 note_color,
             );
         }
