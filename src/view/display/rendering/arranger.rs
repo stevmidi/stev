@@ -756,11 +756,15 @@ impl Display {
             corners_within(corners, body, header),
             base.gamma_multiply(header_alpha * alpha),
         );
+        // The line is the top of the body's own rounded outline, cut to the
+        // line's height: a 2px rect of its own gets its rounding clamped to
+        // half its height by egui, and its full-colour corners then square
+        // off the body's rounded top corners.
         let accent =
             Rect::from_min_size(pos2(x, clip_y), vec2(width, CLIP_ACCENT_LINE_H.min(clip_h)));
-        painter.rect_filled(
-            accent,
-            corners_within(corners, body, accent),
+        painter.with_clip_rect(accent).rect_filled(
+            body,
+            corners,
             base.gamma_multiply(accent_alpha * alpha),
         );
 
