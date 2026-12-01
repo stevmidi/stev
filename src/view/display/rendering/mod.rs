@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use egui::{
     Align2, CentralPanel, Color32, CornerRadius, CursorGrab, CursorIcon, FontId, Frame, Painter,
-    Pos2, Rect, Stroke, ViewportCommand, emath::TSTransform, pos2, vec2,
+    Pos2, Rect, Stroke, StrokeKind, ViewportCommand, emath::TSTransform, pos2, vec2,
 };
 
 use super::state::scrolled_offset;
@@ -211,9 +211,9 @@ impl ArrangerLayout {
 }
 
 /// Shortest an arranger lane gets: the track header's stack — name row,
-/// S/M row and bars (67px, `track_header_rects`) — with room around it. Below this the lanes stop
+/// S/M row and bars (71px, `track_header_rects`) — with room around it. Below this the lanes stop
 /// shrinking and the arranger scrolls vertically instead.
-pub(super) const ARRANGER_MIN_LANE_H: f32 = 76.0;
+pub(super) const ARRANGER_MIN_LANE_H: f32 = 80.0;
 
 /// How far screen `y` lies past the band `[top, top + h]`, in points:
 /// positive above it, negative below, `0` inside — the direction and speed
@@ -341,7 +341,7 @@ pub(super) struct TrackHeaderRects {
 /// Height of one track-header mix bar.
 const TRACK_MIX_BAR_H: f32 = 13.0;
 /// Vertical gap between the two track-header mix bars.
-const TRACK_MIX_BAR_GAP: f32 = 3.0;
+const TRACK_MIX_BAR_GAP: f32 = 5.0;
 
 /// Height of a clip's full-opacity accent header strip at the top of its lane.
 /// Doubles as the clip edge drag-resize *grab band*: only a press landing
@@ -558,6 +558,47 @@ pub(super) fn grid_seam_color() -> Color32 {
     shifted_rgb(theme::bg(), -8)
 }
 
+/// How far above `bg_panel` the controls' fill sits ([`control_fill`]).
+const CONTROL_FILL_SHIFT: i16 = 8;
+
+/// The fill of the readouts set into the header: its display well and the
+/// DSP bar. `bg_panel` a few RGB steps *lighter* (brightness, not alpha), so
+/// they read as soft fields of the panel; the groove tone they used before
+/// (`grid_seam_color`) clamps to near black on the darkest palettes and
+/// punched holes in the panel.
+pub(super) fn control_fill() -> Color32 {
+    shifted_rgb(theme::bg_panel(), CONTROL_FILL_SHIFT)
+}
+
+/// How far a [`chip_fill`] goes from `bg_panel` towards `bg`.
+const CHIP_FILL_STRENGTH: f32 = 0.40;
+
+/// The chips' fill: the header's keyboard and `?` chips, and in the track
+/// headers the S/M buttons, the output chip and the mix-bar and meter
+/// troughs. `bg_panel` blended part way to `bg`, a gentle recess in the
+/// panels. Opaque, so the controls stay the same neutral on a selected
+/// track's tinted header rather than taking its tint and going muddy (a
+/// translucent `bg` was tried first). Edged by [`draw_chip_groove`].
+pub(super) fn chip_fill() -> Color32 {
+    theme::bg_panel().lerp_to_gamma(theme::bg(), CHIP_FILL_STRENGTH)
+}
+
+/// A 1px groove just inside `rect`, in the lane seams' groove tone
+/// ([`grid_seam_color`]): the edge of a track-header control, whose
+/// [`chip_fill`] sits close to the column's own tone, so the control reads
+/// as sunk into the panel. A hairline *lighter* than the panel was tried and
+/// framed every control too sharply. Drawn under a mix bar's coloured fill,
+/// so only the empty part of the trough shows it. Square, as the controls
+/// are.
+pub(super) fn draw_chip_groove(painter: &Painter, rect: Rect) {
+    painter.rect_stroke(
+        rect,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, grid_seam_color()),
+        StrokeKind::Inside,
+    );
+}
+
 /// The left columns' panel tone: the arranger's track headers, the clip
 /// view's legend and keys, the knob panel.
 pub(super) fn track_column_fill() -> Color32 {
@@ -626,9 +667,9 @@ const TRACK_BTN_W: f32 = 30.0;
 /// S/M button height.
 const TRACK_BTN_H: f32 = 14.0;
 /// Gap between the S and M buttons.
-const TRACK_BTN_GAP: f32 = 3.0;
+const TRACK_BTN_GAP: f32 = 4.0;
 /// Gap from the S/M button row down to the volume bar.
-const TRACK_BTN_ROW_GAP: f32 = 4.0;
+const TRACK_BTN_ROW_GAP: f32 = 6.0;
 /// Height of the track header's name row.
 pub(super) const TRACK_NAME_ROW_H: f32 = 16.0;
 /// Gap from the name row down to the S/M button row.

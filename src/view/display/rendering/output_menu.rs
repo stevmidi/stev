@@ -71,7 +71,8 @@ impl Display {
             }
         };
         let open = self.gesture.output_menu == Some(track_idx);
-        painter.rect_filled(chip, CornerRadius::same(2), grid_seam_color());
+        painter.rect_filled(chip, CornerRadius::ZERO, chip_fill());
+        draw_chip_groove(painter, chip);
         let format = TextFormat {
             font_id: FontId::proportional(11.0),
             color: if open { theme::fg() } else { theme::fg_dim() },

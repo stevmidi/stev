@@ -549,7 +549,7 @@ impl Display {
         track_idx: usize,
         rects: &TrackHeaderRects,
     ) {
-        let trough = grid_seam_color();
+        let trough = chip_fill();
         let font = FontId::proportional(11.0);
 
         for (rect, label, on, on_fill) in [
@@ -571,7 +571,10 @@ impl Display {
             } else {
                 (trough, theme::fg_dim())
             };
-            painter.rect_filled(rect, CornerRadius::same(2), fill);
+            painter.rect_filled(rect, CornerRadius::ZERO, fill);
+            if !on {
+                draw_chip_groove(painter, rect);
+            }
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
@@ -599,14 +602,15 @@ impl Display {
         let volume_db = self.track_volume_db(track_idx);
         let pan = self.track_pan(track_idx);
 
-        // Trough: the groove tone, a few RGB steps darker than the canvas
-        // (brightness, not alpha — `030-ui-design.md`).
-        let trough = grid_seam_color();
+        // Trough: the header chips' fill (`chip_fill`), the same neutral on a
+        // selected track's tinted header.
+        let trough = chip_fill();
         let fill = trough.lerp_to_gamma(accent, MIX_BAR_STRENGTH);
         let font = FontId::proportional(11.0);
 
         // --- Volume ---
         painter.rect_filled(bars.volume, CornerRadius::ZERO, trough);
+        draw_chip_groove(painter, bars.volume);
         let frac = mix::fader_pos_from_db(volume_db).clamp(0.0, 1.0);
         if frac > 0.0 {
             painter.rect_filled(
@@ -633,6 +637,7 @@ impl Display {
 
         // --- Pan ---
         painter.rect_filled(bars.pan, CornerRadius::ZERO, trough);
+        draw_chip_groove(painter, bars.pan);
         let mid_x = bars.pan.center().x;
         if pan.abs() > f32::EPSILON {
             let half = bars.pan.width() * 0.5 * pan.abs().min(1.0);
@@ -850,7 +855,7 @@ pub(super) fn lane_grid_fill(is_selected: bool, accent: Color32) -> Color32 {
 /// track's colour, so it sits back; the hold line alone turns `track_mute`
 /// red while it holds a clip.
 fn draw_meter_bar(painter: &Painter, bar: &MeterBar, rect: Rect, zero_db_mark: bool) {
-    let trough = grid_seam_color();
+    let trough = chip_fill();
     let bright = theme::fg_dim();
     painter.rect_filled(rect, CornerRadius::same(1), trough);
     // Whole pixels, so a bar doesn't shimmer at fractional heights.

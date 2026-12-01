@@ -30,9 +30,6 @@ const DSP_LOAD_WARN: f32 = 0.70;
 const HEADER_WELL_H: f32 = 34.0;
 /// Corner radius of the display well.
 const HEADER_WELL_RADIUS: u8 = 6;
-/// How far below `bg` the well's fill sits (`shifted_rgb`): the lane seams'
-/// groove tone, so it reads as recessed into the panel.
-const HEADER_WELL_SHIFT: i16 = -8;
 /// Corner radius of the keyboard and `?` chips.
 const HEADER_CHIP_RADIUS: u8 = 5;
 /// Space either side of a well cell's caption and value.
@@ -208,7 +205,7 @@ impl Display {
         painter.rect_filled(
             help_chip,
             CornerRadius::same(HEADER_CHIP_RADIUS),
-            Self::header_chip_fill(),
+            chip_fill(),
         );
         painter.text(
             help_chip.center(),
@@ -290,7 +287,7 @@ impl Display {
         painter.rect_filled(
             Rect::from_min_size(pos2(left, top), vec2(well_w, HEADER_WELL_H)),
             CornerRadius::same(HEADER_WELL_RADIUS),
-            shifted_rgb(theme::bg(), HEADER_WELL_SHIFT),
+            control_fill(),
         );
 
         let painted = Self::paint_cell_row(painter, left, top, cells, WELL_CELL_PAD_X);
@@ -408,7 +405,7 @@ impl Display {
         );
         let radius = CornerRadius::same((DSP_BAR_H * 0.5) as u8);
         let (fill, peak_tick) = dsp_bar_parts(track, average, peak);
-        painter.rect_filled(track, radius, grid_seam_color());
+        painter.rect_filled(track, radius, control_fill());
         painter.rect_filled(fill, radius, alert_color(theme::fg_dim()));
         painter.rect_filled(peak_tick, CornerRadius::ZERO, alert_color(theme::fg()));
     }
@@ -498,11 +495,7 @@ impl Display {
     /// neutral, as the footer's panel toggle's does.
     fn draw_keyboard_chip(&self, painter: &Painter, rect: Rect) {
         let chip = Self::keyboard_chip_rect(rect);
-        painter.rect_filled(
-            chip,
-            CornerRadius::same(HEADER_CHIP_RADIUS),
-            Self::header_chip_fill(),
-        );
+        painter.rect_filled(chip, CornerRadius::same(HEADER_CHIP_RADIUS), chip_fill());
         let color = toggle_icon_color(
             self.computer_keyboard.enabled(),
             self.is_pointer_on_keyboard_chip(),
@@ -542,11 +535,6 @@ impl Display {
                 color,
             );
         }
-    }
-
-    /// The keyboard and `?` chips' fill.
-    fn header_chip_fill() -> Color32 {
-        theme::bg().gamma_multiply(0.40)
     }
 
     /// Where the header's `?` chip sits in the canvas `rect`: a

@@ -43,6 +43,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
   a small meter (the bar fills to the average, a tick marks the peak) beside the
   OVR and XRUN counts, all quieter, at the right next to the keyboard and `?`
   chips. Hovering over BPM or the meter underlines its value.
+- The header's display is a soft shade a little lighter than the header
+  instead of near black, and the track headers' buttons, output chip, volume
+  and pan bars and meters take the keyboard and `?` chips' gentler fill,
+  the controls square and edged with a dark groove, with a little more
+  room between them.
 - The arranger overview draws each clip as a thin line in its track colour
   and marks the part on screen with a light translucent box, the clips
   outside it dimmed, instead of shading everything outside it.
