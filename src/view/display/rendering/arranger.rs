@@ -423,8 +423,9 @@ impl Display {
         // An end the viewport cuts off stays square (`clip_corners`).
         let left_edge = window_x >= content_x;
         let right_edge = window_end_x <= content_right;
-        // A clip's own right edge gives up its last pixel column, so two
-        // touching clips keep a 1px gap of lane between them.
+        // A clip's own right edge gives up its last point (two physical
+        // pixels on a Retina display, as the 1pt divider it replaced), so
+        // two touching clips keep a 1pt gap of lane between them.
         let width = end_x - x - if right_edge { 1.0 } else { 0.0 };
 
         if width <= 0.0 {
@@ -701,6 +702,15 @@ impl Display {
         // dim as a muted note does in the piano roll.
         let note_scale = if is_muted { 0.35 } else { 1.0 };
 
+        // Fills the part of the body inside `part`, following its rounded
+        // outline (`rounded_body_part`).
+        let fill_part = |part: Rect, color: Color32| {
+            let points = rounded_body_part(body, corners, part);
+            if points.len() >= 3 {
+                painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+            }
+        };
+
         // Clip body background
         painter.rect_filled(body, corners, theme::bg_panel().gamma_multiply(alpha));
         // Tint: every clip reads the same flat way, tinted with its own
@@ -742,27 +752,22 @@ impl Display {
                     .tick_to_screen_x(ov_end)
                     .clamp(body.left(), body.right());
                 if ov_end_x > ov_x {
-                    let overlay = body.with_min_x(ov_x).with_max_x(ov_end_x);
-                    painter.rect_filled(
-                        overlay,
-                        corners_within(corners, body, overlay),
+                    fill_part(
+                        body.with_min_x(ov_x).with_max_x(ov_end_x),
                         theme::fg_dim().gamma_multiply(MARQUEE_TINT),
                     );
                 }
             }
         }
         // Header strip, and its accent line along the clip's top edge
-        let header = body.with_max_y((body.top() + CLIP_HEADER_H).min(body.bottom()));
-        painter.rect_filled(
-            header,
-            corners_within(corners, body, header),
+        fill_part(
+            body.with_max_y(body.top() + CLIP_HEADER_H),
             base.gamma_multiply(header_alpha * alpha),
         );
-        painter.add(Shape::convex_polygon(
-            rounded_top_band(body, corners, CLIP_ACCENT_LINE_H),
+        fill_part(
+            body.with_max_y(body.top() + CLIP_ACCENT_LINE_H),
             base.gamma_multiply(accent_alpha * alpha),
-            Stroke::NONE,
-        ));
+        );
 
         let body_top = body.top() + CLIP_HEADER_H + 2.0;
         let body_h = (body.height() - CLIP_HEADER_H - 4.0).max(0.0);

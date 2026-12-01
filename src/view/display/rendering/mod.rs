@@ -25,7 +25,7 @@ mod wheel_lane;
 
 pub(in crate::view::display) use performance_lane::GutterControl;
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 #[cfg(target_os = "macos")]
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -407,63 +407,82 @@ pub(super) fn clip_corners(left_edge: bool, right_edge: bool) -> CornerRadius {
     }
 }
 
-/// The corners of `part`, a rect inside the clip body `body` drawn with
-/// `corners`: each corner keeps the body's rounding only where `part` reaches
-/// that corner of the body, so a header strip or a marquee overlay follows
-/// the body's outline without poking past its rounded corners. Pure,
-/// unit-tested.
-pub(super) fn corners_within(corners: CornerRadius, body: Rect, part: Rect) -> CornerRadius {
-    let left = part.min.x <= body.min.x;
-    let right = part.max.x >= body.max.x;
-    let top = part.min.y <= body.min.y;
-    let bottom = part.max.y >= body.max.y;
-    let keep = |on: bool, r: u8| if on { r } else { 0 };
-    CornerRadius {
-        nw: keep(left && top, corners.nw),
-        ne: keep(right && top, corners.ne),
-        sw: keep(left && bottom, corners.sw),
-        se: keep(right && bottom, corners.se),
-    }
-}
-
-/// Segments per corner arc in [`rounded_top_band`]: plenty at
+/// Segments per corner arc in [`rounded_rect_outline`]: plenty at
 /// [`CLIP_CORNER_R`].
-const BAND_ARC_STEPS: usize = 4;
+const CORNER_ARC_STEPS: usize = 4;
 
-/// The outline of the top `h` points of `body` drawn with `corners`, as a
-/// convex polygon: the clip header's accent line, following the body's own
-/// rounded top corners. A rect of its own can't: egui clamps a rect's
-/// rounding to half its height, so a 2pt line got ~1pt corners and squared
-/// off the body's in full colour. A polygon on the same painter, not the
-/// body's shape under a clip rect, since every clip-rect change starts a new
-/// mesh (a draw call) in egui's tessellator. Corner radii are clamped as
-/// egui clamps the body's. Pure, unit-tested.
-pub(super) fn rounded_top_band(body: Rect, corners: CornerRadius, h: f32) -> Vec<Pos2> {
-    let h = h.min(body.height());
-    let max_r = body.width().min(body.height()) / 2.0;
-    // One side, from the band's bottom up to the top edge.
-    let side = |edge_x: f32, inward: f32, r: u8| -> Vec<Pos2> {
+/// The outline of `rect` drawn with `corners`, clockwise on screen, as a
+/// convex polygon, each radius clamped to half the rect's shorter side as
+/// egui clamps it. Pure, unit-tested.
+fn rounded_rect_outline(rect: Rect, corners: CornerRadius) -> Vec<Pos2> {
+    let max_r = rect.width().min(rect.height()) / 2.0;
+    // Each corner's arc centre (from the corner, inwards) and starting angle,
+    // in screen coordinates (y down): top-left, top-right, bottom-right,
+    // bottom-left.
+    let arcs = [
+        (corners.nw, rect.left_top(), 1.0, 1.0, PI),
+        (corners.ne, rect.right_top(), -1.0, 1.0, PI + FRAC_PI_2),
+        (corners.se, rect.right_bottom(), -1.0, -1.0, 0.0),
+        (corners.sw, rect.left_bottom(), 1.0, -1.0, FRAC_PI_2),
+    ];
+    let mut points = Vec::with_capacity(4 * (CORNER_ARC_STEPS + 1));
+    for (r, corner, dx, dy, start) in arcs {
         let r = f32::from(r).min(max_r);
         if r <= 0.0 {
-            return vec![pos2(edge_x, body.top() + h), pos2(edge_x, body.top())];
+            points.push(corner);
+            continue;
         }
-        let mut points = Vec::with_capacity(BAND_ARC_STEPS + 2);
-        if h > r {
-            points.push(pos2(edge_x, body.top() + h));
+        let centre = corner + vec2(dx * r, dy * r);
+        for step in 0..=CORNER_ARC_STEPS {
+            let t = start + FRAC_PI_2 * step as f32 / CORNER_ARC_STEPS as f32;
+            points.push(centre + vec2(r * t.cos(), r * t.sin()));
         }
-        let start = ((r - h) / r).max(0.0).asin();
-        let (cx, cy) = (edge_x + inward * r, body.top() + r);
-        for step in 0..=BAND_ARC_STEPS {
-            let t = start + (FRAC_PI_2 - start) * step as f32 / BAND_ARC_STEPS as f32;
-            points.push(pos2(cx - inward * r * t.cos(), cy - r * t.sin()));
-        }
-        points
-    };
-    let mut points = side(body.left(), 1.0, corners.nw);
-    points.extend(side(body.right(), -1.0, corners.ne).into_iter().rev());
+    }
     points
 }
 
+/// The part of the clip body `body`, drawn with `corners`, that lies inside
+/// `part`, as a convex polygon: the clip's header, its accent line and the
+/// marquee overlay, each following the body's own rounded outline wherever
+/// it reaches it. A rect with rounded corners of its own can't: egui clamps
+/// a rect's rounding to half its shorter side, so a 2pt accent line or a
+/// few-pixel marquee overlay at a clip's end got smaller corners than the
+/// body's and showed past its curve. A polygon on the same painter, not the
+/// body's shape under a clip rect, since every clip-rect change starts a new
+/// mesh (a draw call) in egui's tessellator. Fewer than three points when
+/// nothing of the body is inside `part`. Pure, unit-tested.
+pub(super) fn rounded_body_part(body: Rect, corners: CornerRadius, part: Rect) -> Vec<Pos2> {
+    // Sutherland–Hodgman against each of `part`'s four edges in turn: the
+    // outline is convex, so the cut is too.
+    let mut points = rounded_rect_outline(body, corners);
+    // (vertical edge, its coordinate, keep the side above it)
+    let edges = [
+        (true, part.left(), true),
+        (true, part.right(), false),
+        (false, part.top(), true),
+        (false, part.bottom(), false),
+    ];
+    for (vertical, bound, keep_above) in edges {
+        let coord = |p: Pos2| if vertical { p.x } else { p.y };
+        let inside = |p: Pos2| (coord(p) >= bound) == keep_above || coord(p) == bound;
+        let mut cut = Vec::with_capacity(points.len() + 2);
+        for (i, &p) in points.iter().enumerate() {
+            let prev = points[(i + points.len() - 1) % points.len()];
+            if inside(p) != inside(prev) {
+                let t = (bound - coord(prev)) / (coord(p) - coord(prev));
+                cut.push(prev + (p - prev) * t);
+            }
+            if inside(p) {
+                cut.push(p);
+            }
+        }
+        points = cut;
+        if points.is_empty() {
+            break;
+        }
+    }
+    points
+}
 /// Height of a note bar in an arranger clip's thumbnail for a note area
 /// `body_h` tall: grows with the lane, from 2px in a short lane to 4px in a
 /// tall one, whole points. Pure, unit-tested.
@@ -1973,7 +1992,7 @@ fn note_part_at(x: f32, left: f32, right: f32) -> NotePart {
 #[cfg(test)]
 mod tests {
     use egui::epaint::{Fonts, TextOptions};
-    use egui::{Color32, CornerRadius, FontId, Rect, pos2};
+    use egui::{Color32, CornerRadius, FontId, Pos2, Rect, pos2};
     use uuid::Uuid;
 
     use super::{
@@ -1984,8 +2003,7 @@ mod tests {
         track_header_rects, track_name_row,
     };
     use super::{
-        CLIP_CORNER_R, clip_corners, corners_within, rounded_top_band, thumbnail_note_h,
-        thumbnail_note_y,
+        CLIP_CORNER_R, clip_corners, rounded_body_part, thumbnail_note_h, thumbnail_note_y,
     };
     use super::{
         ClipResizeDrag, ClipResizeEdge, NotePart, clip_edge_hit, note_at_grid_point, note_part_at,
@@ -2207,81 +2225,78 @@ mod tests {
         assert_eq!(clip_corners(false, false), CornerRadius::ZERO);
     }
 
-    #[test]
-    fn corners_within_keeps_only_the_body_corners_a_part_reaches() {
-        let corners = CornerRadius::same(3);
-        let body = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 80.0));
+    /// Whether `p` is inside `body` drawn with every corner `r`, within `eps`.
+    fn inside_rounded(body: Rect, r: f32, p: Pos2, eps: f32) -> bool {
+        let cx = p.x.clamp(body.left() + r, body.right() - r);
+        let cy = p.y.clamp(body.top() + r, body.bottom() - r);
+        body.expand(eps).contains(p) && (p - pos2(cx, cy)).length() <= r + eps
+    }
 
-        // The header: the full width along the top.
-        let header = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 40.0));
-        let c = corners_within(corners, body, header);
-        assert_eq!((c.nw, c.ne, c.sw, c.se), (3, 3, 0, 0));
-
-        // A marquee overlay over the middle of the clip, full height.
-        let middle = Rect::from_min_max(pos2(40.0, 20.0), pos2(70.0, 80.0));
-        assert_eq!(corners_within(corners, body, middle), CornerRadius::ZERO);
-
-        // A marquee overlay reaching the clip's right end.
-        let right = Rect::from_min_max(pos2(40.0, 20.0), pos2(110.0, 80.0));
-        let c = corners_within(corners, body, right);
-        assert_eq!((c.nw, c.ne, c.sw, c.se), (0, 3, 0, 3));
-
-        // The whole body keeps the body's own corners, square ones included.
-        let cut = clip_corners(true, false);
-        assert_eq!(corners_within(cut, body, body), cut);
+    fn assert_inside(points: &[Pos2], body: Rect, part: Rect) {
+        let r = f32::from(CLIP_CORNER_R);
+        assert!(points.len() >= 3, "{points:?} is not a polygon");
+        for &p in points {
+            assert!(part.expand(1e-3).contains(p), "{p:?} outside {part:?}");
+            assert!(inside_rounded(body, r, p, 1e-3), "{p:?} past the body");
+        }
     }
 
     #[test]
-    fn rounded_top_band_follows_the_bodys_rounded_corners() {
+    fn rounded_body_part_of_the_whole_body_is_its_rounded_outline() {
         let body = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 80.0));
         let r = f32::from(CLIP_CORNER_R);
-        let points = rounded_top_band(body, clip_corners(true, true), 2.0);
-        for p in &points {
-            assert!(
-                p.y >= 20.0 - 1e-4 && p.y <= 22.0 + 1e-4,
-                "{p:?} outside the band"
-            );
-            assert!(
-                p.x >= 10.0 - 1e-4 && p.x <= 110.0 + 1e-4,
-                "{p:?} outside the body"
-            );
+        let points = rounded_body_part(body, clip_corners(true, true), body);
+        assert_inside(&points, body, body);
+        // The arcs end where the straight edges start.
+        for corner in [
+            pos2(10.0 + r, 20.0),
+            pos2(110.0 - r, 20.0),
+            pos2(110.0, 80.0 - r),
+            pos2(10.0, 80.0 - r),
+        ] {
+            assert!(points.iter().any(|p| (*p - corner).length() < 1e-3));
         }
-        // Along the top edge it reaches exactly where the arcs end.
-        assert!(
-            points
-                .iter()
-                .any(|p| (*p - pos2(10.0 + r, 20.0)).length() < 1e-4)
-        );
-        assert!(
-            points
-                .iter()
-                .any(|p| (*p - pos2(110.0 - r, 20.0)).length() < 1e-4)
-        );
-        // At the band's bottom it starts on the arc, inside the body's edge.
-        let first = points[0];
-        assert!((first.y - 22.0).abs() < 1e-4);
-        assert!(first.x > 10.0 && first.x < 10.0 + r);
-        let last = points[points.len() - 1];
-        assert!((last.y - 22.0).abs() < 1e-4);
-        assert!(last.x < 110.0 && last.x > 110.0 - r);
-    }
-
-    #[test]
-    fn rounded_top_band_is_a_rect_at_square_corners_and_below_the_arcs() {
-        let body = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 80.0));
+        // Square corners give the rect itself.
+        let square = rounded_body_part(body, CornerRadius::ZERO, body);
         assert_eq!(
-            rounded_top_band(body, CornerRadius::ZERO, 2.0),
+            square,
             vec![
-                pos2(10.0, 22.0),
-                pos2(10.0, 20.0),
-                pos2(110.0, 20.0),
-                pos2(110.0, 22.0)
+                body.left_top(),
+                body.right_top(),
+                body.right_bottom(),
+                body.left_bottom()
             ]
         );
-        // Taller than the radius, the band runs straight down each side.
-        let tall = rounded_top_band(body, clip_corners(true, true), 10.0);
-        assert_eq!(tall[0], pos2(10.0, 30.0));
-        assert_eq!(tall[tall.len() - 1], pos2(110.0, 30.0));
+    }
+
+    /// Regression: a 2pt accent line drawn as a rect of its own got its
+    /// rounding clamped to 1pt and squared off the body's top corners.
+    #[test]
+    fn rounded_body_part_keeps_a_thin_top_band_inside_the_curve() {
+        let body = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 80.0));
+        let band = body.with_max_y(22.0);
+        let points = rounded_body_part(body, clip_corners(true, true), band);
+        assert_inside(&points, body, band);
+        // It spans the band's full height, starting on the arc, not at the edge.
+        let bottom: Vec<&Pos2> = points
+            .iter()
+            .filter(|p| (p.y - 22.0).abs() < 1e-3)
+            .collect();
+        assert!(!bottom.is_empty());
+        assert!(bottom.iter().all(|p| p.x > 10.0 && p.x < 110.0));
+    }
+
+    /// Regression: a marquee overlay a few points wide at a clip's rounded
+    /// end got a smaller radius than the body's and tinted the lane past it.
+    #[test]
+    fn rounded_body_part_keeps_a_narrow_end_overlay_inside_the_curve() {
+        let body = Rect::from_min_max(pos2(10.0, 20.0), pos2(110.0, 80.0));
+        let overlay = body.with_min_x(108.0);
+        let points = rounded_body_part(body, clip_corners(true, true), overlay);
+        assert_inside(&points, body, overlay);
+        // A part clear of the body is empty.
+        let outside = Rect::from_min_max(pos2(200.0, 20.0), pos2(210.0, 80.0));
+        assert!(rounded_body_part(body, clip_corners(true, true), outside).len() < 3);
     }
 
     #[test]
