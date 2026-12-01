@@ -177,7 +177,7 @@ pub(crate) fn track_color(color_slot: usize) -> Color32 {
 
 // --- Layout ---
 /// Header bar height, pixels.
-pub(crate) const HEADER_H: f32 = 42.0;
+pub(crate) const HEADER_H: f32 = 46.0;
 
 /// Status bar height, pixels.
 pub(crate) const STATUS_H: f32 = 28.0;
