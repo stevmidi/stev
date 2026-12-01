@@ -537,9 +537,9 @@ impl Display {
         }
     }
 
-    /// Draws `track_idx`'s S (solo) and M (mute) toggle buttons. Off, both wear
-    /// the same trough fill the mix bars use (brightness, not alpha —
-    /// `030-ui-design.md`) and a dim label; on, `theme::track_solo()` /
+    /// Draws `track_idx`'s S (solo) and M (mute) toggle buttons, square. Off,
+    /// both wear the mix bars' trough fill (`chip_fill`) edged by a groove
+    /// (`draw_chip_groove`) and a dim label; on, `theme::track_solo()` /
     /// `theme::track_mute()` at full opacity with the label knocked out to the
     /// canvas colour. Shown for every track, unlike the instrument-only bars,
     /// and so is the output chip right of them (`draw_output_chip`).

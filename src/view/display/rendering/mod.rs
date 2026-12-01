@@ -578,7 +578,9 @@ const CHIP_FILL_STRENGTH: f32 = 0.40;
 /// troughs. `bg_panel` blended part way to `bg`, a gentle recess in the
 /// panels. Opaque, so the controls stay the same neutral on a selected
 /// track's tinted header rather than taking its tint and going muddy (a
-/// translucent `bg` was tried first). Edged by [`draw_chip_groove`].
+/// translucent `bg` was tried first). The track-header controls are square
+/// and edged by [`draw_chip_groove`]; the header's chips keep their rounded
+/// corners and no groove, a group of their own.
 pub(super) fn chip_fill() -> Color32 {
     theme::bg_panel().lerp_to_gamma(theme::bg(), CHIP_FILL_STRENGTH)
 }
