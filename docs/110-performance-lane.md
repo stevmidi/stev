@@ -254,13 +254,13 @@ launch quantize, nothing else. Key files:
   (squeezed into the S+M width first, which read cramped). The length that plays is filled with the accent, its label
   knocked out to `bg` (as a lit S or M); an unlit segment's label is `fg`
   under the pointer and `fg_dim` otherwise, with the pointing hand on one
-  that would switch (`HoveredControl::LaneSwitch`, no footer hint). In an odd
+  that would switch (`HoveredControl::LaneSwitch`, no footer hint). Drawn through `draw_toggle_chip`, the S/M buttons' helper, the `Q` and a lit segment whole, an unlit segment as its label on the shared trough, the span from `track_header_x_span`, as the tracks' headers take it. In an odd
   meter `½` isn't drawn (the other two share the chip) and `Beat` is lit
   when `½` is the stored choice. One pure layout of the gutter's controls
   (`gutter_controls`, a `GutterControl` each, the `Q` included, each cell
   its segment's width and the row's height, so a click above or below the
   drawn chip still counts) serves the drawing and the hit test
-  (`Display::gutter_control_at`). A click on a label picks that length and
+  (`Display::gutter_control_at`). A click on a segment picks that length and
   does nothing else: it doesn't arm or disarm the lane, select anything or move
   the focus (checked first in `handle_mouse_click`'s header-column branch); a
   click anywhere else on the row arms as before. No key and no keymap action. `draw_timeline` starts the
@@ -303,7 +303,7 @@ launch quantize, nothing else. Key files:
   `fg_dim` otherwise, with the pointing hand and a footer hint
   saying what a press does now (`HoveredControl::LaunchQuantize`). A click
   turns it on or off (`InputEvent::TogglePerformanceLaneLaunchQuantize`) and,
-  as a key-length label, does nothing else.
+  as a key-length segment, does nothing else.
 - **The lit hand** (`570-lane-octave-buttons.md` § 4): the keys the
   player's hand is on get a fainter wash over their span above the strip
   (`KEYBED_WINDOW_WASH`, under a held key's), armed only, as held keys are:

@@ -54,13 +54,13 @@ const HELD_KEY_WASH: f32 = 0.25;
 /// stands out inside it. Tune by eye.
 const KEYBED_WINDOW_WASH: f32 = 0.1;
 
-/// A control in the lane's gutter: a key-length label (`Bar`, `½`,
-/// `Beat`), which picks how far a key jumps, or the `Q`, which turns launch
+/// A control in the lane's gutter: a key-length chip's segment (`Bar`,
+/// `½`, `Beat`), which picks how far a key jumps, or the `Q`, which turns launch
 /// quantize on or off (`610-launch-quantize.md` § Turning it off). A click
 /// on one does that and nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::view::display) enum GutterControl {
-    /// A key-length label.
+    /// A segment of the key-length chip.
     KeyLength(KeyLength),
     /// The launch-quantize `Q`.
     LaunchQuantize,
@@ -77,9 +77,6 @@ impl GutterControl {
         }
     }
 }
-
-/// Font size of the gutter chips' labels, as the S and M buttons'.
-const GUTTER_CHIP_FONT: f32 = 11.0;
 
 impl Display {
     /// Draws the performance-lane row (above track 1), from
@@ -98,7 +95,7 @@ impl Display {
         let armed = self.performance_lane_selected();
         let accent = theme::accent();
 
-        let labels_right = self.content_origin_x() - Self::TRACK_COLUMN_GRID_GAP_X;
+        let column_right = self.content_origin_x() - Self::TRACK_COLUMN_GRID_GAP_X;
         let gutter_fill = if armed {
             accent.gamma_multiply(0.18)
         } else {
@@ -107,7 +104,7 @@ impl Display {
         painter.rect_filled(
             Rect::from_min_size(
                 pos2(rect.min.x, lane_top),
-                vec2(labels_right - rect.min.x, lane_h),
+                vec2(column_right - rect.min.x, lane_h),
             ),
             CornerRadius::ZERO,
             gutter_fill,
@@ -215,9 +212,7 @@ impl Display {
     /// `arranger_layout` is for the row.
     fn gutter_controls(&self) -> Vec<(GutterControl, Rect)> {
         let layout = self.arranger_layout();
-        let left = self.render.canvas_rect.min.x + Self::TRACK_HEADER_INNER_PAD_X;
-        let right =
-            self.content_origin_x() - Self::TRACK_COLUMN_GRID_GAP_X - TRACK_HEADER_METER_PAD_X;
+        let (left, right) = self.track_header_x_span();
         let row = Rect::from_x_y_ranges(
             left..=right,
             layout.performance_lane_top..=layout.performance_lane_top + layout.performance_lane_h,
@@ -261,64 +256,61 @@ impl Display {
     }
 
     /// Draws the gutter's controls as the track header's chips
-    /// (`draw_track_header_buttons`): the key lengths one segmented chip, the
-    /// `Q` a chip of its own, each a trough edged by a groove, `TRACK_BTN_H`
-    /// tall and centred in the row. A lit control (`is_lit`) is filled
-    /// `accent` with its label knocked out to `bg`, as a lit S or M is; an
-    /// unlit one's label is `fg` under the pointer, `fg_dim` otherwise.
+    /// (`draw_toggle_chip`), `TRACK_BTN_H` tall and centred in the row: the
+    /// key lengths one trough edged by a groove, a groove seam between its
+    /// segments, the `Q` a chip of its own. A lit control (`is_lit`) is
+    /// filled `accent` with its label knocked out to `bg`, as a lit S or M
+    /// is; an unlit one's label is `fg` under the pointer, `fg_dim`
+    /// otherwise (`toggle_icon_color`).
     fn draw_gutter_controls(&self, painter: &Painter) {
         let controls = self.gutter_controls();
         let hovered = self
             .canvas_pointer()
             .and_then(|p| gutter_control_in(&controls, p));
-        let font = FontId::proportional(GUTTER_CHIP_FONT);
         let chip =
             |cell: Rect| Rect::from_center_size(cell.center(), vec2(cell.width(), TRACK_BTN_H));
-        let trough = chip_fill();
-
-        // The troughs and grooves first: the key-length chip as one, its
-        // segments split by a seam, then the `Q`.
-        let lengths: Vec<Rect> = controls
-            .iter()
-            .filter(|(control, _)| matches!(control, GutterControl::KeyLength(_)))
-            .map(|&(_, cell)| chip(cell))
-            .collect();
-        if let (Some(first), Some(last)) = (lengths.first(), lengths.last()) {
-            let whole = first.union(*last);
-            painter.rect_filled(whole, CornerRadius::ZERO, trough);
-            draw_chip_groove(painter, whole);
-            for segment in &lengths[1..] {
-                painter.vline(
-                    segment.left() + 0.5,
-                    segment.y_range(),
-                    Stroke::new(1.0_f32, grid_seam_color()),
-                );
-            }
-        }
-
-        for (control, cell) in controls {
-            let rect = chip(cell);
-            let lit = self.is_lit(control);
-            if control == GutterControl::LaunchQuantize && !lit {
-                painter.rect_filled(rect, CornerRadius::ZERO, trough);
-                draw_chip_groove(painter, rect);
-            }
-            let text_color = if lit {
-                painter.rect_filled(rect, CornerRadius::ZERO, theme::accent());
-                theme::bg()
-            } else if hovered == Some(control) {
-                theme::fg()
-            } else {
-                theme::fg_dim()
-            };
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
+        let draw = |control: GutterControl, rect: Rect| {
+            draw_toggle_chip(
+                painter,
+                rect,
                 control.label(),
-                font.clone(),
-                text_color,
+                self.is_lit(control).then(theme::accent),
+                toggle_icon_color(false, hovered == Some(control)),
             );
+        };
+        // `gutter_controls` puts the `Q` last.
+        let Some((&(q, q_cell), lengths)) = controls.split_last() else {
+            return;
+        };
+
+        if let (Some(&(_, first)), Some(&(_, last))) = (lengths.first(), lengths.last()) {
+            let whole = chip(first.union(last));
+            painter.rect_filled(whole, CornerRadius::ZERO, chip_fill());
+            draw_chip_groove(painter, whole);
+            for &(control, cell) in lengths {
+                let rect = chip(cell);
+                if cell.left() > first.left() {
+                    painter.vline(
+                        rect.left() + 0.5,
+                        rect.y_range(),
+                        Stroke::new(1.0_f32, grid_seam_color()),
+                    );
+                }
+                // An unlit segment is its label on the shared trough.
+                if self.is_lit(control) {
+                    draw(control, rect);
+                } else {
+                    painter.text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        control.label(),
+                        FontId::proportional(CHIP_FONT_SIZE),
+                        toggle_icon_color(false, hovered == Some(control)),
+                    );
+                }
+            }
         }
+        draw(q, chip(q_cell));
     }
 }
 
@@ -331,27 +323,24 @@ impl Display {
 /// (`KeyLength::is_offered`) and `Beat` sharing its width equally, on whole
 /// pixels.
 fn gutter_controls(meter: Meter, row: Rect) -> Vec<(GutterControl, Rect)> {
-    let lengths: Vec<GutterControl> = KeyLength::ALL
-        .into_iter()
-        .filter(|length| length.is_offered(meter))
-        .map(GutterControl::KeyLength)
-        .collect();
     let q_right = row.right().round();
     let q_left = q_right - TRACK_BTN_W;
     let chip_left = row.left().round();
     let chip_w = q_left - TRACK_BTN_GAP - chip_left;
-    let count = lengths.len() as f32;
+    let offered = || {
+        KeyLength::ALL
+            .into_iter()
+            .filter(|length| length.is_offered(meter))
+    };
+    let count = offered().count() as f32;
     let edge = |i: usize| chip_left + (chip_w * i as f32 / count).round();
-    let mut controls: Vec<(GutterControl, Rect)> = lengths
-        .into_iter()
-        .enumerate()
-        .map(|(i, control)| {
-            (
-                control,
-                Rect::from_x_y_ranges(edge(i)..=edge(i + 1), row.y_range()),
-            )
-        })
-        .collect();
+    let mut controls: Vec<(GutterControl, Rect)> = Vec::with_capacity(KeyLength::ALL.len() + 1);
+    controls.extend(offered().enumerate().map(|(i, length)| {
+        (
+            GutterControl::KeyLength(length),
+            Rect::from_x_y_ranges(edge(i)..=edge(i + 1), row.y_range()),
+        )
+    }));
     controls.push((
         GutterControl::LaunchQuantize,
         Rect::from_x_y_ranges(q_left..=q_right, row.y_range()),
@@ -478,7 +467,7 @@ mod tests {
         assert_eq!(visible_keys(0.0, 1000.0, ppt, bar), 0..1000);
     }
 
-    /// The gutter row the label tests lay out in: from x 12 to 135, as
+    /// The gutter row the layout tests lay out in: from x 12 to 135, as
     /// the track header controls' span, 24 high.
     fn gutter_row() -> Rect {
         Rect::from_min_size(pos2(12.0, 100.0), vec2(123.0, 24.0))
@@ -506,16 +495,16 @@ mod tests {
     #[test]
     fn the_gutter_shows_bar_half_and_beat_in_an_even_meter() {
         for meter in [Meter::FOUR_FOUR, Meter::new(6, 8).unwrap()] {
-            let labels = key_length_cells(meter);
-            let lengths: Vec<KeyLength> = labels.iter().map(|&(length, _)| length).collect();
+            let cells = key_length_cells(meter);
+            let lengths: Vec<KeyLength> = cells.iter().map(|&(length, _)| length).collect();
             assert_eq!(lengths, KeyLength::ALL);
             // Side by side from the row's left edge, each the row's height.
-            assert_eq!(labels[0].1.left(), 12.0);
-            for pair in labels.windows(2) {
+            assert_eq!(cells[0].1.left(), 12.0);
+            for pair in cells.windows(2) {
                 assert_eq!(pair[0].1.right(), pair[1].1.left());
             }
             assert!(
-                labels
+                cells
                     .iter()
                     .all(|(_, cell)| cell.y_range() == gutter_row().y_range())
             );
@@ -525,19 +514,15 @@ mod tests {
     #[test]
     fn the_gutter_drops_the_half_bar_in_an_odd_meter() {
         for meter in [Meter::new(3, 4).unwrap(), Meter::new(7, 8).unwrap()] {
-            let labels = key_length_cells(meter);
-            let lengths: Vec<KeyLength> = labels.iter().map(|&(length, _)| length).collect();
+            let cells = key_length_cells(meter);
+            let lengths: Vec<KeyLength> = cells.iter().map(|&(length, _)| length).collect();
             assert_eq!(lengths, [KeyLength::Bar, KeyLength::Beat]);
-            assert_eq!(
-                labels[0].1.right(),
-                labels[1].1.left(),
-                "no gap where ½ was"
-            );
+            assert_eq!(cells[0].1.right(), cells[1].1.left(), "no gap where ½ was");
         }
     }
 
     #[test]
-    fn a_click_on_a_label_finds_its_control() {
+    fn a_click_on_a_chip_finds_its_control() {
         let controls = gutter_controls(Meter::FOUR_FOUR, gutter_row());
         let at = |x, y| gutter_control_in(&controls, pos2(x, y));
         let (bar, half, beat, q) = (controls[0].1, controls[1].1, controls[2].1, controls[3].1);
@@ -553,36 +538,28 @@ mod tests {
         assert_eq!(at(beat.right(), 112.0), None, "the gap before the Q");
         assert_eq!(at(q.left(), 112.0), Some(GutterControl::LaunchQuantize));
         assert_eq!(at(q.right(), 112.0), None, "past the Q: arms the lane");
-        assert_eq!(at(11.0, 112.0), None, "left of the labels, over the marker");
+        assert_eq!(at(11.0, 112.0), None, "left of the chips, over the marker");
         assert_eq!(at(half.center().x, 99.0), None, "above the row");
         assert_eq!(at(half.center().x, 124.0), None, "below the row");
     }
 
     #[test]
     fn the_chips_span_the_track_header_controls() {
+        // In both meters, so the `Q` stays put when `½` goes.
         for meter in [Meter::FOUR_FOUR, Meter::new(7, 8).unwrap()] {
-            let labels = key_length_cells(meter);
+            let cells = key_length_cells(meter);
             let q = q_cell(meter);
             // The Q a button wide at the right edge, the key lengths from
             // the left edge to an S/M gap before it, in equal whole-pixel
             // segments.
             assert_eq!(q.right(), 135.0);
             assert_eq!(q.width(), TRACK_BTN_W);
-            assert_eq!(labels.first().unwrap().1.left(), 12.0);
-            assert_eq!(labels.last().unwrap().1.right(), q.left() - TRACK_BTN_GAP);
-            for (_, cell) in &labels {
+            assert_eq!(cells.last().unwrap().1.right(), q.left() - TRACK_BTN_GAP);
+            for (_, cell) in &cells {
                 assert_eq!(cell.right().fract(), 0.0);
-                assert!((cell.width() - labels[0].1.width()).abs() <= 1.0);
+                assert!((cell.width() - cells[0].1.width()).abs() <= 1.0);
             }
         }
-    }
-
-    #[test]
-    fn the_q_stays_put_when_the_half_bar_goes() {
-        let q = q_cell(Meter::FOUR_FOUR);
-        assert_eq!(q, q_cell(Meter::new(3, 4).unwrap()));
-        let beat = key_length_cells(Meter::FOUR_FOUR)[2].1;
-        assert!(q.left() > beat.right(), "a gap before the Q");
     }
 
     #[test]

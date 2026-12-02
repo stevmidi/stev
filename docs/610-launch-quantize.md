@@ -48,7 +48,7 @@ Added 2026-11-29, asked for in use: a choice between a press that waits for the 
 - **The stop on the beat is unchanged** (`550` § The stop on the beat): `Space` waits for the next beat of what plays, counted from the last jump.
 - **A press already waiting when it is turned off still lands** on the beat: it was made with launch quantize on, and waits a beat at most. Turning it on never makes a press wait that has already jumped.
 - **Lane presses only.** A marker recall while running still waits (decision 8) whichever way it is set.
-- **The control is a `Q` in the lane's gutter**, past the key-length labels at a fixed place: lit (the accent) while on, a click turns it on or off and does nothing else, as a key-length label. Its footer hint says what a press does now, since `Q` alone doesn't. No key and no keymap action, as the key length has none.
+- **The control is a `Q` in the lane's gutter**, past the key-length chip at a fixed place: lit (the accent) while on, a click turns it on or off and does nothing else, as a key-length segment. Its footer hint says what a press does now, since `Q` alone doesn't. No key and no keymap action, as the key length has none.
 - **Saved with the project**, as the key length is, and not an undo step: `ProjectData.performance_lane_launch_quantize`, absent = on, so an older project plays as it did. A new project and a template have it on. It joined format 1 before that format shipped (in 0.19.0), so no bump (`620`).
 
 ## Tuning

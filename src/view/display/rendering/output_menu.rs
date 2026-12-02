@@ -74,7 +74,7 @@ impl Display {
         painter.rect_filled(chip, CornerRadius::ZERO, chip_fill());
         draw_chip_groove(painter, chip);
         let format = TextFormat {
-            font_id: FontId::proportional(11.0),
+            font_id: FontId::proportional(CHIP_FONT_SIZE),
             color: if open { theme::fg() } else { theme::fg_dim() },
             italics,
             ..Default::default()

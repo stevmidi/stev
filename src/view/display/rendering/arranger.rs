@@ -557,9 +557,6 @@ impl Display {
         track_idx: usize,
         rects: &TrackHeaderRects,
     ) {
-        let trough = chip_fill();
-        let font = FontId::proportional(11.0);
-
         for (rect, label, on, on_fill) in [
             (
                 rects.solo,
@@ -574,22 +571,7 @@ impl Display {
                 theme::track_mute(),
             ),
         ] {
-            let (fill, text_color) = if on {
-                (on_fill, theme::bg())
-            } else {
-                (trough, theme::fg_dim())
-            };
-            painter.rect_filled(rect, CornerRadius::ZERO, fill);
-            if !on {
-                draw_chip_groove(painter, rect);
-            }
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                label,
-                font.clone(),
-                text_color,
-            );
+            draw_toggle_chip(painter, rect, label, on.then_some(on_fill), theme::fg_dim());
         }
         self.draw_output_chip(painter, track_idx, rects.output);
     }
@@ -614,7 +596,7 @@ impl Display {
         // selected track's tinted header.
         let trough = chip_fill();
         let fill = trough.lerp_to_gamma(accent, MIX_BAR_STRENGTH);
-        let font = FontId::proportional(11.0);
+        let font = FontId::proportional(CHIP_FONT_SIZE);
 
         // --- Volume ---
         painter.rect_filled(bars.volume, CornerRadius::ZERO, trough);

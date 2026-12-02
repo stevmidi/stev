@@ -588,6 +588,41 @@ pub(super) fn chip_fill() -> Color32 {
     theme::bg_panel().lerp_to_gamma(theme::bg(), CHIP_FILL_STRENGTH)
 }
 
+/// Label size of the track-header controls (S/M, the output chip, the mix
+/// bars' readouts) and the performance lane's gutter chips.
+pub(super) const CHIP_FONT_SIZE: f32 = 11.0;
+
+/// A square on/off chip, as S and M are: lit (`lit_fill` given), filled
+/// with it and its label knocked out to `bg`; unlit, a [`chip_fill`]
+/// trough edged by a groove ([`draw_chip_groove`]) with its label in
+/// `unlit_text`.
+pub(super) fn draw_toggle_chip(
+    painter: &Painter,
+    rect: Rect,
+    label: &str,
+    lit_fill: Option<Color32>,
+    unlit_text: Color32,
+) {
+    let text_color = match lit_fill {
+        Some(fill) => {
+            painter.rect_filled(rect, CornerRadius::ZERO, fill);
+            theme::bg()
+        }
+        None => {
+            painter.rect_filled(rect, CornerRadius::ZERO, chip_fill());
+            draw_chip_groove(painter, rect);
+            unlit_text
+        }
+    };
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(CHIP_FONT_SIZE),
+        text_color,
+    );
+}
+
 /// A 1px groove just inside `rect`, in the lane seams' groove tone
 /// ([`grid_seam_color`]): the edge of a track-header control, whose
 /// [`chip_fill`] sits close to the column's own tone, so the control reads
@@ -1328,13 +1363,20 @@ impl Display {
         if track_idx >= layout.track_count {
             return None;
         }
-        // `left` insets from the column's left edge, `right` from its
-        // groove-line right edge (`content_origin_x() -
-        // TRACK_COLUMN_GRID_GAP_X`), by more: the meter sits in that padding.
+        let (left, right) = self.track_header_x_span();
+        Some((layout.lane_top(track_idx), layout.lane_h, left, right))
+    }
+
+    /// The left and right edges of the track header controls, shared by the
+    /// tracks' headers and the performance lane's gutter chips above them:
+    /// `left` insets from the column's left edge, `right` from its
+    /// groove-line right edge (`content_origin_x() -
+    /// TRACK_COLUMN_GRID_GAP_X`), by more: the meter sits in that padding.
+    pub(super) fn track_header_x_span(&self) -> (f32, f32) {
         let left = self.render.canvas_rect.min.x + Self::TRACK_HEADER_INNER_PAD_X;
         let right =
             self.content_origin_x() - Self::TRACK_COLUMN_GRID_GAP_X - TRACK_HEADER_METER_PAD_X;
-        Some((layout.lane_top(track_idx), layout.lane_h, left, right))
+        (left, right)
     }
 
     /// The track whose header name row holds `(x, y)` — what a double-click
