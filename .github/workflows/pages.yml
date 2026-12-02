@@ -3,11 +3,15 @@
 name: Pages
 
 on:
-  # After each merge that touches the site.
+  # After each merge that touches the site, or a file one of its symlinks
+  # points at (the screenshot, the VST logo, the font).
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "docs/images/arranger.png"
+      - "docs/images/vst/**"
+      - "assets/fonts/IBMPlexSans/**"
       - ".github/workflows/pages.yml"
   # The "Run workflow" button in the Actions tab: republish by hand.
   workflow_dispatch:
