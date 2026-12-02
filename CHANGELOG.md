@@ -48,6 +48,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
   rather than an outlined box. Clips that follow each other with no gap show
   a seam between them. With more than six tracks, neighbouring tracks share a
   row so the blocks stay readable.
+- The accent line that marks which pane or panel has the keyboard is thinner,
+  so it no longer competes with the arranger overview right under it.
 - The header's display is a soft shade a little lighter than the header
   instead of near black, and the track headers' buttons, output chip, volume
   and pan bars and meters take the keyboard and `?` chips' gentler fill. The

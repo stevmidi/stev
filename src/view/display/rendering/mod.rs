@@ -82,8 +82,11 @@ const DSP_IDLE_REFRESH: Duration = Duration::from_millis(250);
 /// § Rendering Performance.
 const MOVING_FRAME: Duration = Duration::from_millis(33);
 
-/// Thickness of the accent along the top of the docked pane with the keyboard.
-const FOCUS_EDGE_W: f32 = 2.0;
+/// Thickness of the accent along the top of the docked pane with the
+/// keyboard: 2 physical pixels on Retina. 2pt until 2026-12-02, when right
+/// above the arranger's overview strip it competed with the strip and
+/// crowded the top of the pane.
+const FOCUS_EDGE_W: f32 = 1.0;
 
 /// The keyboard-focus edge: along the top of the focused docked pane, right
 /// of its column (`draw_pane_split`), or of the track-header column, the knob panel or the
