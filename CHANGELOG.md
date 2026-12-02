@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-02
+
 ### Added
 
 - The About tab shows Stev's logo, the robin, beside the name and version.
