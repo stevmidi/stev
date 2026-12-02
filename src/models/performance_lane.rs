@@ -139,13 +139,9 @@ impl PerformanceLane {
     /// waiting for the beat is left to land: it is the player's latest
     /// press, the first of the next run.
     pub(crate) fn drop_run(&mut self) -> Option<i32> {
-        let kept = self.kept.take().map(|take| take.length);
-        let run = self
-            .run
-            .take()
-            .and_then(Run::into_take)
-            .map(|take| take.length);
-        run.or(kept)
+        let run = self.run.take().and_then(Run::into_take);
+        let kept = self.kept.take();
+        run.or(kept).map(|take| take.length)
     }
 
     /// A press jumped playback to its key's start, `target_tick`. It starts

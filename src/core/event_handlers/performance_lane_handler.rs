@@ -140,12 +140,9 @@ impl EventHandlers {
         self.reanchor_and_chase(target, sequencer, transport);
     }
 
-    /// `Esc` on the armed lane (`110-performance-lane.md` § Dropping the
-    /// run): the run and the kept take are thrown away and playback runs on,
-    /// so the next press starts a new run, and `/` then keeps only what
-    /// follows it. The footer says how much went; nothing with nothing to
-    /// drop or the lane unarmed (`Esc` is the arranger's everyday "never
-    /// mind"). Not an undo step: the run never was one.
+    /// `Esc` on the armed lane drops the run (`PerformanceLane::drop_run`,
+    /// `110-performance-lane.md` § Dropping the run), the footer saying how
+    /// much went.
     pub(super) fn drop_performance_run_workflow(&self, sequencer: &mut Sequencer) {
         if !sequencer.is_performance_lane_armed() {
             return;

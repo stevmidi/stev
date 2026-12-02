@@ -937,10 +937,8 @@ impl EventHandlers {
 
     /// ESC cancels a running audio export; otherwise it deselects every
     /// selected event in `Clip` (a no-op with nothing selected; `Shift+Tab`
-    /// remains the way back to `Arranger`), and in `Arranger` (which only
-    /// lets it through here with the lane selected) drops the performance
-    /// lane's run (`110-performance-lane.md` § Dropping the run; the
-    /// sequencer ignores it unarmed).
+    /// remains the way back to `Arranger`), and in `Arranger` drops the
+    /// performance lane's run (`110` § Dropping the run).
     fn handle_escape(&self) {
         if self.is_exporting_audio() {
             self.send_sequencer(SequencerCommand::CancelAudioExport);
