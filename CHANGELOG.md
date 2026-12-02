@@ -30,6 +30,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Fixed
 
+- `⌘/Ctrl+D` and `⇧⌘/Ctrl+D` in the arranger select the copy: the cursor
+  moves to its start and the clip panel shows it, as after an ⌥-drag copy.
+  The cursor used to stay on the original, and the clip panel said "No clip
+  at the cursor".
+
 - A note moved with the arrow keys through another note of the same pitch no
   longer takes that note's end with it. The piano roll kept drawing both notes
   as they were, but one of them played on, and merging the clip showed it

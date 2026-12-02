@@ -327,8 +327,8 @@ impl EventHandlers {
     /// selection clears), a clip the edit names (Merge Clips, wherever the
     /// cursor sits), a named clip selected as its span (the MIDI clip
     /// import, landing like a dropped band drag — `select_clip_span_workflow`),
-    /// a pasted block selected as a moved one is (the ⌥-drag copy —
-    /// `select_range_workflow`), or the lead left as it was (the agent
+    /// a pasted block selected as a moved one is (the ⌥-drag copy and the
+    /// Duplicates — `select_range_workflow`), or the lead left as it was (the agent
     /// bridge's writes).
     pub(super) fn paste_clips_workflow(
         &self,

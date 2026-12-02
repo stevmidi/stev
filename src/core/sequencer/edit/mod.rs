@@ -68,7 +68,7 @@ pub(crate) use undo_step::{StepOutput, UndoStep, ViewSnapshot, top_step};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PasteLead {
     /// The pasted clip under the cursor on the selected track, if any — the
-    /// cursor rule `⌘/Ctrl+V` and the Duplicates share with a split.
+    /// cursor rule `⌘/Ctrl+V` and Paste Time share with a split.
     CursorRule,
     /// This clip, wherever the cursor sits (Merge Clips: the merged clip on
     /// the selected track, or the lead it already had).
@@ -91,7 +91,8 @@ pub(crate) enum PasteLead {
     /// (`move_range_workflow`): the cursor on the rect's start, its first
     /// track selected, the pasted clip under the cursor there as lead, the
     /// marquee on the rect (the ⌥-drag copy, `archive/460-copy-drag.md` decision 4,
-    /// so drags chain).
+    /// so drags chain; the Duplicates, so presses chain and the clip panel
+    /// shows the copy).
     Range(TimeSelectionRect),
     /// Leave the lead clip as it was (the agent bridge's writes,
     /// `360-mcp-server.md` decision 15), unless the paste carved it away.
@@ -261,8 +262,9 @@ pub(crate) enum EditResult {
     /// Forward direction of plain `⌘/Ctrl+D` "Duplicate Clips"
     /// (`DuplicateClipsEdit`): exactly `ClipsPasted`'s buckets — it *is* a
     /// `PasteClipsEdit` anchored at the marquee's `end` — plus
-    /// `new_selection`, the marquee slid right by its own width so the view
-    /// follows the copy and repeated presses chain down the timeline. Unlike
+    /// `new_selection`, the marquee slid right by its own width, which the
+    /// handler selects as the ⌥-drag copy's block (`PasteLead::Range`) so
+    /// the cursor and the lead follow the copy and repeated presses chain. Unlike
     /// `TimeDuplicated` the carve buckets are real: the copy overwrites
     /// whatever sat in the destination span.
     ClipsDuplicated {

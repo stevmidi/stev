@@ -156,16 +156,17 @@ impl EventHandlers {
                 new_selection,
             } => {
                 // A paste in every respect — reuse its workflow verbatim —
-                // then slide the marquee onto the copy so repeated presses
-                // chain. The edit knows its own track span, so the rect is
+                // selecting the copy as the ⌥-drag copy does: the cursor on
+                // its start, the copy under it the lead, the marquee on it,
+                // so repeated presses chain and the clip panel shows the
+                // copy. The edit knows its own track span, so the rect is
                 // named in full rather than recovered view-side.
                 self.paste_clips_workflow(
                     sequencer,
                     CarveResult::new(&carve_updated, &carve_added, &carve_removed),
                     &pasted,
-                    PasteLead::CursorRule,
+                    PasteLead::Range(new_selection),
                 );
-                self.set_marquee_workflow(sequencer, new_selection);
             }
             EditResult::ClipMoved {
                 from,
@@ -239,21 +240,14 @@ impl EventHandlers {
                 new_selection,
             } => {
                 // Reuse both halves' workflows verbatim: the insert-silence half
-                // first (shifted / split clips), then the paste half (the copy),
-                // then, for Duplicate Time, advance the Arranger time selection
-                // onto the copy, on the tracks the edit froze (Paste Time
-                // leaves it). The paste carve buckets are always empty — the
-                // gap is pre-cleared.
+                // first (shifted / split clips), then the paste half (the copy).
+                // Duplicate Time selects the copy as Duplicate Clips does, on
+                // the tracks the edit froze; Paste Time pastes at the cursor
+                // and leaves the marquee. The paste carve buckets are always
+                // empty — the gap is pre-cleared.
                 self.insert_silence_workflow(sequencer, &shifted, &split_updated, &split_added);
-                self.paste_clips_workflow(
-                    sequencer,
-                    CarveResult::EMPTY,
-                    &pasted,
-                    PasteLead::CursorRule,
-                );
-                if let Some(rect) = new_selection {
-                    self.set_marquee_workflow(sequencer, rect);
-                }
+                let lead = new_selection.map_or(PasteLead::CursorRule, PasteLead::Range);
+                self.paste_clips_workflow(sequencer, CarveResult::EMPTY, &pasted, lead);
                 self.emit_markers(sequencer);
             }
             EditResult::TimeUnduplicated {
@@ -380,6 +374,7 @@ mod tests {
     use crate::core::input_event::TimeSelectionRect;
     use crate::core::sequencer::test_support::{clip_at, rect, spans};
     use crate::core::sequencer::{SequencerCommand, UndoStep, ViewSnapshot};
+    use crate::models::clip::Clip;
     use crate::view::display::UiEvent;
 
     /// A clip at the start of track 0, the lead, with the cursor at
@@ -448,10 +443,13 @@ mod tests {
         assert_eq!(marquee_sent(&h), Some(None));
     }
 
-    /// Duplicate Time (`⇧⌘D`) and Duplicate Clips (`⌘D`) undo to the
-    /// marquee with its cursor and track span, and redo onto the copy
-    /// again. Duplicate Time spans every track, so the marquee it moves on
-    /// keeps the mirror's span.
+    /// Duplicate Time (`⇧⌘D`) and Duplicate Clips (`⌘D`) select the copy
+    /// — the cursor on its start, the copy the lead, the marquee on it —
+    /// undo to the marquee with its cursor and track span, and redo onto
+    /// the copy again. Duplicate Time spans every track, so the marquee it
+    /// moves on keeps the mirror's span. The cursor used to stay on the
+    /// original, so no copy was under it and the clip panel said "No clip
+    /// at the cursor".
     #[test]
     fn the_duplicates_undo_to_their_marquee_and_redo_onto_the_copy() {
         let marquee = rect(0, 1920, 0, 1);
@@ -475,6 +473,10 @@ mod tests {
             run_command(&mut h, &mut record, command);
             let copy = rect(1920, 3840, 0, 1);
             assert_eq!(h.sequencer.marquee(), Some(copy), "{name}");
+            assert_eq!(h.sequencer.cursor_tick(), 1920, "{name}");
+            let lead = h.sequencer.selected_clip_id();
+            let lead_start = lead.and_then(|id| h.sequencer.tracks()[0].get_clip_by_id(id));
+            assert_eq!(lead_start.map(Clip::start_tick), Some(1920), "{name}");
             move_on(&mut h);
 
             run_command(&mut h, &mut record, SequencerCommand::Undo);
@@ -483,8 +485,9 @@ mod tests {
 
             move_on(&mut h);
             run_command(&mut h, &mut record, SequencerCommand::Redo);
-            assert_eq!(h.sequencer.cursor_tick(), 0, "{name}");
+            assert_eq!(h.sequencer.cursor_tick(), 1920, "{name}");
             assert_eq!(h.sequencer.selected_track_index(), Some(0), "{name}");
+            assert_eq!(h.sequencer.selected_clip_id(), lead, "{name}");
             assert_eq!(marquee_sent(&h), Some(Some(copy)), "{name}");
         }
     }
