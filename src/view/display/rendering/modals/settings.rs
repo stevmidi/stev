@@ -716,8 +716,8 @@ impl Display {
     }
 
     /// The About tab: Stev's logo beside the name, the version with the
-    /// architecture the binary runs as (which tells an Apple Silicon report from an Intel
-    /// one), the licence, the links, (macOS) Check for updates with its
+    /// architecture the binary runs as (which tells an Apple Silicon report
+    /// from an Intel one), the licence, the links, (macOS) Check for updates with its
     /// answer, and the VST Compatible logo with Steinberg's trademark
     /// sentence — the standard logo on a dark theme, the negative on a
     /// light one, at the screen's scale.
