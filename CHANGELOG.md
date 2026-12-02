@@ -38,6 +38,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- A track's name in its header is drawn a step softer than bright white, and
+  an unnamed track's number in the same tone, so naming a track no longer
+  makes it stand out.
 - The header's readouts sit in one recessed display: BPM, meter, position and time
   each a small caption over its value, with thin dividers between. DSP load is now
   a small meter (the bar fills to the average, a tick marks the peak) beside the

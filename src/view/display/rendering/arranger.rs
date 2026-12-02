@@ -26,6 +26,12 @@ const MIX_BAR_STRENGTH: f32 = 0.75;
 /// Anatomy). Eye-tuned.
 const THUMBNAIL_NOTE_LIFT: f32 = 0.3;
 
+/// How far a track's name (or, unnamed, its number) sits from
+/// `theme::fg_dim()` towards `theme::fg()`: above the header's control labels
+/// so it reads as the track's title, short of full `fg`, which shouted
+/// (`030-ui-design.md` § Arranger Track Header). Eye-tuned.
+const TRACK_NAME_LIFT: f32 = 0.5;
+
 impl Display {
     /// Paints the arranger lane fills, gutter, per-track header chrome and the
     /// groove seams between tracks. Called from `rendering/mod.rs` **before**
@@ -498,19 +504,21 @@ impl Display {
 
     /// Draws `track_idx`'s name on its header's name row `row`, cut with an
     /// ellipsis to the row — or, while unnamed, its number (its position,
-    /// so it follows a remove above it), dimmer. Nothing under an open
-    /// rename field, which draws over the row itself.
+    /// so it follows a remove above it). Both in one tone,
+    /// [`TRACK_NAME_LIFT`] above the header's other text, so naming a track
+    /// never changes its weight. Nothing under an open rename field, which
+    /// draws over the row itself.
     fn draw_track_name(&self, painter: &Painter, track_idx: usize, row: Rect) {
         if self.renaming_track() == Some(track_idx) {
             return;
         }
-        let (label, color) = match &self.tracks[track_idx].name {
-            Some(name) => (name.clone(), theme::fg()),
-            None => (track_number_label(track_idx), theme::fg_dim()),
+        let label = match &self.tracks[track_idx].name {
+            Some(name) => name.clone(),
+            None => track_number_label(track_idx),
         };
         let format = TextFormat {
             font_id: FontId::proportional(TRACK_NAME_FONT_SIZE),
-            color,
+            color: theme::fg_dim().lerp_to_gamma(theme::fg(), TRACK_NAME_LIFT),
             ..Default::default()
         };
         draw_truncated(
