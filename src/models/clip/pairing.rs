@@ -137,6 +137,28 @@ impl Clip {
         }
     }
 
+    /// Every note as `(start, end, pitch)`, sorted, its end from the
+    /// `NoteOff` the pairing matches to it, after asserting every note is
+    /// paired and each `NoteOn`'s stored length reaches that `NoteOff`: the
+    /// piano roll draws the one and playback sends the other.
+    #[cfg(test)]
+    pub(crate) fn checked_notes(&self) -> Vec<(i32, i32, u8)> {
+        let pairing = self.pair_note_events();
+        assert!(pairing.orphan_note_offs.is_empty(), "orphan NoteOff");
+        assert!(pairing.open_note_ons.is_empty(), "open NoteOn");
+        let mut notes: Vec<(i32, i32, u8)> = pairing
+            .on_to_off
+            .iter()
+            .map(|(&on_idx, &off_idx)| {
+                let (on, off) = (&self.events[on_idx], &self.events[off_idx]);
+                assert_eq!(on.end_tick(), off.tick(), "stored length disagrees");
+                (on.tick(), off.tick(), on.note_number().unwrap_or(0))
+            })
+            .collect();
+        notes.sort_unstable();
+        notes
+    }
+
     /// Clones what a capture insert takes from `[start_tick, end_tick)`:
     /// every whole note pair whose `NoteOn` falls in it — the `NoteOff` is
     /// included even if it lies outside the range, so a copied slice never

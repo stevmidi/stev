@@ -645,7 +645,7 @@ impl NudgeNotesEdit {
             _ => None,
         });
         let (origin, nudge) = match run {
-            Some(press) => (Arc::clone(&press.origin), press.nudge.then(nudge)),
+            Some(press) => (Arc::clone(&press.origin), press.nudge + nudge),
             None => (Arc::clone(clip.shared_events()), nudge),
         };
         Some(Self {
@@ -656,13 +656,13 @@ impl NudgeNotesEdit {
         })
     }
 
-    /// Whether a press on `state`'s clip and selection, made under
-    /// selection generation `generation`, carries on this press's run.
+    /// Whether a press on `state`'s clip, made under selection generation
+    /// `generation`, carries on this press's run: an unchanged generation
+    /// means the same selection.
     fn continues_in(&self, state: &ClipEventsEditState, generation: u64) -> bool {
-        self.state.track_idx == state.track_idx
+        self.selection_generation == generation
             && self.state.clip_id == state.clip_id
-            && self.state.selected_event_ids == state.selected_event_ids
-            && self.selection_generation == generation
+            && self.state.track_idx == state.track_idx
     }
 
     /// Puts the run's origin back and applies the run's nudge to it, in one
@@ -834,8 +834,8 @@ impl ClipEventsEditState {
     }
 }
 
-/// Generates a pub(crate) struct wrapping `ClipEventsEditState` with optional
-/// extra fields, a `from_sequencer` constructor, and `edit`/`undo` methods.
+/// Generates a pub(crate) struct wrapping `ClipEventsEditState`, a
+/// `from_sequencer` constructor, and `edit`/`undo` methods.
 ///
 /// `post_selection` determines which event IDs are passed as selected after
 /// the edit: `keep` preserves pre-edit selection, `clear` passes an empty vec.
@@ -851,21 +851,19 @@ macro_rules! clip_events_edit {
     (@constructor $sequencer:ident) => { ClipEventsEditState::from_sequencer($sequencer) };
     (@constructor $sequencer:ident $ctor:ident) => { ClipEventsEditState::$ctor($sequencer) };
     (
-        $name:ident $(, $field:ident : $ftype:ty)*;
+        $name:ident;
         $(constructor = $ctor:ident;)?
         post_selection = $post:ident;
         mutate($self_:ident, $clip:ident) = $mutate:expr
     ) => {
         pub(crate) struct $name {
             state: ClipEventsEditState,
-            $($field: $ftype,)*
         }
 
         impl $name {
-            pub(crate) fn from_sequencer(sequencer: &Sequencer $(, $field: $ftype)*) -> Option<Self> {
+            pub(crate) fn from_sequencer(sequencer: &Sequencer) -> Option<Self> {
                 Some(Self {
                     state: clip_events_edit!(@constructor sequencer $($ctor)?)?,
-                    $($field,)*
                 })
             }
 

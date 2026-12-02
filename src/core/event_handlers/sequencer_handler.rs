@@ -1471,31 +1471,13 @@ mod tests {
         assert_eq!(note_ons(&h, clip_id), vec![(480, 60)]);
     }
 
-    /// A live drag that passes over a same-pitch note trims it only while it
-    /// overlaps — each step starts from the notes as the gesture found them —
-    /// and a drag back to where it began (what Esc sends) leaves no undo step.
-    /// The keyboard's note nudges, as `(start, end, pitch)` of every note in
-    /// clip `clip_id`, sorted, after asserting each `NoteOn`'s stored length
-    /// is what playback pairs it with (the piano roll draws the one, playback
-    /// sends the other).
+    /// `(start, end, pitch)` of every note in clip `clip_id`, checked
+    /// (`Clip::checked_notes`).
     fn paired_notes(h: &Harness, clip_id: Uuid) -> Vec<(i32, i32, u8)> {
-        let clip = h.sequencer.tracks()[0].get_clip_by_id(clip_id).unwrap();
-        let shape = |events: &[Event]| {
-            let mut notes: Vec<(i32, i32, u8)> = events
-                .iter()
-                .filter(|e| e.event_type() == Some(EventType::NoteOn))
-                .map(|e| (e.tick(), e.end_tick(), e.note_number().unwrap()))
-                .collect();
-            notes.sort_unstable();
-            notes
-        };
-        let stored = shape(clip.events());
-        assert_eq!(
-            stored,
-            shape(&clip.played_events()),
-            "stored lengths disagree"
-        );
-        stored
+        h.sequencer.tracks()[0]
+            .get_clip_by_id(clip_id)
+            .unwrap()
+            .checked_notes()
     }
 
     /// Regression: `↓` stepping a note through an overlapping note of the
@@ -1579,6 +1561,9 @@ mod tests {
         );
     }
 
+    /// A live drag that passes over a same-pitch note trims it only while it
+    /// overlaps — each step starts from the notes as the gesture found them —
+    /// and a drag back to where it began (what Esc sends) leaves no undo step.
     #[test]
     fn a_live_note_drag_trims_only_where_it_lands_and_back_to_start_annuls() {
         let (mut h, clip_id, _) = harness_with_clip();

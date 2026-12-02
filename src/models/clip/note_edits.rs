@@ -16,6 +16,7 @@
 //! `core/sequencer/edit/event_edits.rs`; see `docs/030-ui-design.md` § Piano Roll.
 
 use std::collections::HashSet;
+use std::ops::Add;
 
 use uuid::Uuid;
 
@@ -203,9 +204,13 @@ impl NoteNudge {
             ..Self::default()
         }
     }
+}
 
-    /// Both nudges together.
-    pub(crate) fn then(self, next: Self) -> Self {
+/// Both nudges together.
+impl Add for NoteNudge {
+    type Output = Self;
+
+    fn add(self, next: Self) -> Self {
         Self {
             ticks: self.ticks + next.ticks,
             semitones: self.semitones + next.semitones,
@@ -222,18 +227,16 @@ impl Clip {
     /// same-pitch overlaps with the nudged notes are resolved as a drag's
     /// are (see the module docs). Called on the notes as the run found them,
     /// so a note stepped through a same-pitch note trims it only where it
-    /// stops.
+    /// stops. A run back where it began changes nothing.
     pub(crate) fn apply_note_nudge(&mut self, event_ids: &[Uuid], nudge: NoteNudge) {
         let targets = self.note_on_indices(event_ids);
-        if targets.is_empty() {
+        if targets.is_empty() || nudge == NoteNudge::default() {
             return;
         }
         let pairing = self.pair_note_events();
         for &on_idx in &targets {
             self.nudge_note_pair(on_idx, nudge.ticks, &pairing);
-            if nudge.semitones != 0 {
-                self.transpose_note_pair(on_idx, nudge.semitones, &pairing);
-            }
+            self.transpose_note_pair(on_idx, nudge.semitones, &pairing);
             if nudge.length != 0 {
                 let start = self.events[on_idx].tick();
                 let end = pairing.note_end_tick(&self.events, on_idx);
@@ -576,40 +579,21 @@ mod tests {
         notes
     }
 
-    /// [`notes`], asserting first that every `NoteOn`'s stored length
-    /// reaches its paired `NoteOff`: the piano roll draws the one and
-    /// playback sends the other.
-    fn agreeing_notes(clip: &Clip) -> Vec<(i32, i32, u8)> {
-        let pairing = clip.pair_note_events();
-        for (&on_idx, &off_idx) in &pairing.on_to_off {
-            let events = clip.events();
-            assert_eq!(
-                events[on_idx].end_tick(),
-                events[off_idx].tick(),
-                "stored length disagrees with the NoteOff"
-            );
-        }
-        notes(clip)
-    }
-
     #[test]
     fn a_nudge_moves_notes_in_time_pitch_and_length() {
         let (mut clip, ids) = clip_with(&[(120, 180, 60), (600, 700, 64)]);
         let origin = clip.clone();
 
         clip.apply_note_nudge(&ids[..1], NoteNudge::time(20));
-        assert_eq!(agreeing_notes(&clip), vec![(140, 200, 60), (600, 700, 64)]);
+        assert_eq!(clip.checked_notes(), vec![(140, 200, 60), (600, 700, 64)]);
 
         let mut clip = origin.clone();
-        clip.apply_note_nudge(
-            &ids[..1],
-            NoteNudge::length(20).then(NoteNudge::length(-200)),
-        );
-        assert_eq!(agreeing_notes(&clip), vec![(120, 121, 60), (600, 700, 64)]);
+        clip.apply_note_nudge(&ids[..1], NoteNudge::length(20) + NoteNudge::length(-200));
+        assert_eq!(clip.checked_notes(), vec![(120, 121, 60), (600, 700, 64)]);
 
         let mut clip = origin;
-        clip.apply_note_nudge(&ids, NoteNudge::pitch(3).then(NoteNudge::time(-240)));
-        assert_eq!(agreeing_notes(&clip), vec![(-120, -60, 63), (360, 460, 67)]);
+        clip.apply_note_nudge(&ids, NoteNudge::pitch(3) + NoteNudge::time(-240));
+        assert_eq!(clip.checked_notes(), vec![(-120, -60, 63), (360, 460, 67)]);
     }
 
     /// Regression: a note nudged onto the end of a same-pitch note used to
@@ -621,7 +605,7 @@ mod tests {
 
         clip.apply_note_nudge(&ids[..1], NoteNudge::time(720));
 
-        assert_eq!(agreeing_notes(&clip), vec![(480, 720, 60), (720, 960, 60)]);
+        assert_eq!(clip.checked_notes(), vec![(480, 720, 60), (720, 960, 60)]);
     }
 
     /// Regression: a note stepped by `↓` through an overlapping note of the
@@ -635,11 +619,11 @@ mod tests {
 
         let mut clip = origin.clone();
         clip.apply_note_nudge(&ids[1..], NoteNudge::pitch(-3));
-        assert_eq!(agreeing_notes(&clip), vec![(0, 300, 67), (300, 640, 67)]);
+        assert_eq!(clip.checked_notes(), vec![(0, 300, 67), (300, 640, 67)]);
 
         let mut clip = origin;
         clip.apply_note_nudge(&ids[1..], NoteNudge::pitch(-5));
-        assert_eq!(agreeing_notes(&clip), vec![(0, 400, 67), (300, 640, 65)]);
+        assert_eq!(clip.checked_notes(), vec![(0, 400, 67), (300, 640, 65)]);
     }
 
     /// A note grown or moved into a later note of its pitch ends where that
@@ -650,11 +634,11 @@ mod tests {
 
         let mut clip = origin.clone();
         clip.apply_note_nudge(&ids[..1], NoteNudge::length(480));
-        assert_eq!(agreeing_notes(&clip), vec![(0, 480, 60), (480, 720, 60)]);
+        assert_eq!(clip.checked_notes(), vec![(0, 480, 60), (480, 720, 60)]);
 
         let mut clip = origin;
         clip.apply_note_nudge(&ids[..1], NoteNudge::time(360));
-        assert_eq!(agreeing_notes(&clip), vec![(360, 480, 60), (480, 720, 60)]);
+        assert_eq!(clip.checked_notes(), vec![(360, 480, 60), (480, 720, 60)]);
     }
 
     /// The length field of the `NoteOn` `id`.

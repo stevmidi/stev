@@ -17,16 +17,8 @@ pub(crate) struct Selection {
     selected_id: Option<Uuid>,
     /// Every selected id, lead included.
     selected_ids: Vec<Uuid>,
-    /// How many times the set has changed. Not part of equality.
+    /// How many times the set has changed.
     generation: u64,
-}
-
-/// Two selections are equal when they select the same ids with the same
-/// lead, however often either changed.
-impl PartialEq for Selection {
-    fn eq(&self, other: &Self) -> bool {
-        self.selected_id == other.selected_id && self.selected_ids == other.selected_ids
-    }
 }
 
 impl Selection {
@@ -79,10 +71,12 @@ impl Selection {
     /// Replace the entire selection with a single event.
     pub(crate) fn select(&mut self, id: Option<Uuid>) -> Option<Uuid> {
         let old = self.selected_id;
-        let before = std::mem::take(&mut self.selected_ids);
+        if self.selected_ids.as_slice() != id.as_slice() {
+            self.generation += 1;
+        }
         self.selected_id = id;
+        self.selected_ids.clear();
         self.selected_ids.extend(id);
-        self.count_change(&before);
         old
     }
 

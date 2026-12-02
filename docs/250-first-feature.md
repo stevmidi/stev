@@ -113,7 +113,7 @@ An edit is a struct with a constructor that freezes what it needs, `edit()`, and
   );
   ```
 
-  `post_selection` is `keep` (the same notes stay selected) or `clear` (nothing is, as after a delete). Extra fields go after the name (`MyEdit, amount: i32;`). The macro's doc comment, and `050-undo-redo.md` § `EditResult` and `SequencerEdit`, cover the two cases it can't express.
+  `post_selection` is `keep` (the same notes stay selected) or `clear` (nothing is, as after a delete). The macro's doc comment, and `050-undo-redo.md` § `EditResult` and `SequencerEdit`, cover the two cases it can't express.
 - **It changes clips, tracks or the timeline.** Hand-write the struct next to its relatives in `edit/clip_edits/` or `edit/track_edits.rs`. `RenameTrackEdit` is the smallest to copy from. Before writing range logic, check whether an existing edit already does part of it: `050` lists the ones that are built from other edits (Insert Silence splits with `SplitClipsEdit`, Delete Time carves with `DeleteInRangeEdit`).
 
 Then register the variant in the `sequencer_edit_dispatch!` list at the bottom of `edit/mod.rs`:
