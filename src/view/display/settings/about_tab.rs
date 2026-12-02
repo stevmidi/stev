@@ -1,5 +1,5 @@
-//! The settings modal's About tab: its links (and the log file's), the VST Compatible logo's
-//! textures, and (macOS) the update check's progress, which the frame steps
+//! The settings modal's About tab: its links (and the log file's), the textures of
+//! Stev's logo and the VST Compatible logo, and (macOS) the update check's progress, which the frame steps
 //! (`Display::sync_update_check`). The app menu's About and Check for
 //! Updates items open this tab (`view/appkit.rs`). Drawing and the hit-test
 //! are `rendering/modals/settings.rs`. See `030-ui-design.md` § Settings
@@ -43,6 +43,21 @@ pub(in crate::view::display) const VST_LOGO_SIZE: Vec2 = vec2(
     (VST_LOGO_RGBA[0].len() / (4 * VST_LOGO_HEIGHT)) as f32,
     VST_LOGO_HEIGHT as f32,
 );
+
+/// Stev's logo's side in points (it is square), as
+/// `scripts/make-stev-logo.sh` renders it.
+const STEV_LOGO_SIDE: usize = 64;
+
+/// Stev's logo's raw RGBA at 1x and 2x. One variant serves both themes: its
+/// background is transparent and its grey lines read on dark and light alike.
+const STEV_LOGO_RGBA: [&[u8]; 2] = [
+    include_bytes!("../../../../assets/logo/stev@1x.rgba"),
+    include_bytes!("../../../../assets/logo/stev@2x.rgba"),
+];
+
+/// Stev's logo's size in points.
+pub(in crate::view::display) const STEV_LOGO_SIZE: Vec2 =
+    vec2(STEV_LOGO_SIDE as f32, STEV_LOGO_SIDE as f32);
 
 /// Stev's website.
 const WEBSITE_URL: &str = "https://stevmidi.com";
@@ -102,6 +117,44 @@ pub(in crate::view::display) enum UpdateState {
     Done(UpdateCheck),
 }
 
+/// Loads `rgba`, `height` pixels high, into `cell` as the texture `name`
+/// the first time it is asked for.
+fn logo_texture<'a>(
+    cell: &'a OnceCell<TextureHandle>,
+    ctx: &Context,
+    name: &str,
+    rgba: &[u8],
+    height: usize,
+) -> &'a TextureHandle {
+    cell.get_or_init(|| {
+        let image = ColorImage::from_rgba_unmultiplied([rgba.len() / (4 * height), height], rgba);
+        ctx.load_texture(name, image, TextureOptions::LINEAR)
+    })
+}
+
+/// Stev's logo's textures, each loaded the first time it is drawn, in
+/// [`STEV_LOGO_RGBA`] order.
+#[derive(Default)]
+pub(in crate::view::display) struct StevLogo {
+    /// The loaded textures.
+    textures: [OnceCell<TextureHandle>; 2],
+}
+
+impl StevLogo {
+    /// The texture at `hidpi` (2x) or 1x.
+    pub(in crate::view::display) fn texture(&self, ctx: &Context, hidpi: bool) -> &TextureHandle {
+        let idx = usize::from(hidpi);
+        let height = STEV_LOGO_SIDE * (1 + idx);
+        logo_texture(
+            &self.textures[idx],
+            ctx,
+            "stev-logo",
+            STEV_LOGO_RGBA[idx],
+            height,
+        )
+    }
+}
+
 /// The VST Compatible logo's textures, each loaded the first time it is
 /// drawn, in [`VST_LOGO_RGBA`] order.
 #[derive(Default)]
@@ -121,14 +174,14 @@ impl VstLogo {
         hidpi: bool,
     ) -> &TextureHandle {
         let idx = 2 * usize::from(!dark) + usize::from(hidpi);
-        self.textures[idx].get_or_init(|| {
-            let scale = 1 + usize::from(hidpi);
-            let rgba = VST_LOGO_RGBA[idx];
-            let height = VST_LOGO_HEIGHT * scale;
-            let image =
-                ColorImage::from_rgba_unmultiplied([rgba.len() / (4 * height), height], rgba);
-            ctx.load_texture("vst-compatible-logo", image, TextureOptions::LINEAR)
-        })
+        let height = VST_LOGO_HEIGHT * (1 + usize::from(hidpi));
+        logo_texture(
+            &self.textures[idx],
+            ctx,
+            "vst-compatible-logo",
+            VST_LOGO_RGBA[idx],
+            height,
+        )
     }
 }
 
@@ -137,6 +190,8 @@ impl VstLogo {
 pub(in crate::view::display) struct AboutTab {
     /// The update check's progress.
     pub(in crate::view::display) update: UpdateState,
+    /// Stev's logo.
+    pub(in crate::view::display) stev_logo: StevLogo,
     /// The VST Compatible logo.
     pub(in crate::view::display) logo: VstLogo,
 }

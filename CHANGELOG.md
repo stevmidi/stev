@@ -25,6 +25,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Added
 
+- The About tab shows Stev's logo, the robin, beside the name and version.
+
 - A project saved by a newer version of Stev no longer opens in part, losing
   what this version doesn't know on the next save. Stev now says which version
   saved it and asks you to update. Unsaved changes a newer Stev left after a

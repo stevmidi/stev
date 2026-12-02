@@ -20,7 +20,7 @@ use egui::{Context, Id, Pos2, Theme, Ui};
 use crate::core::audio::{buffer_ms, khz_number};
 use crate::core::update_check::{CURRENT_VERSION, UpdateCheck};
 use crate::view::display::settings::about_tab::{
-    AboutLink, UPDATE_CHECK, UpdateState, VST_LOGO_SIZE,
+    AboutLink, STEV_LOGO_SIZE, UPDATE_CHECK, UpdateState, VST_LOGO_SIZE,
 };
 use crate::view::display::settings::ai_tab::{AiTab, ClaudeCodeSetup};
 use crate::view::display::settings::audio_tab::{AudioChoice, AudioTab, DEVICE_ROWS};
@@ -199,6 +199,8 @@ struct KeyboardTabLayout {
 /// Where the About tab's parts sit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct AboutTabLayout {
+    /// Stev's logo, left of the name, version and licence, centred on them.
+    mark: Rect,
     /// The name line, in the title's larger size.
     name: Rect,
     /// The version and the licence, a line each.
@@ -249,6 +251,8 @@ impl Display {
     /// Line height of the trademark sentence: its two lines fit beside the
     /// logo.
     const ABOUT_NOTE_LINE_H: f32 = 1.3 * Self::FONT_HINT;
+    /// Gap between Stev's logo and the name, version and licence beside it.
+    const ABOUT_MARK_GAP: f32 = 8.0 * Self::M_SCALE;
 
     /// The content height: the tallest of the Audio tab (four headers; the
     /// device list with its ghost row, the rates, the two-line buffer sizes,
@@ -437,17 +441,32 @@ impl Display {
         Rect::from_min_max(pos2(foot.max.x - Self::RESET_ALL_W, foot.min.y), foot.max)
     }
 
-    /// The About tab in `content`: the name, version and licence from the
-    /// top, a row's gap, the links, another gap and (macOS) Check for
+    /// The About tab in `content`: Stev's logo at the top left with the name,
+    /// version and licence beside it, a row's gap, the links, another gap and (macOS) Check for
     /// updates; the logo and the trademark sentence along the foot. Pure
     /// geometry.
     fn about_tab_layout(content: Rect) -> AboutTabLayout {
         let row_h = Self::SETTINGS_ROW_H;
         let row =
             |top: f32| Rect::from_min_size(pos2(content.min.x, top), vec2(content.width(), row_h));
-        let name = Rect::from_min_size(content.min, vec2(content.width(), 2.0 * row_h));
+        // The name and the two lines (four rows) beside the logo, which is
+        // centred on them.
+        let head_h = 4.0 * row_h;
+        let mark = Rect::from_min_size(
+            pos2(
+                content.min.x + Self::SETTINGS_TEXT_INSET,
+                content.min.y + (head_h - STEV_LOGO_SIZE.y) / 2.0,
+            ),
+            STEV_LOGO_SIZE,
+        );
+        // The text's own inset (`draw_settings_text`) is taken off, so it
+        // starts the gap from the logo.
+        let text_x = mark.max.x + Self::ABOUT_MARK_GAP - Self::SETTINGS_TEXT_INSET;
+        let beside =
+            |top: f32, h: f32| Rect::from_min_max(pos2(text_x, top), pos2(content.max.x, top + h));
+        let name = beside(content.min.y, 2.0 * row_h);
         let lines = ListRows {
-            first: row(name.max.y),
+            first: beside(name.max.y, row_h),
             count: 2,
         };
         let links = ListRows {
@@ -474,6 +493,7 @@ impl Display {
             count: 2,
         };
         AboutTabLayout {
+            mark,
             name,
             lines,
             links,
@@ -694,7 +714,7 @@ impl Display {
         }
     }
 
-    /// The About tab: the name, the version with the architecture the
+    /// The About tab: Stev's logo beside the name, the version with the architecture the
     /// binary runs as (which tells an Apple Silicon report from an Intel
     /// one), the licence, the links, (macOS) Check for updates with its
     /// answer, and the VST Compatible logo with Steinberg's trademark
@@ -702,6 +722,16 @@ impl Display {
     /// light one, at the screen's scale.
     fn draw_about_tab(&self, painter: &Painter, content: Rect) {
         let layout = Self::about_tab_layout(content);
+        let ctx = painter.ctx();
+        let ppp = painter.pixels_per_point();
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let mark = self.settings.about.stev_logo.texture(ctx, ppp > 1.5);
+        painter.image(
+            mark.id(),
+            layout.mark.round_to_pixels(ppp),
+            uv,
+            Color32::WHITE,
+        );
         Self::draw_settings_text(
             painter,
             layout.name,
@@ -723,14 +753,11 @@ impl Display {
             self.draw_update_check(painter, layout);
         }
 
-        let ctx = painter.ctx();
-        let ppp = painter.pixels_per_point();
         let texture = self
             .settings
             .about
             .logo
             .texture(ctx, ctx.theme() == Theme::Dark, ppp > 1.5);
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         painter.image(
             texture.id(),
             layout.logo.round_to_pixels(ppp),
@@ -1590,6 +1617,13 @@ mod tests {
     fn the_about_tab_fits_the_content_without_overlapping() {
         let content = Display::settings_layout(canvas(), LABEL_W).content;
         let layout = Display::about_tab_layout(content);
+        assert!(content.contains_rect(layout.mark));
+        assert!(layout.mark.max.x < layout.name.min.x + Display::SETTINGS_TEXT_INSET);
+        assert_eq!(
+            layout.mark.center().y,
+            layout.name.min.y + 2.0 * Display::SETTINGS_ROW_H
+        );
+        assert!(layout.mark.max.y < layout.links.first.min.y);
         assert!(content.contains_rect(layout.logo));
         assert_eq!(layout.logo.max.y, content.max.y);
         let last_link = layout.links.row(layout.links.count - 1);
