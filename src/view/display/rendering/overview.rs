@@ -1,44 +1,42 @@
 //! The arranger's overview strip (`590-arranger-overview.md`): the whole
-//! arrangement in miniature above the timeline — every clip in its track
-//! colour, one thin line per clip — on the timeline strip's background, with
-//! the part on screen under a light translucent pane with a thin outline, the
-//! clips outside it dimmed. No cursor or playhead (they only distracted) and
-//! no loop band (the timeline's own is right under it). The geometry is the
-//! pure `overview` module's; the drag that moves the view is in
+//! arrangement in miniature above the timeline — every clip a block in its
+//! track colour, blended into the strip — with the part on screen told by
+//! tone, not an outline: the strip's background lifted under it and its
+//! clips stronger. No cursor or playhead (they only distracted) and no loop
+//! band (the timeline's own is right under it). The geometry is the pure
+//! `overview` module's; the drag that moves the view is in
 //! `input/gestures.rs`.
 
-use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind, pos2};
+use egui::{Color32, CornerRadius, Painter, Rect, Stroke, pos2};
 
-use crate::view::display::overview::{overview_line, overview_row, overview_split};
+use crate::view::display::overview::{
+    overview_block_x, overview_line, overview_row, overview_split, overview_track_row,
+};
 
 use super::*;
 
-/// Opacity of a clip's line in the overview. The lines are thin strokes
-/// (`overview_line`), so near full colour doesn't turn the strip into a
-/// bright band as the filled rows at 0.8 did (2026-11-27).
-const CLIP_ALPHA: f32 = 0.9;
-/// Opacity of a muted clip's line.
-const MUTED_CLIP_ALPHA: f32 = 0.3;
-/// How much of its strength a clip's line keeps outside the view box, so
-/// the part on screen stands out. Only the lines dim, never the background
-/// (shading the whole strip outside the view was dropped 2026-11-29); 1.0
-/// turns it off.
-const OUTSIDE_DIM: f32 = 0.5;
-/// Opacity of the view box's `fg_dim` fill: a light pane over the part on
-/// screen, as FL Studio's playlist overview draws it.
-const BOX_FILL_ALPHA: f32 = 0.12;
-/// Width of the view box's outline: 2 physical pixels on Retina.
-const BOX_BORDER_W: f32 = 1.0;
-/// Opacity of the view box's `fg_dim` outline.
-const BOX_BORDER_ALPHA: f32 = 0.5;
+/// How far a clip's block goes from the strip's background towards its
+/// track colour inside the view box: opaque, so the blocks read as the
+/// lanes' clips in miniature rather than bright strokes.
+const CLIP_STRENGTH: f32 = 0.7;
+/// The same outside the view box, so the part on screen stands out.
+const OUTSIDE_CLIP_STRENGTH: f32 = 0.25;
+/// A muted clip's strength, inside and outside the view box.
+const MUTED_CLIP_STRENGTH: f32 = 0.2;
+/// How many RGB steps the strip's background is lifted inside the view box:
+/// the box is a lit field of the strip, with no outline or translucent pane
+/// (2026-12-02; the header well's 8 steps didn't read at a glance).
+const BOX_LIFT: i16 = 18;
 /// Gap between the strip's top (the pane's focus edge, `focus_edge_y`) and
-/// the view box: the box's fill touching the edge read as one shape. The
+/// the view box: the box touching the edge read as one shape. The
 /// groove's width, so the box sits evenly in the strip.
 const BOX_INSET_TOP: f32 = GROOVE_W;
 /// Width of the groove between the overview and the timeline strip.
 const GROOVE_W: f32 = 1.0;
-/// Gap above and below the clip rows, inside the strip.
-const ROWS_INSET_Y: f32 = 2.0;
+/// Gap above and below the clip rows, inside the strip: the box's inset and
+/// the groove's width, so the rows fill the lit field (2pt until
+/// 2026-12-02, when the blocks needed the room).
+const ROWS_INSET_Y: f32 = GROOVE_W;
 
 impl Display {
     /// The overview's tick ↔ x mapping for this frame: across the content
@@ -56,9 +54,9 @@ impl Display {
     }
 
     /// Paints the overview strip into the top `OVERVIEW_H` of the arranger
-    /// pane, back to front: the background, the clips (dimmed outside the
-    /// view box), the view box's pane and outline, and the groove to the
-    /// timeline strip under it. The track column's corner to its left is the
+    /// pane, back to front: the background, the view box's lifted field,
+    /// the clips (weaker outside the box), and the groove to the timeline
+    /// strip under it. The track column's corner to its left is the
     /// column's (`draw_arranger_backgrounds` fills it).
     pub(super) fn draw_overview(&self, painter: &Painter, rect: Rect) {
         let top = rect.min.y + self.track_area_top();
@@ -67,19 +65,33 @@ impl Display {
         let map = self.overview_map();
         let strip = Rect::from_min_max(pos2(left, top), pos2(rect.max.x, bottom));
         let painter = painter.with_clip_rect(strip.intersect(painter.clip_rect()));
-        painter.rect_filled(strip, CornerRadius::ZERO, theme::bg_timeline());
+        let strip_bg = theme::bg_timeline();
+        let box_bg = shifted_rgb(strip_bg, BOX_LIFT);
+        painter.rect_filled(strip, CornerRadius::ZERO, strip_bg);
 
         // The view box's x span, held inside the strip, its edges on whole
-        // pixels: the clips split at it, and it is drawn over them.
+        // pixels: the clips split at it. Inset from the strip's top, so it
+        // doesn't run into the pane's focus edge right above it.
         let ppp = painter.pixels_per_point();
         let snap = |x: f32| (x * ppp).round() / ppp;
         let (view_start, view_end) = self.arranger_view_ticks();
         let (box_left, box_right) = map.view_box(view_start, view_end);
         let box_x = (snap(box_left), snap(box_right));
+        painter.rect_filled(
+            Rect::from_min_max(
+                pos2(box_x.0, top + BOX_INSET_TOP),
+                pos2(box_x.1, bottom - GROOVE_W),
+            ),
+            CornerRadius::ZERO,
+            box_bg,
+        );
 
-        // Clips, one row per track, their edges on whole pixels so rows and
-        // neighbouring clips don't smear together, never under a pixel wide.
-        // The parts outside the view box are dimmed (`OUTSIDE_DIM`).
+        // Clips, a row per track (neighbours sharing past
+        // `OVERVIEW_MAX_ROWS`, `overview_track_row`), their edges on whole pixels so rows and
+        // neighbouring clips don't smear together, never under a pixel wide,
+        // each a pixel short of its start so back-to-back clips show a seam
+        // (`overview_block_x`).
+        // Opaque, each blended from the background it sits on.
         let track_count = self.track_count();
         let rows_top = top + ROWS_INSET_Y;
         let rows_h = OVERVIEW_H - 2.0 * ROWS_INSET_Y;
@@ -88,48 +100,23 @@ impl Display {
             if track_idx >= track_count {
                 continue;
             }
-            let (row_top, row_bottom) = overview_row(track_idx, track_count, rows_top, rows_h, ppp);
+            let (row, row_count) = overview_track_row(track_idx, track_count);
+            let (row_top, row_bottom) = overview_row(row, row_count, rows_top, rows_h, ppp);
             let (line_top, line_bottom) = overview_line(row_top, row_bottom, ppp);
-            let x0 = snap(map.x_of(shape.start_tick() as f32));
-            let x1 = snap(map.x_of(shape.end_tick() as f32)).max(x0 + 1.0 / ppp);
-            let alpha = if shape.is_muted() {
-                MUTED_CLIP_ALPHA
-            } else {
-                CLIP_ALPHA
-            };
+            let (x0, x1) = overview_block_x(
+                snap(map.x_of(shape.start_tick() as f32)),
+                snap(map.x_of(shape.end_tick() as f32)),
+                ppp,
+            );
             let color = self.track_color(track_idx);
             for (lo, hi, inside) in overview_split((x0, x1), box_x) {
-                let dim = if inside { 1.0 } else { OUTSIDE_DIM };
                 painter.rect_filled(
                     Rect::from_min_max(pos2(lo, line_top), pos2(hi, line_bottom)),
                     CornerRadius::ZERO,
-                    color.gamma_multiply(alpha * dim),
+                    clip_tone(color, shape.is_muted(), inside, strip_bg, box_bg),
                 );
             }
         }
-
-        // The view box: a light translucent pane with a thin outline, over
-        // the clips (FL Studio's playlist overview).
-        // Inset from the strip's top, so its fill doesn't run into the
-        // pane's focus edge right above it and read as one shape.
-        let view_box = Rect::from_min_max(
-            pos2(box_x.0, top + BOX_INSET_TOP),
-            pos2(box_x.1, bottom - GROOVE_W),
-        );
-        painter.rect_filled(
-            view_box,
-            CornerRadius::ZERO,
-            theme::fg_dim().gamma_multiply(BOX_FILL_ALPHA),
-        );
-        painter.rect_stroke(
-            view_box,
-            CornerRadius::ZERO,
-            Stroke::new(
-                BOX_BORDER_W,
-                theme::fg_dim().gamma_multiply(BOX_BORDER_ALPHA),
-            ),
-            StrokeKind::Inside,
-        );
 
         // The groove between the overview and the timeline strip.
         painter.hline(
@@ -138,4 +125,24 @@ impl Display {
             Stroke::new(GROOVE_W, grid_seam_color()),
         );
     }
+}
+
+/// A clip block's opaque tone in the overview: its track `color` blended
+/// from the background under it (`box_bg` inside the view box, `strip_bg`
+/// outside) by `CLIP_STRENGTH`, `OUTSIDE_CLIP_STRENGTH` or, muted,
+/// `MUTED_CLIP_STRENGTH`.
+fn clip_tone(
+    color: Color32,
+    muted: bool,
+    inside: bool,
+    strip_bg: Color32,
+    box_bg: Color32,
+) -> Color32 {
+    let (bg, strength) = match (muted, inside) {
+        (true, true) => (box_bg, MUTED_CLIP_STRENGTH),
+        (true, false) => (strip_bg, MUTED_CLIP_STRENGTH),
+        (false, true) => (box_bg, CLIP_STRENGTH),
+        (false, false) => (strip_bg, OUTSIDE_CLIP_STRENGTH),
+    };
+    bg.lerp_to_gamma(color, strength)
 }
