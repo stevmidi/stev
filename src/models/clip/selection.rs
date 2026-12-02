@@ -51,6 +51,12 @@ impl Clip {
         self.event_selection.clear_selection()
     }
 
+    /// How many times the event selection has changed
+    /// (`Selection::generation`).
+    pub(crate) fn event_selection_generation(&self) -> u64 {
+        self.event_selection.generation()
+    }
+
     /// Replaces the selection with exactly `selected_ids` — undo restore.
     pub(crate) fn restore_event_selection(&mut self, selected_ids: &[Uuid]) {
         self.event_selection.set_ids(selected_ids.to_vec());

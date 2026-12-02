@@ -1,6 +1,7 @@
 //! The piano roll's note edits: insert notes (a double-click, a paste), copy
-//! the selection for the note clipboard, and move or resize an explicit set
-//! of notes by one drag.
+//! the selection for the note clipboard, move or resize an explicit set of
+//! notes by one drag, and the keyboard's nudges of them
+//! ([`apply_note_nudge`](Clip::apply_note_nudge)).
 //!
 //! Unlike `edits.rs`, these take explicit ids rather than reading
 //! `self.event_selection` (a drag can target a note the selection doesn't
@@ -164,7 +165,86 @@ impl NoteDrag {
     }
 }
 
+/// What the keyboard's note keys have done to the selected notes so far in
+/// one run (`NudgeNotesEdit`): `←`/`→` move them in time, `↑`/`↓` in pitch,
+/// `⇧←`/`⇧→` move their ends. Totals since the run began, so each press
+/// is worked out from where the notes started, as a drag step is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct NoteNudge {
+    /// Time shift, in ticks.
+    pub(crate) ticks: i32,
+    /// Pitch shift, in semitones.
+    pub(crate) semitones: i32,
+    /// Shift of each note's end, in ticks.
+    pub(crate) length: i32,
+}
+
+impl NoteNudge {
+    /// A time shift of `ticks`.
+    pub(crate) fn time(ticks: i32) -> Self {
+        Self {
+            ticks,
+            ..Self::default()
+        }
+    }
+
+    /// A pitch shift of `semitones`.
+    pub(crate) fn pitch(semitones: i32) -> Self {
+        Self {
+            semitones,
+            ..Self::default()
+        }
+    }
+
+    /// A shift of each note's end by `ticks`.
+    pub(crate) fn length(ticks: i32) -> Self {
+        Self {
+            length: ticks,
+            ..Self::default()
+        }
+    }
+
+    /// Both nudges together.
+    pub(crate) fn then(self, next: Self) -> Self {
+        Self {
+            ticks: self.ticks + next.ticks,
+            semitones: self.semitones + next.semitones,
+            length: self.length + next.length,
+        }
+    }
+}
+
 impl Clip {
+    /// Applies `nudge` to the notes in `event_ids` (their `NoteOn` ids;
+    /// others are skipped): each moved by `ticks` (unclamped: a note may go
+    /// below 0), transposed by `semitones` (clamped to 0–127 per note) and
+    /// its end moved by `length` (at least a tick after its start). Then
+    /// same-pitch overlaps with the nudged notes are resolved as a drag's
+    /// are (see the module docs). Called on the notes as the run found them,
+    /// so a note stepped through a same-pitch note trims it only where it
+    /// stops.
+    pub(crate) fn apply_note_nudge(&mut self, event_ids: &[Uuid], nudge: NoteNudge) {
+        let targets = self.note_on_indices(event_ids);
+        if targets.is_empty() {
+            return;
+        }
+        let pairing = self.pair_note_events();
+        for &on_idx in &targets {
+            self.nudge_note_pair(on_idx, nudge.ticks, &pairing);
+            if nudge.semitones != 0 {
+                self.transpose_note_pair(on_idx, nudge.semitones, &pairing);
+            }
+            if nudge.length != 0 {
+                let start = self.events[on_idx].tick();
+                let end = pairing.note_end_tick(&self.events, on_idx);
+                let off_idx = pairing.on_to_off.get(&on_idx).copied();
+                self.set_note_end(on_idx, off_idx, (end + nudge.length).max(start + 1));
+            }
+        }
+        let spans = self.note_spans(&pairing);
+        self.resolve_overlaps(spans, &targets);
+    }
+
     /// A new note pair for [`insert_notes`](Self::insert_notes): `NoteOn` at
     /// `tick` and `NoteOff` `length` ticks later, at `pitch` and `velocity`,
     /// on channel 1 (playback re-channels to the track). The start is clamped
@@ -494,6 +574,87 @@ mod tests {
             .collect();
         notes.sort_unstable();
         notes
+    }
+
+    /// [`notes`], asserting first that every `NoteOn`'s stored length
+    /// reaches its paired `NoteOff`: the piano roll draws the one and
+    /// playback sends the other.
+    fn agreeing_notes(clip: &Clip) -> Vec<(i32, i32, u8)> {
+        let pairing = clip.pair_note_events();
+        for (&on_idx, &off_idx) in &pairing.on_to_off {
+            let events = clip.events();
+            assert_eq!(
+                events[on_idx].end_tick(),
+                events[off_idx].tick(),
+                "stored length disagrees with the NoteOff"
+            );
+        }
+        notes(clip)
+    }
+
+    #[test]
+    fn a_nudge_moves_notes_in_time_pitch_and_length() {
+        let (mut clip, ids) = clip_with(&[(120, 180, 60), (600, 700, 64)]);
+        let origin = clip.clone();
+
+        clip.apply_note_nudge(&ids[..1], NoteNudge::time(20));
+        assert_eq!(agreeing_notes(&clip), vec![(140, 200, 60), (600, 700, 64)]);
+
+        let mut clip = origin.clone();
+        clip.apply_note_nudge(
+            &ids[..1],
+            NoteNudge::length(20).then(NoteNudge::length(-200)),
+        );
+        assert_eq!(agreeing_notes(&clip), vec![(120, 121, 60), (600, 700, 64)]);
+
+        let mut clip = origin;
+        clip.apply_note_nudge(&ids, NoteNudge::pitch(3).then(NoteNudge::time(-240)));
+        assert_eq!(agreeing_notes(&clip), vec![(-120, -60, 63), (360, 460, 67)]);
+    }
+
+    /// Regression: a note nudged onto the end of a same-pitch note used to
+    /// sort its `NoteOn` ahead of that note's `NoteOff`, so pairing matched
+    /// the off to the moved note and both lengths came out wrong.
+    #[test]
+    fn a_nudge_onto_a_same_pitch_note_end_keeps_both_notes_paired() {
+        let (mut clip, ids) = clip_with(&[(0, 240, 60), (480, 720, 60)]);
+
+        clip.apply_note_nudge(&ids[..1], NoteNudge::time(720));
+
+        assert_eq!(agreeing_notes(&clip), vec![(480, 720, 60), (720, 960, 60)]);
+    }
+
+    /// Regression: a note stepped by `↓` through an overlapping note of the
+    /// same pitch took that note's `NoteOff` with it, so the two traded
+    /// ends (the piano roll drew the old lengths; playback and a merge held
+    /// the other note on). Worked out from where the run began, the note
+    /// trims the other only while it stops on its pitch.
+    #[test]
+    fn a_nudge_through_a_same_pitch_note_trims_it_only_where_it_stops() {
+        let (origin, ids) = clip_with(&[(0, 400, 67), (300, 640, 70)]);
+
+        let mut clip = origin.clone();
+        clip.apply_note_nudge(&ids[1..], NoteNudge::pitch(-3));
+        assert_eq!(agreeing_notes(&clip), vec![(0, 300, 67), (300, 640, 67)]);
+
+        let mut clip = origin;
+        clip.apply_note_nudge(&ids[1..], NoteNudge::pitch(-5));
+        assert_eq!(agreeing_notes(&clip), vec![(0, 400, 67), (300, 640, 65)]);
+    }
+
+    /// A note grown or moved into a later note of its pitch ends where that
+    /// one starts.
+    #[test]
+    fn a_nudge_into_a_same_pitch_note_trims_the_earlier_one() {
+        let (origin, ids) = clip_with(&[(0, 240, 60), (480, 720, 60)]);
+
+        let mut clip = origin.clone();
+        clip.apply_note_nudge(&ids[..1], NoteNudge::length(480));
+        assert_eq!(agreeing_notes(&clip), vec![(0, 480, 60), (480, 720, 60)]);
+
+        let mut clip = origin;
+        clip.apply_note_nudge(&ids[..1], NoteNudge::time(360));
+        assert_eq!(agreeing_notes(&clip), vec![(360, 480, 60), (480, 720, 60)]);
     }
 
     /// The length field of the `NoteOn` `id`.

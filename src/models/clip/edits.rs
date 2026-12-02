@@ -1,7 +1,9 @@
-//! In-place edits of the selected events: nudge time / length, transpose,
-//! nudge velocity, mute, delete, duplicate — and the one edit of every note,
-//! the arranger's whole-clip transpose
-//! ([`transpose_all_notes`](Clip::transpose_all_notes)).
+//! In-place edits of the selected events: nudge velocity, mute, delete,
+//! duplicate — and the one edit of every note, the arranger's whole-clip
+//! transpose ([`transpose_all_notes`](Clip::transpose_all_notes)). The
+//! keyboard's note nudges are in `note_edits.rs`
+//! ([`apply_note_nudge`](Clip::apply_note_nudge)), as they resolve
+//! same-pitch overlaps the way a drag does.
 //!
 //! Every method resolves the target from `self.event_selection` (the one
 //! exception, [`nudge_events_velocity`](Clip::nudge_events_velocity), takes an
@@ -17,62 +19,11 @@ use crate::models::event::EventType;
 use super::Clip;
 
 impl Clip {
-    /// Shifts every selected note (`NoteOn` + its paired `NoteOff`) by `nudge`
-    /// ticks. No-op with an empty selection.
-    pub(crate) fn nudge_selected_events(&mut self, nudge: i32) {
-        if self.event_selection.is_empty() {
-            return;
-        }
-
-        let pairing = self.pair_note_events();
-
-        for on_idx in self.note_on_indices(self.event_selection.ids()) {
-            self.nudge_note_pair(on_idx, nudge, &pairing);
-        }
-        self.sort_events_by_tick();
-    }
-
-    /// Grows or shrinks each selected note by moving only its `NoteOff` by
-    /// `nudge` ticks, clamped so a note stays at least 1 tick long.
-    pub(crate) fn nudge_selected_events_length(&mut self, nudge: i32) {
-        if self.event_selection.is_empty() {
-            return;
-        }
-
-        let pairing = self.pair_note_events();
-
-        for on_idx in self.note_on_indices(self.event_selection.ids()) {
-            let start_tick = self.events[on_idx].tick();
-            let current_end_tick = pairing.note_end_tick(&self.events, on_idx);
-            let new_end_tick = (current_end_tick + nudge).max(start_tick + 1);
-            self.set_note_end(
-                on_idx,
-                pairing.on_to_off.get(&on_idx).copied(),
-                new_end_tick,
-            );
-        }
-
-        self.sort_events_by_tick();
-    }
-
-    /// Transposes each selected note by `semitones` (clamped to MIDI 0–127),
-    /// updating both the `NoteOn` and its paired `NoteOff` note number.
-    pub(crate) fn transpose_selected_events(&mut self, semitones: i32) {
-        if self.event_selection.is_empty() {
-            return;
-        }
-
-        let pairing = self.pair_note_events();
-
-        for on_idx in self.note_on_indices(self.event_selection.ids()) {
-            self.transpose_note_pair(on_idx, semitones, &pairing);
-        }
-    }
-
     /// Transposes every note in the clip by `semitones` — those hidden
     /// outside its window and muted ones too — moving each `NoteOn` with its
-    /// paired `NoteOff`: exactly `⌘A` then `↑`/`↓` in the clip view, without
-    /// touching the selection. The arranger's marquee transpose
+    /// paired `NoteOff`: the shift of `⌘A` then `↑`/`↓` in the clip view,
+    /// without touching the selection, and leaving same-pitch overlaps as
+    /// they were (all notes move together, so it makes none). The arranger's marquee transpose
     /// (`archive/500-marquee-transpose.md` decision 3), which checks
     /// [`notes_fit_transposed`](Self::notes_fit_transposed) first so nothing
     /// is clamped.
@@ -239,63 +190,6 @@ mod tests {
         clip.region_mut()
             .set_region(Some(region_start), Some(region_end));
         clip
-    }
-
-    #[test]
-    fn nudge_selected_event_length_moves_note_off() {
-        let mut clip = clip_with_region(0, 960);
-        add_selected_note_pair(&mut clip, 120, 180, 60);
-
-        clip.nudge_selected_events_length(20);
-
-        let note_off_tick = clip
-            .events()
-            .iter()
-            .find(|e| e.event_type() == Some(EventType::NoteOff))
-            .unwrap()
-            .tick();
-        assert_eq!(note_off_tick, 200);
-    }
-
-    /// Regression: a note nudged onto the end of a same-pitch note used to
-    /// sort its `NoteOn` ahead of that note's `NoteOff`, so pairing matched
-    /// the off to the moved note and both lengths came out wrong.
-    #[test]
-    fn nudge_onto_a_same_pitch_note_end_keeps_both_notes_paired() {
-        let mut clip = clip_with_region(0, 1920);
-        add_selected_note_pair(&mut clip, 0, 240, 60);
-        clip.add_event(on(480, 60));
-        clip.add_event(off(720, 60));
-
-        clip.nudge_selected_events(720);
-        let pairing = clip.pair_note_events();
-        assert!(pairing.orphan_note_offs.is_empty(), "orphan NoteOff");
-        assert!(pairing.open_note_ons.is_empty(), "open NoteOn");
-        clip.calculate_note_lengths();
-
-        let notes: Vec<(i32, i32)> = clip
-            .events()
-            .iter()
-            .filter(|e| e.event_type() == Some(EventType::NoteOn))
-            .map(|e| (e.tick(), e.end_tick()))
-            .collect();
-        assert_eq!(notes, vec![(480, 720), (720, 960)]);
-    }
-
-    #[test]
-    fn transpose_selected_events_updates_note_on_and_note_off_note_numbers() {
-        let mut clip = clip_with_region(0, 960);
-        add_selected_note_pair(&mut clip, 120, 180, 60);
-
-        clip.transpose_selected_events(3);
-
-        let note_numbers: Vec<u8> = clip
-            .events()
-            .iter()
-            .filter_map(|event| event.note_number())
-            .collect();
-        assert!(note_numbers.contains(&63));
-        assert_eq!(note_numbers.iter().filter(|note| **note == 63).count(), 2);
     }
 
     /// Every note moves with its `NoteOff` — one outside the window and a

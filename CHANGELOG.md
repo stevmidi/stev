@@ -28,6 +28,16 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - `Esc` on the performance lane drops the run so far and playback carries on:
   the next key starts a new one, so `/` keeps only what you play after it.
 
+### Fixed
+
+- A note moved with the arrow keys through another note of the same pitch no
+  longer takes that note's end with it. The piano roll kept drawing both notes
+  as they were, but one of them played on, and merging the clip showed it
+  stretched. Passing through a note now leaves it as it is. Stopping on its
+  pitch shortens it, as a mouse drag does, and it gets its length back if you
+  move on; once you select something else, the shortening stays. A project
+  already affected keeps the stretched note.
+
 ## [0.19.0] - 2026-12-02
 
 ### Added

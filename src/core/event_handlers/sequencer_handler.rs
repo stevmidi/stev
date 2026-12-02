@@ -12,13 +12,12 @@ use crate::core::agent::{AgentAnswer, AgentReply, answer};
 use crate::core::sequencer::{
     ClearControllerSpanEdit, DeleteSelectedEventsEdit, DeleteTimeEdit, DragEventsVelocityEdit,
     DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, InsertNotesEdit, InsertSilenceEdit,
-    MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit, NudgeSelectedEventsEdit,
-    NudgeSelectedEventsLengthEdit, PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit,
-    SetMarkerEdit, SetMeterEdit, SetTempoEdit, SetTrackOutputEdit, SplitClipsEdit, TempoGesture,
-    TransposeSelectedEventsEdit, UndoStep, top_step,
+    MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit, PasteClipsEdit,
+    QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
+    SetTrackOutputEdit, SplitClipsEdit, TempoGesture, UndoStep, top_step,
 };
 use crate::core::time::TapTempo;
-use crate::models::clip::ClipEdge;
+use crate::models::clip::{ClipEdge, NoteNudge};
 
 use super::*;
 
@@ -328,24 +327,15 @@ impl EventHandlers {
             }
 
             SequencerCommand::NudgeSelectedEvents(nudge) => {
-                self.record_edit(
-                    sequencer,
-                    undo_record,
-                    NudgeSelectedEventsEdit::from_sequencer(sequencer, *nudge),
-                );
+                self.nudge_notes_workflow(sequencer, undo_record, NoteNudge::time(*nudge));
             }
 
             SequencerCommand::NudgeSelectedEventsLength(nudge) => {
-                self.record_edit(
-                    sequencer,
-                    undo_record,
-                    NudgeSelectedEventsLengthEdit::from_sequencer(sequencer, *nudge),
-                );
+                self.nudge_notes_workflow(sequencer, undo_record, NoteNudge::length(*nudge));
             }
 
             SequencerCommand::TransposeSelectedEvents(semitones) => {
-                let edit = TransposeSelectedEventsEdit::from_sequencer(sequencer, *semitones);
-                if self.record_edit(sequencer, undo_record, edit) {
+                if self.nudge_notes_workflow(sequencer, undo_record, NoteNudge::pitch(*semitones)) {
                     sequencer.preview_note(sequencer.first_selected_note_on());
                 }
             }
@@ -1484,6 +1474,111 @@ mod tests {
     /// A live drag that passes over a same-pitch note trims it only while it
     /// overlaps — each step starts from the notes as the gesture found them —
     /// and a drag back to where it began (what Esc sends) leaves no undo step.
+    /// The keyboard's note nudges, as `(start, end, pitch)` of every note in
+    /// clip `clip_id`, sorted, after asserting each `NoteOn`'s stored length
+    /// is what playback pairs it with (the piano roll draws the one, playback
+    /// sends the other).
+    fn paired_notes(h: &Harness, clip_id: Uuid) -> Vec<(i32, i32, u8)> {
+        let clip = h.sequencer.tracks()[0].get_clip_by_id(clip_id).unwrap();
+        let shape = |events: &[Event]| {
+            let mut notes: Vec<(i32, i32, u8)> = events
+                .iter()
+                .filter(|e| e.event_type() == Some(EventType::NoteOn))
+                .map(|e| (e.tick(), e.end_tick(), e.note_number().unwrap()))
+                .collect();
+            notes.sort_unstable();
+            notes
+        };
+        let stored = shape(clip.events());
+        assert_eq!(
+            stored,
+            shape(&clip.played_events()),
+            "stored lengths disagree"
+        );
+        stored
+    }
+
+    /// Regression: `↓` stepping a note through an overlapping note of the
+    /// same pitch took that note's `NoteOff` with it, so the two traded ends.
+    /// The presses on one selection make a run worked out from where it
+    /// began: passing through trims nothing, stopping trims the other note
+    /// until the run moves on, and a click elsewhere ends the run, keeping
+    /// the trim. Each press is its own undo step.
+    #[test]
+    fn note_key_presses_trim_a_same_pitch_note_only_where_the_run_stops() {
+        let (mut h, clip_id, first) = harness_with_clip();
+        let mut record: Record<UndoStep> = Record::new();
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::InsertNote {
+                tick: 120,
+                length: 240,
+                pitch: 62,
+                velocity: 100,
+            },
+        );
+        let moved = selected_events(&h, clip_id)[0];
+        let down = || SequencerCommand::TransposeSelectedEvents(-1);
+        let up = || SequencerCommand::TransposeSelectedEvents(1);
+
+        // Through the first note's pitch: trimmed while on it …
+        run_command(&mut h, &mut record, down());
+        run_command(&mut h, &mut record, down());
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 120, 60), (120, 360, 60)]
+        );
+        // … whole again once past it.
+        run_command(&mut h, &mut record, down());
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 240, 60), (120, 360, 59)]
+        );
+        // An undo steps back along the run, which goes on from there.
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 120, 60), (120, 360, 60)]
+        );
+        run_command(&mut h, &mut record, down());
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 240, 60), (120, 360, 59)]
+        );
+
+        // Back onto it, then a click on another note and back ends the run:
+        // the trim stays when the note moves on.
+        run_command(&mut h, &mut record, up());
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::SelectClipEvent(Some(first)),
+        );
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::SelectClipEvent(Some(moved)),
+        );
+        run_command(&mut h, &mut record, down());
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 120, 60), (120, 360, 59)]
+        );
+
+        // One undo step per press.
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 120, 60), (120, 360, 60)]
+        );
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 240, 60), (120, 360, 59)]
+        );
+    }
+
     #[test]
     fn a_live_note_drag_trims_only_where_it_lands_and_back_to_start_annuls() {
         let (mut h, clip_id, _) = harness_with_clip();

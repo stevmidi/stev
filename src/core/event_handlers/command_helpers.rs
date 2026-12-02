@@ -4,7 +4,8 @@
 
 use undo::Record;
 
-use crate::core::sequencer::{SequencerEdit, UndoStep, ViewSnapshot, top_step};
+use crate::core::sequencer::{NudgeNotesEdit, SequencerEdit, UndoStep, ViewSnapshot, top_step};
+use crate::models::clip::NoteNudge;
 
 use super::*;
 
@@ -49,5 +50,20 @@ impl EventHandlers {
             step.set_after(ViewSnapshot::of(sequencer));
         }
         true
+    }
+
+    /// A press of the clip view's note keys (`←`/`→`, `⇧←`/`⇧→`, `↑`/`↓`):
+    /// `nudge` on the selected notes, as the next press of the run on top of
+    /// the undo record when it is one (`NudgeNotesEdit`). Returns whether an
+    /// edit was recorded.
+    pub(super) fn nudge_notes_workflow(
+        &self,
+        sequencer: &mut Sequencer,
+        undo_record: &mut Record<UndoStep>,
+        nudge: NoteNudge,
+    ) -> bool {
+        let top = top_step(undo_record).map(UndoStep::sequencer_edit);
+        let edit = NudgeNotesEdit::from_sequencer(sequencer, top, nudge);
+        self.record_edit(sequencer, undo_record, edit)
     }
 }

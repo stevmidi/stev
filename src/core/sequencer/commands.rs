@@ -259,13 +259,14 @@ pub(crate) enum SequencerCommand {
     PlayFromClipCursor,
     // --- Event editing ---
     /// Shift the selected events in time by a signed tick amount
-    /// (`NudgeSelectedEventsEdit`, undoable).
+    /// (`NudgeNotesEdit`, undoable, a press of a run).
     NudgeSelectedEvents(i32),
     /// Grow/shrink the selected events' note lengths by a signed tick amount
-    /// (`NudgeSelectedEventsLengthEdit`, undoable).
+    /// (`NudgeNotesEdit`, undoable, a press of a run).
     NudgeSelectedEventsLength(i32),
     /// Transpose the selected events by a signed number of semitones
-    /// (`TransposeSelectedEventsEdit`, undoable); previews the resulting pitch.
+    /// (`NudgeNotesEdit`, undoable, a press of a run); previews the resulting
+    /// pitch.
     TransposeSelectedEvents(i32),
     /// Delete every selected event (`DeleteSelectedEventsEdit`, undoable).
     DeleteSelectedEvents,

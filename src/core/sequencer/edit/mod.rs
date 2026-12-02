@@ -52,9 +52,8 @@ pub(crate) use clip_edits::{
 };
 pub(crate) use event_edits::{
     ClearControllerSpanEdit, DeleteSelectedEventsEdit, DragEventsVelocityEdit, DragNotesEdit,
-    InsertCaptureEdit, InsertNotesEdit, MuteSelectedEventsEdit, NudgeSelectedEventsEdit,
-    NudgeSelectedEventsLengthEdit, QuantizeEventsEdit, ReplaceClipNotesEdit,
-    TransposeSelectedEventsEdit,
+    InsertCaptureEdit, InsertNotesEdit, MuteSelectedEventsEdit, NudgeNotesEdit, QuantizeEventsEdit,
+    ReplaceClipNotesEdit,
 };
 pub(crate) use marker_edit::SetMarkerEdit;
 pub(crate) use meter_edit::SetMeterEdit;
@@ -757,9 +756,7 @@ sequencer_edit_dispatch!(
     MuteInRange(MuteInRangeEdit),
     TransposeClips(TransposeClipsEdit),
     DeleteSelectedEvents(DeleteSelectedEventsEdit),
-    NudgeSelectedEvents(NudgeSelectedEventsEdit),
-    NudgeSelectedEventsLength(NudgeSelectedEventsLengthEdit),
-    TransposeSelectedEvents(TransposeSelectedEventsEdit),
+    NudgeNotes(NudgeNotesEdit),
     DragEventsVelocity(DragEventsVelocityEdit),
     MuteSelectedEvents(MuteSelectedEventsEdit),
     QuantizeEvents(QuantizeEventsEdit),
@@ -805,9 +802,7 @@ impl SequencerEdit {
             | SequencerEdit::MuteInRange(_)
             | SequencerEdit::TransposeClips(_)
             | SequencerEdit::DeleteSelectedEvents(_)
-            | SequencerEdit::NudgeSelectedEvents(_)
-            | SequencerEdit::NudgeSelectedEventsLength(_)
-            | SequencerEdit::TransposeSelectedEvents(_)
+            | SequencerEdit::NudgeNotes(_)
             | SequencerEdit::DragEventsVelocity(_)
             | SequencerEdit::MuteSelectedEvents(_)
             | SequencerEdit::QuantizeEvents(_)

@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::core::midi::message::{Controller, parse_resting};
 use crate::models::{
-    clip::{Clip, NoteDrag, min_max},
+    clip::{Clip, NoteDrag, NoteNudge, min_max},
     event::{Event, EventType},
 };
 
@@ -595,6 +595,95 @@ impl DragNotesEdit {
     }
 }
 
+/// One press of the clip view's note keys on the selected notes: `←`/`→` in
+/// time, `↑`/`↓` in pitch, `⇧←`/`⇧→` their ends
+/// ([`Clip::apply_note_nudge`]). Each press is its own undo step, but the
+/// presses on one selection make a run: a press is built holding the run's
+/// origin (the events before its first press) and the run's whole nudge so
+/// far, and applies that to the origin in one clip edit, as a drag step does
+/// ([`DragNotesEdit`]). So a note stepped through a same-pitch note trims it
+/// only while it stops on its pitch, and the note gets its length back once
+/// the run moves on; the trim stays once the run ends where it stopped.
+///
+/// The run goes on while the step on top of the undo record is one of its
+/// presses, on the same clip and selection, with the selection unchanged
+/// in between ([`Clip::event_selection_generation`]): a click on another
+/// note, an empty spot or `⌘A`, and any other edit, end it, as deselecting
+/// does in Ableton. An undo steps back along the run, so the next press goes
+/// on from there.
+pub(crate) struct NudgeNotesEdit {
+    /// The target clip, the nudged selection (reported unchanged), and the
+    /// snapshot from before this press, for undo.
+    state: ClipEventsEditState,
+    /// The clip's events before the run's first press.
+    origin: Arc<Vec<Event>>,
+    /// The run's whole nudge, this press included.
+    nudge: NoteNudge,
+    /// The clip's event-selection generation the run was made under.
+    selection_generation: u64,
+}
+
+impl NudgeNotesEdit {
+    /// `nudge` on the selected notes of the selected clip, as the next
+    /// press of the run `top` (the edit on top of the undo record) belongs
+    /// to, else as a new run's first. `None` with no clip or no notes
+    /// selected.
+    pub(crate) fn from_sequencer(
+        sequencer: &Sequencer,
+        top: Option<&SequencerEdit>,
+        nudge: NoteNudge,
+    ) -> Option<Self> {
+        let state = ClipEventsEditState::from_sequencer(sequencer)?;
+        let clip = sequencer.selected_clip()?;
+        let selection_generation = clip.event_selection_generation();
+        let run = top.and_then(|edit| match edit {
+            SequencerEdit::NudgeNotes(press)
+                if press.continues_in(&state, selection_generation) =>
+            {
+                Some(press)
+            }
+            _ => None,
+        });
+        let (origin, nudge) = match run {
+            Some(press) => (Arc::clone(&press.origin), press.nudge.then(nudge)),
+            None => (Arc::clone(clip.shared_events()), nudge),
+        };
+        Some(Self {
+            state,
+            origin,
+            nudge,
+            selection_generation,
+        })
+    }
+
+    /// Whether a press on `state`'s clip and selection, made under
+    /// selection generation `generation`, carries on this press's run.
+    fn continues_in(&self, state: &ClipEventsEditState, generation: u64) -> bool {
+        self.state.track_idx == state.track_idx
+            && self.state.clip_id == state.clip_id
+            && self.state.selected_event_ids == state.selected_event_ids
+            && self.selection_generation == generation
+    }
+
+    /// Puts the run's origin back and applies the run's nudge to it, in one
+    /// clip edit, snapshotting the events from before this press for undo.
+    pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        let origin = Arc::clone(&self.origin);
+        let nudge = self.nudge;
+        let selection = self.state.selected_event_ids.clone();
+        self.state.edit_with(sequencer, |clip| {
+            clip.restore_shared_events(origin);
+            clip.apply_note_nudge(&selection, nudge);
+            selection
+        })
+    }
+
+    /// Restores the clip's events from before this press.
+    pub(super) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        self.state.undo(sequencer)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // ClearControllerSpanEdit — hand-rolled around `ClipEventsEditState`: it acts
 // on a span of one controller, not the note selection (which it keeps), and
@@ -799,24 +888,6 @@ clip_events_edit!(
     DeleteSelectedEventsEdit;
     post_selection = clear;
     mutate(self, clip) = clip.delete_selected_events()
-);
-
-clip_events_edit!(
-    NudgeSelectedEventsEdit, nudge: i32;
-    post_selection = keep;
-    mutate(self, clip) = clip.nudge_selected_events(self.nudge)
-);
-
-clip_events_edit!(
-    NudgeSelectedEventsLengthEdit, nudge: i32;
-    post_selection = keep;
-    mutate(self, clip) = clip.nudge_selected_events_length(self.nudge)
-);
-
-clip_events_edit!(
-    TransposeSelectedEventsEdit, semitones: i32;
-    post_selection = keep;
-    mutate(self, clip) = clip.transpose_selected_events(self.semitones)
 );
 
 clip_events_edit!(
