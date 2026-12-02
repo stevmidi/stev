@@ -38,6 +38,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- The header's display sits centred under the window's title with the browser
+  shown, the small readouts on the right share its captions' line, and the
+  piano roll's `C` labels line up with the `VEL` / `PB` / `MW` / `SUS` labels
+  under them.
 - A track's name in its header is drawn a step softer than bright white, and
   an unnamed track's number in the same tone, so naming a track no longer
   makes it stand out.

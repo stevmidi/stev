@@ -281,6 +281,11 @@ pub(super) fn row_seam_w(note: u8) -> Option<f32> {
 }
 
 impl Display {
+    /// Space left of the labels in the octave legend's column: its `C`
+    /// labels, and the lane switch's under it (`draw_lane_gutter`), all
+    /// left-aligned on one edge.
+    pub(super) const LEGEND_LABEL_INSET_X: f32 = 12.0;
+
     /// The clip view's vertical home framing: the note range saved when the
     /// clip was opened (`RenderState::clip_home_notes`), or the clip's
     /// current one before that.
@@ -450,7 +455,7 @@ impl Display {
     }
 
     /// Draws the octave-legend column (zone 1): a groove seam and a
-    /// right-aligned "C{octave}" label at the start of each visible octave.
+    /// left-aligned "C{octave}" label at the start of each visible octave.
     pub(super) fn draw_octave_legends(&self, painter: &Painter, rect: Rect, geom: &NoteAreaGeom) {
         let legend_rect = self.octave_legend_rect(rect.min.x, geom);
         let (legend_left, legend_right) = (legend_rect.min.x, legend_rect.max.x);
@@ -486,8 +491,8 @@ impl Display {
                 );
             }
             p.text(
-                pos2(legend_right - 4.0, y),
-                Align2::RIGHT_BOTTOM,
+                pos2(legend_left + Self::LEGEND_LABEL_INSET_X, y),
+                Align2::LEFT_BOTTOM,
                 format!("C{}", octave_of(nn)),
                 font.clone(),
                 theme::fg_dim(),

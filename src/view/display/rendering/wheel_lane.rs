@@ -35,8 +35,6 @@ impl Display {
     /// move is joined from the one before by a diagonal, never wider than
     /// this, so a change always shows where it happens.
     const WHEEL_CORNER_PX: f32 = 4.0;
-    /// Space left of a gutter label.
-    const LANE_LABEL_INSET_X: f32 = 12.0;
     /// Radius of the data marker beside a controller's gutter label.
     const LANE_MARKER_R: f32 = 2.0;
     /// Gap between a gutter label and its data marker's centre.
@@ -100,8 +98,10 @@ impl Display {
         for (i, (lane, text)) in ClipLane::GUTTER.into_iter().enumerate() {
             let row = lane_label_row(gutter, i);
             let color = toggle_icon_color(lane == self.shown_clip_lane(), hovered == Some(lane));
+            // On the octave legend's `C` labels' left edge above, so the
+            // column has one text edge.
             let label = painter.text(
-                pos2(row.left() + Self::LANE_LABEL_INSET_X, row.center().y),
+                pos2(row.left() + Self::LEGEND_LABEL_INSET_X, row.center().y),
                 Align2::LEFT_CENTER,
                 text,
                 font.clone(),

@@ -114,6 +114,20 @@ struct PaintedCell {
     caption_baseline: f32,
 }
 
+/// The two lines every header cell's text sits on, the well's and the
+/// diagnostics' alike: the captions' top and the values' baseline. Set by
+/// the well, whose larger values the pair is centred around
+/// (`stacked_tops`); the diagnostics' smaller values share the baseline
+/// rather than centring their own pair, which left their captions a point
+/// below the well's.
+#[derive(Clone, Copy)]
+struct RowLines {
+    /// Where every caption's line box starts.
+    caption_top: f32,
+    /// Where every value's digits stand.
+    value_baseline: f32,
+}
+
 /// The diagnostics laid out, not yet painted: their cells, and what the
 /// DSP meter in the first one draws.
 struct Diagnostics {
@@ -187,16 +201,22 @@ impl Display {
             .map(|load| Self::diagnostic_cells(painter, load));
         let well_w = cells.iter().map(|cell| cell.width).sum();
         let right = Self::keyboard_chip_rect(rect).min.x - Self::HEADER_CHIP_GAP;
+        // The window's mid-x, under its title: the canvas starts right of
+        // the browser, so the header's own centre sat half the browser's
+        // width right of the title whenever the browser was shown.
+        let window_centre = rect.max.x - (rect.width() + self.browser_width()) * 0.5;
         let layout = header_row_layout(
             rect.x_range(),
+            window_centre,
             well_w,
             diagnostics.as_ref().map(Diagnostics::width),
             right,
         );
+        let lines = row_lines(top, &cells[0]);
         if let (Some(diagnostics), Some(left)) = (diagnostics, layout.diagnostics_left) {
-            Self::paint_diagnostics(painter, diagnostics, left, top);
+            Self::paint_diagnostics(painter, diagnostics, left, top, lines);
         }
-        self.paint_display_well(painter, controls, cells, layout.well_left, top);
+        self.paint_display_well(painter, controls, cells, layout.well_left, top, lines);
 
         // The `?` chip at the right edge, apart from the readouts: the way
         // into Settings' Keyboard tab, coloured as the keyboard chip beside
@@ -282,6 +302,7 @@ impl Display {
         cells: [ReadoutCell; 4],
         left: f32,
         top: f32,
+        lines: RowLines,
     ) {
         let well_w = cells.iter().map(|cell| cell.width).sum();
         painter.rect_filled(
@@ -290,7 +311,7 @@ impl Display {
             control_fill(),
         );
 
-        let painted = Self::paint_cell_row(painter, left, top, cells, WELL_CELL_PAD_X);
+        let painted = Self::paint_cell_row(painter, left, top, lines, cells, WELL_CELL_PAD_X);
         let pointer = self.canvas_pointer().filter(|_| {
             !self.pointer_held_drag() && !painter.ctx().input(|i| i.pointer.any_down())
         });
@@ -386,7 +407,13 @@ impl Display {
 
     /// Paints `diagnostics` from `left` on the bare panel, the DSP meter in
     /// its cell's lead, centred on the percentage's line.
-    fn paint_diagnostics(painter: &Painter, diagnostics: Diagnostics, left: f32, top: f32) {
+    fn paint_diagnostics(
+        painter: &Painter,
+        diagnostics: Diagnostics,
+        left: f32,
+        top: f32,
+        lines: RowLines,
+    ) {
         let Diagnostics {
             cells,
             average,
@@ -394,7 +421,7 @@ impl Display {
             dsp_alert,
         } = diagnostics;
         let alert_color = |quiet: Color32| if dsp_alert { theme::accent() } else { quiet };
-        let painted = Self::paint_cell_row(painter, left, top, cells, DIAG_CELL_PAD_X);
+        let painted = Self::paint_cell_row(painter, left, top, lines, cells, DIAG_CELL_PAD_X);
         let dsp = &painted[0];
         let track = Rect::from_center_size(
             pos2(
@@ -442,13 +469,14 @@ impl Display {
     }
 
     /// Paints `cells` side by side from `left`, `HEADER_WELL_H` tall from
-    /// `top`, each its caption over its value `pad_x` in (the value after
-    /// its lead), a thin divider between each two. Returns where each cell
-    /// and its value went.
+    /// `top`, each its caption over its value on `lines`, `pad_x` in (the
+    /// value after its lead), a thin divider between each two. Returns where
+    /// each cell and its value went.
     fn paint_cell_row<const N: usize>(
         painter: &Painter,
         left: f32,
         top: f32,
+        lines: RowLines,
         cells: [ReadoutCell; N],
         pad_x: f32,
     ) -> [PaintedCell; N] {
@@ -459,8 +487,8 @@ impl Display {
                 Self::paint_cell_divider(painter, rect);
             }
             x += cell.width;
-            let (caption_top, value_top) =
-                stacked_tops(rect.y_range(), cell.caption.size().y, cell.value.size().y);
+            let caption_top = lines.caption_top;
+            let value_top = lines.value_baseline - baseline(&cell.value);
             let text_x = rect.min.x + pad_x;
             let value = Rect::from_min_size(pos2(text_x + cell.lead, value_top), cell.value.size());
             let caption_baseline = caption_top + baseline(&cell.caption);
@@ -897,7 +925,8 @@ struct HeaderRowLayout {
     diagnostics_left: Option<f32>,
 }
 
-/// Lays out the header row: the display well of width `well_w` centred, the
+/// Lays out the header row: the display well of width `well_w` centred on
+/// `centre` (the window's mid-x, which may lie outside `header`), the
 /// diagnostics of width `diagnostics_w` (`None` without an audio device)
 /// right-aligned to `right` (the keyboard chip's left edge, less a gap).
 /// The well moves left of centre to stay `WELL_DIAG_GAP` clear of the
@@ -906,13 +935,14 @@ struct HeaderRowLayout {
 /// drawn under the well. Pure geometry.
 fn header_row_layout(
     header: Rangef,
+    centre: f32,
     well_w: f32,
     diagnostics_w: Option<f32>,
     right: f32,
 ) -> HeaderRowLayout {
     let min_left = header.min + Display::HELP_CHIP_INSET;
     let place = |right_limit: f32| {
-        (header.center() - well_w * 0.5)
+        (centre - well_w * 0.5)
             .min(right_limit - well_w)
             .max(min_left)
             .round()
@@ -926,6 +956,20 @@ fn header_row_layout(
             well_left: place(right),
             diagnostics_left: None,
         },
+    }
+}
+
+/// The header row's text lines, from the well's `cell` in a well from
+/// `top`: its caption and value stacked and centred in the well.
+fn row_lines(top: f32, cell: &ReadoutCell) -> RowLines {
+    let (caption_top, value_top) = stacked_tops(
+        Rangef::new(top, top + HEADER_WELL_H),
+        cell.caption.size().y,
+        cell.value.size().y,
+    );
+    RowLines {
+        caption_top,
+        value_baseline: value_top + baseline(&cell.value),
     }
 }
 
@@ -975,7 +1019,7 @@ mod tests {
 
     #[test]
     fn the_well_is_centred_when_there_is_room() {
-        let layout = header_row_layout(Rangef::new(0.0, 1200.0), 400.0, Some(150.0), 1100.0);
+        let layout = header_row_layout(Rangef::new(0.0, 1200.0), 600.0, 400.0, Some(150.0), 1100.0);
         assert_eq!(
             layout,
             HeaderRowLayout {
@@ -988,7 +1032,7 @@ mod tests {
     #[test]
     fn the_diagnostics_push_the_well_left_of_centre() {
         // Centred it would end at 700, past 750 - 100 - WELL_DIAG_GAP.
-        let layout = header_row_layout(Rangef::new(0.0, 1000.0), 400.0, Some(100.0), 750.0);
+        let layout = header_row_layout(Rangef::new(0.0, 1000.0), 500.0, 400.0, Some(100.0), 750.0);
         assert_eq!(layout.well_left, 750.0 - 100.0 - WELL_DIAG_GAP - 400.0);
         assert_eq!(layout.diagnostics_left, Some(650.0));
     }
@@ -996,22 +1040,31 @@ mod tests {
     #[test]
     fn the_diagnostics_are_left_out_rather_than_overlapped() {
         // 12 + 400 + 16 + 200 > 500: no room for both.
-        let layout = header_row_layout(Rangef::new(0.0, 600.0), 400.0, Some(200.0), 500.0);
+        let layout = header_row_layout(Rangef::new(0.0, 600.0), 300.0, 400.0, Some(200.0), 500.0);
         assert_eq!(layout.diagnostics_left, None);
         assert_eq!(layout.well_left, 100.0);
     }
 
     #[test]
     fn without_diagnostics_the_well_only_keeps_clear_of_the_chips() {
-        let layout = header_row_layout(Rangef::new(0.0, 600.0), 400.0, None, 450.0);
+        let layout = header_row_layout(Rangef::new(0.0, 600.0), 300.0, 400.0, None, 450.0);
         assert_eq!(layout.well_left, 50.0);
         assert_eq!(layout.diagnostics_left, None);
     }
 
     #[test]
     fn the_well_never_starts_past_the_left_inset() {
-        let layout = header_row_layout(Rangef::new(100.0, 500.0), 400.0, None, 300.0);
+        let layout = header_row_layout(Rangef::new(100.0, 500.0), 300.0, 400.0, None, 300.0);
         assert_eq!(layout.well_left, 112.0);
+    }
+
+    /// With the browser shown the header starts right of it, and the well
+    /// centres on the window under its title, not on the header.
+    #[test]
+    fn the_well_centres_on_the_window_not_the_header() {
+        // A 1200-wide window with a 200 browser: the header is 200..1200.
+        let layout = header_row_layout(Rangef::new(200.0, 1200.0), 600.0, 400.0, None, 1100.0);
+        assert_eq!(layout.well_left, 400.0);
     }
 
     #[test]
