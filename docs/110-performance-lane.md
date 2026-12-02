@@ -240,16 +240,26 @@ launch quantize, nothing else. Key files:
   (`archive/510-performance-lane-keyboard.md`). The whole row is drawn with the
   arranger's backgrounds (`draw_performance_lane_row`,
   `rendering/performance_lane.rs`): the gutter (the accent tint and 4px marker
-  while armed, and the key-length labels), the lane fill and the keys.
-- **The gutter's key-length labels**: `Bar`, `½` and `Beat` side by side from
-  the track names' inset (`TRACK_HEADER_INNER_PAD_X`), clear of the marker, in
-  `FONT_SIZE_TL`, coloured as the piano roll's `VEL`/`PB`/`MW` switch
-  (`toggle_icon_color`): the length that plays in the accent, one under the
-  pointer `fg`, the rest `fg_dim`, with the pointing hand on a label that
-  would switch (`HoveredControl::LaneSwitch`, no footer hint). In an odd meter
-  `½` isn't drawn (the other two close up) and `Beat` is lit when `½` is the
-  stored choice. One pure layout of the gutter's controls (`gutter_controls`, a `GutterControl` each, the `Q` included, each cell its label's
-  width and the row's height) serves the drawing and the hit test
+  while armed, and the key-length and `Q` chips), the lane fill and the keys.
+- **The gutter's key-length chip**: `Bar`, `½` and `Beat` as the segments of
+  one chip from the track names' inset (`TRACK_HEADER_INNER_PAD_X`), clear of
+  the marker, drawn as the track header's S/M buttons are
+  (`draw_gutter_controls`, 2026-12-02; plain text labels coloured as the piano
+  roll's `VEL`/`PB`/`MW` switch until then, which read bare above the
+  headers' chips): a `chip_fill` trough edged by a groove, `TRACK_BTN_H`
+  tall and centred in the row, a groove seam between segments, labels at the
+  S/M size. With the `Q` it spans the header controls' width
+  (`track_header_band`, the volume bar's): the chip from the left edge to an
+  S/M gap before the `Q`, its segments sharing it equally on whole pixels
+  (squeezed into the S+M width first, which read cramped). The length that plays is filled with the accent, its label
+  knocked out to `bg` (as a lit S or M); an unlit segment's label is `fg`
+  under the pointer and `fg_dim` otherwise, with the pointing hand on one
+  that would switch (`HoveredControl::LaneSwitch`, no footer hint). In an odd
+  meter `½` isn't drawn (the other two share the chip) and `Beat` is lit
+  when `½` is the stored choice. One pure layout of the gutter's controls
+  (`gutter_controls`, a `GutterControl` each, the `Q` included, each cell
+  its segment's width and the row's height, so a click above or below the
+  drawn chip still counts) serves the drawing and the hit test
   (`Display::gutter_control_at`). A click on a label picks that length and
   does nothing else: it doesn't arm or disarm the lane, select anything or move
   the focus (checked first in `handle_mouse_click`'s header-column branch); a
@@ -286,11 +296,11 @@ launch quantize, nothing else. Key files:
   (`Hand::note_on`, the home notes only), where its press landed unless the
   cursor or the buttons have moved the hand since (every copy on screen lit until `560` phase 2). Unarmed, held keys light nothing
   in the lane.
-- **The gutter's `Q`**: launch quantize (`610` § Turning it off), right of
-  the key-length labels past a gap, at a fixed place (`gutter_controls`
-  leaves room for all three labels, so it doesn't move when `½` goes in an
-  odd meter). In the accent while on, `fg` under the pointer and `fg_dim`
-  otherwise (`toggle_icon_color`), with the pointing hand and a footer hint
+- **The gutter's `Q`**: launch quantize (`610` § Turning it off), a chip of
+  its own an S/M button wide at the right edge, ending where the output chip
+  below does, so it doesn't move when `½` goes in an odd meter. Filled with the accent while on, its label knocked out to
+  `bg`; off, a groove-edged trough with its label `fg` under the pointer and
+  `fg_dim` otherwise, with the pointing hand and a footer hint
   saying what a press does now (`HoveredControl::LaunchQuantize`). A click
   turns it on or off (`InputEvent::TogglePerformanceLaneLaunchQuantize`) and,
   as a key-length label, does nothing else.

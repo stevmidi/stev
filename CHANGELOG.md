@@ -38,6 +38,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- The performance lane's `Bar` / `½` / `Beat` and `Q` are drawn as buttons
+  like a track's S and M, spanning the width of the track headers' controls
+  below, instead of plain text.
 - The header's display sits centred under the window's title with the browser
   shown, the small readouts on the right share its captions' line, and the
   piano roll's `C` labels line up with the `VEL` / `PB` / `MW` / `SUS` labels
