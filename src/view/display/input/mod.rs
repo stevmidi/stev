@@ -1485,11 +1485,16 @@ impl Display {
             //
             // Not during an audio export: the marquee is what's being
             // exported, and Esc goes on to cancel the export
-            // (`EventHandlers::handle_escape`).
+            // (`EventHandlers::handle_escape`). Nor with the performance
+            // lane selected, which has no marquee: Esc goes on to drop the
+            // lane's run (`110-performance-lane.md` § Dropping the run).
             InputEvent::KeyPressed {
                 key: Key::Escape,
                 modifiers: _,
-            } if self.view_state() == ViewState::Arranger && !self.is_exporting_audio() => {
+            } if self.view_state() == ViewState::Arranger
+                && !self.is_exporting_audio()
+                && !self.performance_lane_selected() =>
+            {
                 self.clear_time_selection();
                 // Also abandons a live band drag: the ghost vanishes and
                 // nothing is committed.

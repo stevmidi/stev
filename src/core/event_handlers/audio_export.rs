@@ -611,6 +611,17 @@ mod tests {
             h.sequencer_commands.try_recv(),
             Ok(SequencerCommand::ClearEventSelection)
         ));
+        // The arranger lets Esc through only with the performance lane
+        // selected: there it drops the lane's run.
+        h.handlers.set_view_state(ViewState::Arranger);
+        h.handlers.handle_input_event(&InputEvent::KeyPressed {
+            key: Key::Escape,
+            modifiers: KeyModifiers::default(),
+        });
+        assert!(matches!(
+            h.sequencer_commands.try_recv(),
+            Ok(SequencerCommand::DropPerformanceRun)
+        ));
     }
 
     #[test]

@@ -54,6 +54,15 @@ pub(super) fn performance_kept_status(length: i32, meter: Meter, how: &str) -> S
     )
 }
 
+/// The footer's line when `Esc` dropped a run (or a kept take) of `length`
+/// ticks (`110-performance-lane.md` § Dropping the run).
+fn performance_dropped_status(length: i32, meter: Meter) -> String {
+    format!(
+        "Dropped {} of the performance: the next key starts a new one",
+        length_label(length, meter)
+    )
+}
+
 impl EventHandlers {
     /// Chokepoint for raw MIDI-IN while the performance lane is armed
     /// (selected) — routes a `NoteOn` into a transport jump instead of normal
@@ -129,6 +138,22 @@ impl EventHandlers {
         };
         transport.land_jump(target);
         self.reanchor_and_chase(target, sequencer, transport);
+    }
+
+    /// `Esc` on the armed lane (`110-performance-lane.md` § Dropping the
+    /// run): the run and the kept take are thrown away and playback runs on,
+    /// so the next press starts a new run, and `/` then keeps only what
+    /// follows it. The footer says how much went; nothing with nothing to
+    /// drop or the lane unarmed (`Esc` is the arranger's everyday "never
+    /// mind"). Not an undo step: the run never was one.
+    pub(super) fn drop_performance_run_workflow(&self, sequencer: &mut Sequencer) {
+        if !sequencer.is_performance_lane_armed() {
+            return;
+        }
+        if let Some(length) = sequencer.performance_lane_mut().drop_run() {
+            let meter = sequencer.meter();
+            self.send_status_ui_event(performance_dropped_status(length, meter));
+        }
     }
 
     /// `/` on the armed lane (`archive/520-performance-capture.md` decision 1): the
@@ -987,6 +1012,56 @@ mod tests {
         slash(&mut h, &mut record);
         assert!(record.is_empty(), "the new run has nothing in it yet");
         assert_eq!(statuses(&h), [super::NOTHING_TO_KEEP]);
+    }
+
+    /// `Esc` on the armed lane throws the run away and says how much went;
+    /// playback runs on, and `/` keeps only what the next press starts
+    /// (`110-performance-lane.md` § Dropping the run).
+    #[test]
+    fn escape_on_the_lane_drops_the_run_and_the_next_press_starts_one() {
+        let (mut h, mut transport, mut record) = played(7680);
+        run_command(&mut h, &mut record, SequencerCommand::DropPerformanceRun);
+        assert_eq!(
+            statuses(&h),
+            ["Dropped 1 beat of the performance: the next key starts a new one"]
+        );
+        assert!(transport.is_running(), "playback runs on");
+        slash(&mut h, &mut record);
+        assert_eq!(statuses(&h), [super::NOTHING_TO_KEEP]);
+
+        // 200 ticks into bar 1: bar 2's key waits for the beat, then plays one.
+        press(&mut h, &mut transport, 4);
+        play(&mut h, &mut transport, 760 + 960);
+        slash(&mut h, &mut record);
+        assert_eq!(
+            track_clips(&h, 1),
+            [(3840, 7680, 0), (7680, 8640, 0)],
+            "only the beat after the drop"
+        );
+        assert_eq!(record.len(), 1);
+    }
+
+    /// Off the lane `Esc` leaves a kept take alone: it is the arranger's
+    /// "never mind", not the lane's.
+    #[test]
+    fn escape_off_the_lane_keeps_the_kept_take() {
+        let (mut h, _transport, mut record) = played(7680);
+        h.handlers.select_track_workflow(&mut h.sequencer, 0);
+        statuses(&h);
+        run_command(&mut h, &mut record, SequencerCommand::DropPerformanceRun);
+        assert!(statuses(&h).is_empty());
+        h.handlers
+            .select_performance_lane_workflow(&mut h.sequencer);
+        slash(&mut h, &mut record);
+        assert_eq!(record.len(), 1, "the kept take inserted");
+    }
+
+    /// `Esc` with nothing to drop says nothing.
+    #[test]
+    fn escape_on_the_lane_with_no_run_says_nothing() {
+        let (mut h, _transport, mut record) = armed();
+        run_command(&mut h, &mut record, SequencerCommand::DropPerformanceRun);
+        assert!(statuses(&h).is_empty());
     }
 
     /// Leaving the lane with nothing played says nothing.

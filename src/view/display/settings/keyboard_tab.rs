@@ -447,6 +447,7 @@ const FIXED: &[FixedGroup] = &[
             ("Enter", "Fit the tempo to the only clip"),
             ("Esc", "Deselect notes"),
             ("Esc", "Cancel the export"),
+            ("Esc", "Performance lane: drop the run"),
             ("Enter", "Framing a take: insert it"),
             ("Esc", "Framing a take: cancel"),
         ],

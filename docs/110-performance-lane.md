@@ -135,6 +135,17 @@ launch quantize, nothing else. Key files:
   leaves a kept take alone (with a run going, it ends and keeps the run
   instead). Like the run it renders from the arrangement as it is at
   the `/`. Nothing lights on the lane for it (the lane stays inert unarmed).
+- **Dropping the run** (built 2026-12-02): `Esc` with the lane selected
+  (`SequencerCommand::DropPerformanceRun` → `drop_performance_run_workflow`
+  → `PerformanceLane::drop_run`) throws away the run and the kept take and
+  leaves playback as it is, so the next press starts a new run and `/`
+  keeps only what follows it: a long take whose start isn't wanted, without
+  stopping. A jump or stop waiting for the beat is left to land (the jump
+  is the next run's first press). The footer names what went (`Dropped 12
+  bars of the performance: the next key starts a new one`), nothing with
+  nothing to drop; not an undo step. Off the lane `Esc` is the arranger's
+  marquee clear and leaves a kept take alone. The lane has no marquee, so
+  `Display`'s arranger `Esc` arm lets it through (`performance_lane_selected`).
 - **An undo or redo that puts a track back leaves the lane**: the restore
   selects the step's track the ordinary way, which disarms. Arming is never
   restored: a step recorded while armed has no track in its snapshot and

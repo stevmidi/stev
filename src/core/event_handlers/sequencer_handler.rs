@@ -510,6 +510,9 @@ impl EventHandlers {
             SequencerCommand::SelectPerformanceLane => {
                 self.select_performance_lane_workflow(sequencer);
             }
+            SequencerCommand::DropPerformanceRun => {
+                self.drop_performance_run_workflow(sequencer);
+            }
 
             SequencerCommand::ResizeSelectedClipRegionEnd {
                 target_tick,

@@ -23,6 +23,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Added
+
+- `Esc` on the performance lane drops the run so far and playback carries on:
+  the next key starts a new one, so `/` keeps only what you play after it.
+
 ## [0.19.0] - 2026-12-02
 
 ### Added

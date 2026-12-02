@@ -533,6 +533,10 @@ pub(crate) enum SequencerCommand {
     /// normal note capture — mirrors `SelectTrackAt`, but there's only one
     /// lane so it takes no index.
     SelectPerformanceLane,
+    /// `Esc` in the arranger: on the armed lane, throw the run and the kept
+    /// take away, playback left running, so the next press starts a new run
+    /// (`110-performance-lane.md` § Dropping the run). Nothing unarmed.
+    DropPerformanceRun,
 
     // --- Region ---
     /// Mouse drag-resize of a clip's right edge to an absolute target tick.

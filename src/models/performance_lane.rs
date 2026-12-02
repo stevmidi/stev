@@ -131,6 +131,23 @@ impl PerformanceLane {
         Some(length)
     }
 
+    /// `Esc` on the armed lane: the run and the kept take are thrown away,
+    /// playback left as it is, so the next press starts a new run
+    /// (`110-performance-lane.md` § Dropping the run). Returns the length of
+    /// what was dropped, the run's if it played anything, else the kept
+    /// take's, for the footer; `None` with nothing to drop. A jump or a stop
+    /// waiting for the beat is left to land: it is the player's latest
+    /// press, the first of the next run.
+    pub(crate) fn drop_run(&mut self) -> Option<i32> {
+        let kept = self.kept.take().map(|take| take.length);
+        let run = self
+            .run
+            .take()
+            .and_then(Run::into_take)
+            .map(|take| take.length);
+        run.or(kept)
+    }
+
     /// A press jumped playback to its key's start, `target_tick`. It starts
     /// a run when there is none, or when `started` (it started the
     /// transport: the run is "from the press that started the transport"),
@@ -594,6 +611,45 @@ mod tests {
                 .collect();
             (stretches, take.length)
         })
+    }
+
+    #[test]
+    fn dropping_the_run_starts_the_next_from_the_next_press() {
+        let mut lane = PerformanceLane::new();
+        lane.press(3840, true);
+        play(&mut lane, 3840, 1000);
+        assert_eq!(lane.drop_run(), Some(1000));
+        assert_eq!(taken(&mut lane), None, "nothing left for `/`");
+        // Playback runs on, no run counting it; the next press starts one.
+        play(&mut lane, 4840, 500);
+        lane.press(0, false);
+        play(&mut lane, 0, 960);
+        assert_eq!(taken(&mut lane), Some((vec![(0, 960, 0)], 960)));
+    }
+
+    #[test]
+    fn dropping_the_run_drops_the_kept_take_too() {
+        let mut lane = PerformanceLane::new();
+        lane.press(0, true);
+        play(&mut lane, 0, 960);
+        assert_eq!(lane.leave(), Some(960));
+        assert_eq!(lane.drop_run(), Some(960), "the kept take, said");
+        assert_eq!(taken(&mut lane), None);
+        assert_eq!(lane.drop_run(), None, "nothing to drop");
+    }
+
+    #[test]
+    fn dropping_the_run_leaves_a_waiting_jump_to_land() {
+        let meter = Meter::FOUR_FOUR;
+        let mut lane = PerformanceLane::new();
+        lane.press(0, true);
+        play(&mut lane, 0, 100);
+        assert!(!lane.jump_now(meter, 100, 3840, true));
+        lane.drop_run();
+        play(&mut lane, 100, PPQN - 100);
+        assert_eq!(lane.land_due_jump(meter, PPQN), Some(3840));
+        play(&mut lane, 3840, 480);
+        assert_eq!(taken(&mut lane), Some((vec![(0, 480, 3840)], 480)));
     }
 
     #[test]
