@@ -429,15 +429,14 @@ mod tests {
 
     #[test]
     fn a_fractional_scale_never_rounds_past_the_cap() {
-        // At 1.25x the 4pt cap is 5px exactly; at 1.1x it is 4.4px: the
-        // block gets 4px, not 5.
+        // At 1.1x the 4pt cap is 4.4px: the block gets 4px, not 5.
         let (top, bottom) = overview_block_y(0.0, 16.0, 1.1);
         assert!(bottom - top <= OVERVIEW_BLOCK_MAX_H);
         assert!(((bottom - top) * 1.1 - 4.0).abs() < 1e-4);
     }
 
-    /// Regression: below 0.5 points a pixel the pixel outgrew the (then 2pt) cap,
-    /// and `f32::clamp` panicked on every frame.
+    /// Regression: once a pixel outgrew the cap (below 0.5 points a pixel
+    /// when it was 2pt), `f32::clamp` panicked on every frame.
     #[test]
     fn a_tiny_scale_draws_a_pixel_block_without_panicking() {
         let (top, bottom) = overview_block_y(0.0, 20.0, 0.2);
