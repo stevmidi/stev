@@ -220,6 +220,34 @@ impl Add for NoteNudge {
 }
 
 impl Clip {
+    /// `nudge` cut to what still moves one of the notes in `event_ids` (their
+    /// `NoteOn` ids) from where they are now: no further up than the lowest
+    /// note can go, no further down than the highest, and no shorter than
+    /// leaves the longest a tick long. Time is unclamped. A run adds the
+    /// presses up, so without this a press past a limit would be held in the
+    /// run's total, and the presses back would do nothing until they had
+    /// undone it.
+    pub(crate) fn reachable_nudge(&self, event_ids: &[Uuid], nudge: NoteNudge) -> NoteNudge {
+        let targets = self.note_on_indices(event_ids);
+        let pairing = self.pair_note_events();
+        let pitches = min_max(
+            targets
+                .iter()
+                .filter_map(|&on_idx| self.events[on_idx].note_number().map(i32::from)),
+        );
+        let longest = targets
+            .iter()
+            .map(|&on_idx| pairing.note_end_tick(&self.events, on_idx) - self.events[on_idx].tick())
+            .max();
+        NoteNudge {
+            ticks: nudge.ticks,
+            semitones: pitches.map_or(0, |(lowest, highest)| {
+                nudge.semitones.clamp(-highest, 127 - lowest)
+            }),
+            length: longest.map_or(0, |longest| nudge.length.max(1 - longest)),
+        }
+    }
+
     /// Applies `nudge` to the notes in `event_ids` (their `NoteOn` ids;
     /// others are skipped): each moved by `ticks` (unclamped: a note may go
     /// below 0), transposed by `semitones` (clamped to 0–127 per note) and
@@ -594,6 +622,24 @@ mod tests {
         let mut clip = origin;
         clip.apply_note_nudge(&ids, NoteNudge::pitch(3) + NoteNudge::time(-240));
         assert_eq!(clip.checked_notes(), vec![(-120, -60, 63), (360, 460, 67)]);
+    }
+
+    /// A press past a limit is cut to what still moves a note, so a run's
+    /// total never holds presses the notes couldn't follow.
+    #[test]
+    fn a_nudge_past_a_limit_is_cut_to_what_still_moves_a_note() {
+        let (clip, ids) = clip_with(&[(0, 240, 126), (480, 500, 60)]);
+
+        let up = clip.reachable_nudge(&ids, NoteNudge::pitch(12));
+        assert_eq!(up, NoteNudge::pitch(12));
+        let up = clip.reachable_nudge(&ids[..1], NoteNudge::pitch(12));
+        assert_eq!(up, NoteNudge::pitch(1));
+        let down = clip.reachable_nudge(&ids, NoteNudge::pitch(-200));
+        assert_eq!(down, NoteNudge::pitch(-126));
+        let shorter = clip.reachable_nudge(&ids, NoteNudge::length(-1000));
+        assert_eq!(shorter, NoteNudge::length(-239));
+        let earlier = clip.reachable_nudge(&ids, NoteNudge::time(-1000));
+        assert_eq!(earlier, NoteNudge::time(-1000));
     }
 
     /// Regression: a note nudged onto the end of a same-pitch note used to

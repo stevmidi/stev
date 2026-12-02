@@ -34,9 +34,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
   longer takes that note's end with it. The piano roll kept drawing both notes
   as they were, but one of them played on, and merging the clip showed it
   stretched. Passing through a note now leaves it as it is. Stopping on its
-  pitch shortens it, as a mouse drag does, and it gets its length back if you
-  move on; once you select something else, the shortening stays. A project
-  already affected keeps the stretched note.
+  pitch shortens it, or replaces it when both start together, as a mouse drag
+  does, and it comes back if you move on; once you select something else, the
+  change stays. A press past the top or bottom of the pitch range, or below
+  a tick's length, now does nothing, so the first press back moves the note.
+  A project already affected keeps the stretched note.
 
 ## [0.19.0] - 2026-12-02
 

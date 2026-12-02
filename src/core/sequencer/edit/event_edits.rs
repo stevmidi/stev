@@ -626,8 +626,9 @@ pub(crate) struct NudgeNotesEdit {
 impl NudgeNotesEdit {
     /// `nudge` on the selected notes of the selected clip, as the next
     /// press of the run `top` (the edit on top of the undo record) belongs
-    /// to, else as a new run's first. `None` with no clip or no notes
-    /// selected.
+    /// to, else as a new run's first; cut to what still moves a note
+    /// ([`Clip::reachable_nudge`]). `None` with no clip or no notes selected,
+    /// or when the press would move nothing.
     pub(crate) fn from_sequencer(
         sequencer: &Sequencer,
         top: Option<&SequencerEdit>,
@@ -635,6 +636,10 @@ impl NudgeNotesEdit {
     ) -> Option<Self> {
         let state = ClipEventsEditState::from_sequencer(sequencer)?;
         let clip = sequencer.selected_clip()?;
+        let nudge = clip.reachable_nudge(&state.selected_event_ids, nudge);
+        if nudge == NoteNudge::default() {
+            return None;
+        }
         let selection_generation = clip.event_selection_generation();
         let run = top.and_then(|edit| match edit {
             SequencerEdit::NudgeNotes(press)

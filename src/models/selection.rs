@@ -33,8 +33,8 @@ impl Selection {
 
     /// Counts every change to the selected set: a call that leaves the set
     /// as it was (an edit restoring the selection it was made under) doesn't
-    /// count. The keyboard's note
-    /// nudges run on while it stays the same (`NudgeNotesEdit`).
+    /// count. The keyboard's note nudges run on while it stays the same
+    /// (`NudgeNotesEdit`).
     pub(crate) fn generation(&self) -> u64 {
         self.generation
     }

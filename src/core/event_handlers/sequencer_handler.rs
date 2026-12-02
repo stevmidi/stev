@@ -1548,6 +1548,29 @@ mod tests {
             vec![(0, 120, 60), (120, 360, 59)]
         );
 
+        // A press past the top of the range moves nothing and records
+        // nothing, so the first press back moves the note at once.
+        for _ in 0..70 {
+            run_command(&mut h, &mut record, up());
+        }
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 120, 60), (120, 360, 127)]
+        );
+        run_command(&mut h, &mut record, down());
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 120, 60), (120, 360, 126)]
+        );
+        // 68 presses up moved it (two did nothing), and one down.
+        for _ in 0..69 {
+            run_command(&mut h, &mut record, SequencerCommand::Undo);
+        }
+        assert_eq!(
+            paired_notes(&h, clip_id),
+            vec![(0, 120, 60), (120, 360, 59)]
+        );
+
         // One undo step per press.
         run_command(&mut h, &mut record, SequencerCommand::Undo);
         assert_eq!(

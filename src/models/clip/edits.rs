@@ -23,8 +23,9 @@ impl Clip {
     /// outside its window and muted ones too — moving each `NoteOn` with its
     /// paired `NoteOff`: the shift of `⌘A` then `↑`/`↓` in the clip view,
     /// without touching the selection, and leaving same-pitch overlaps as
-    /// they were (all notes move together, so it makes none). The arranger's marquee transpose
-    /// (`archive/500-marquee-transpose.md` decision 3), which checks
+    /// they were (all notes move together, so it makes none). The arranger's
+    /// marquee transpose (`archive/500-marquee-transpose.md` decision 3),
+    /// which checks
     /// [`notes_fit_transposed`](Self::notes_fit_transposed) first so nothing
     /// is clamped.
     pub(crate) fn transpose_all_notes(&mut self, semitones: i32) {
