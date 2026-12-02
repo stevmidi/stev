@@ -117,9 +117,7 @@ struct PaintedCell {
 /// The two lines every header cell's text sits on, the well's and the
 /// diagnostics' alike: the captions' top and the values' baseline. Set by
 /// the well, whose larger values the pair is centred around
-/// (`stacked_tops`); the diagnostics' smaller values share the baseline
-/// rather than centring their own pair, which left their captions a point
-/// below the well's.
+/// (`stacked_tops`); the diagnostics' smaller values share the baseline.
 #[derive(Clone, Copy)]
 struct RowLines {
     /// Where every caption's line box starts.
@@ -201,10 +199,9 @@ impl Display {
             .map(|load| Self::diagnostic_cells(painter, load));
         let well_w = cells.iter().map(|cell| cell.width).sum();
         let right = Self::keyboard_chip_rect(rect).min.x - Self::HEADER_CHIP_GAP;
-        // The window's mid-x, under its title: the canvas starts right of
-        // the browser, so the header's own centre sat half the browser's
-        // width right of the title whenever the browser was shown.
-        let window_centre = rect.max.x - (rect.width() + self.browser_width()) * 0.5;
+        // The window's mid-x, under its title: the window runs from the
+        // browser's left edge to the canvas's right edge.
+        let window_centre = (rect.min.x - self.browser_width() + rect.max.x) * 0.5;
         let layout = header_row_layout(
             rect.x_range(),
             window_centre,
@@ -487,14 +484,13 @@ impl Display {
                 Self::paint_cell_divider(painter, rect);
             }
             x += cell.width;
-            let caption_top = lines.caption_top;
             let value_top = lines.value_baseline - baseline(&cell.value);
             let text_x = rect.min.x + pad_x;
             let value = Rect::from_min_size(pos2(text_x + cell.lead, value_top), cell.value.size());
-            let caption_baseline = caption_top + baseline(&cell.caption);
+            let caption_baseline = lines.caption_top + baseline(&cell.caption);
             // The galleys carry their own colours.
             painter.galley(
-                pos2(text_x, caption_top),
+                pos2(text_x, lines.caption_top),
                 cell.caption,
                 Color32::PLACEHOLDER,
             );
@@ -960,7 +956,8 @@ fn header_row_layout(
 }
 
 /// The header row's text lines, from the well's `cell` in a well from
-/// `top`: its caption and value stacked and centred in the well.
+/// `top`: its caption and value stacked and centred in the well. Any well
+/// cell will do: they share the caption and value fonts.
 fn row_lines(top: f32, cell: &ReadoutCell) -> RowLines {
     let (caption_top, value_top) = stacked_tops(
         Rangef::new(top, top + HEADER_WELL_H),
