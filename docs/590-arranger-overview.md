@@ -10,7 +10,7 @@
 
 ## The design
 
-**1. A strip of its own above the timeline, in the arranger pane only.** `OVERVIEW_H` (18px, tuned by hand) at the top of the arranger pane, above the timeline strip, across the content area (`content_x` to `content_right_x`, the timeline's width). The track-column panel to its left is filled up from the overview's top, so the column still reads as one panel. Its background is the timeline strip's, `BG_TIMELINE`, with a `grid_seam_color()` groove between the two. It is always shown in the arranger, docked or alone, also when the whole song fits on screen: a strip that appears and disappears would move every lane under the pointer. No toggle. The clip view has none (it has its home framing, `030` § Clip-view zoom). The lanes give up its 18px.
+**1. A strip of its own above the timeline, in the arranger pane only.** `OVERVIEW_H` (24px; 18, tuned by hand, until 2026-11-27, when nine tracks got ~1.5px a row: the 6px came from the ruler's empty top band and the marker strip) at the top of the arranger pane, above the timeline strip, across the content area (`content_x` to `content_right_x`, the timeline's width). The track-column panel to its left is filled up from the overview's top, so the column still reads as one panel. Its background is the timeline strip's, `BG_TIMELINE`, with a `grid_seam_color()` groove between the two. It is always shown in the arranger, docked or alone, also when the whole song fits on screen: a strip that appears and disappears would move every lane under the pointer. No toggle. The clip view has none (it has its home framing, `030` § Clip-view zoom). The lanes give up its height.
 
 **2. It maps the whole arrangement across its width.** The span is `0 .. overview_end`, where `overview_end` is the larger of `arranger_last_content_tick() × ARRANGER_ZOOM_OUT_HEADROOM` (1.25, the zoom floor's headroom, so the last clip doesn't sit against the right edge) and the tick at the view's right edge (so the box always fits). A pure `overview_span_end(last_content_tick, view_end_tick)` decides it, and `overview_tick_at` / `overview_x_of` map between ticks and strip x. While a drag is held the span is **latched at the press** and re-fit on release, so the mapping never moves under the hand (the view's end grows while you zoom out or scroll right, and a live re-fit would make the box run from the pointer).
 
@@ -66,7 +66,7 @@ Each move sets `arranger_scroll_x` from `(pointer_tick − grab_offset) × ppt`,
 
 ## Open questions (hand-test decides)
 
-1. The height (18px) and whether many tracks still read at it.
+1. The height (18px) and whether many tracks still read at it. *Answered:* 24px from 2026-11-27, and from 2026-12-02 at most six rows, neighbouring tracks sharing past that (§ 3, Clips).
 2. The zoom sensitivity (60px a doubling) and the direction (down zooms in).
 3. Whether the outside-the-box press should jump at once (as written) or only on release, so a press-and-drag outside could also be read as a new framing.
 4. Whether the cursor *should* be drawn, to find your way back to it. Left out to keep the strip quiet. *Decided in hand-testing (2026-11-25): drawn*, a 1px line in the lanes' cursor colour (2px tried and set back) (`arranger_cursor_color`; `accent()` first, which competed with the playhead) under the playhead and the box. Still never moved by the overview (point 4). *Dropped after use (2026-11-29)*, with the playhead: neither added anything the lanes don't show, and both distracted.
