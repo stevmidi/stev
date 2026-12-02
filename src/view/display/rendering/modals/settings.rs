@@ -15,7 +15,7 @@ use std::env::consts::ARCH;
 use std::time::Duration;
 
 use egui::emath::GuiRounding;
-use egui::{Context, Id, Pos2, Theme, Ui};
+use egui::{Context, Id, Pos2, TextureHandle, Theme, Ui};
 
 use crate::core::audio::{buffer_ms, khz_number};
 use crate::core::update_check::{CURRENT_VERSION, UpdateCheck};
@@ -200,7 +200,7 @@ struct KeyboardTabLayout {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct AboutTabLayout {
     /// Stev's logo, left of the name, version and licence, centred on them.
-    mark: Rect,
+    stev_logo: Rect,
     /// The name line, in the title's larger size.
     name: Rect,
     /// The version and the licence, a line each.
@@ -213,7 +213,7 @@ struct AboutTabLayout {
     /// link when it found a newer release.
     status: Rect,
     /// The VST Compatible logo, at the foot.
-    logo: Rect,
+    vst_logo: Rect,
     /// The trademark sentence's two lines, right of the logo.
     trademark: ListRows,
 }
@@ -251,8 +251,6 @@ impl Display {
     /// Line height of the trademark sentence: its two lines fit beside the
     /// logo.
     const ABOUT_NOTE_LINE_H: f32 = 1.3 * Self::FONT_HINT;
-    /// Gap between Stev's logo and the name, version and licence beside it.
-    const ABOUT_MARK_GAP: f32 = 8.0 * Self::M_SCALE;
 
     /// The content height: the tallest of the Audio tab (four headers; the
     /// device list with its ghost row, the rates, the two-line buffer sizes,
@@ -442,9 +440,9 @@ impl Display {
     }
 
     /// The About tab in `content`: Stev's logo at the top left with the name,
-    /// version and licence beside it, a row's gap, the links, another gap and (macOS) Check for
-    /// updates; the logo and the trademark sentence along the foot. Pure
-    /// geometry.
+    /// version and licence beside it, a row's gap, the links, another gap
+    /// and (macOS) Check for updates; the VST logo and the trademark
+    /// sentence along the foot. Pure geometry.
     fn about_tab_layout(content: Rect) -> AboutTabLayout {
         let row_h = Self::SETTINGS_ROW_H;
         let row =
@@ -452,18 +450,18 @@ impl Display {
         // The name and the two lines (four rows) beside the logo, which is
         // centred on them.
         let head_h = 4.0 * row_h;
-        let mark = Rect::from_min_size(
+        let stev_logo = Rect::from_min_size(
             pos2(
                 content.min.x + Self::SETTINGS_TEXT_INSET,
                 content.min.y + (head_h - STEV_LOGO_SIZE.y) / 2.0,
             ),
             STEV_LOGO_SIZE,
         );
-        // The text's own inset (`draw_settings_text`) is taken off, so it
-        // starts the gap from the logo.
-        let text_x = mark.max.x + Self::ABOUT_MARK_GAP - Self::SETTINGS_TEXT_INSET;
-        let beside =
-            |top: f32, h: f32| Rect::from_min_max(pos2(text_x, top), pos2(content.max.x, top + h));
+        // From the logo's edge, as the trademark sentence is: the text's own
+        // inset (`draw_settings_text`) is the gap.
+        let beside = |top: f32, h: f32| {
+            Rect::from_min_max(pos2(stev_logo.max.x, top), pos2(content.max.x, top + h))
+        };
         let name = beside(content.min.y, 2.0 * row_h);
         let lines = ListRows {
             first: beside(name.max.y, row_h),
@@ -478,7 +476,7 @@ impl Display {
             pos2(check_row.min.x + Self::SETTINGS_TEXT_INSET, check_row.min.y),
             vec2(Self::CHECK_W, row_h),
         );
-        let logo = Rect::from_min_size(
+        let vst_logo = Rect::from_min_size(
             pos2(
                 content.min.x + Self::SETTINGS_TEXT_INSET,
                 content.max.y - VST_LOGO_SIZE.y,
@@ -487,19 +485,22 @@ impl Display {
         );
         let trademark = ListRows {
             first: Rect::from_min_size(
-                pos2(logo.max.x, logo.center().y - Self::ABOUT_NOTE_LINE_H),
-                vec2(content.max.x - logo.max.x, Self::ABOUT_NOTE_LINE_H),
+                pos2(
+                    vst_logo.max.x,
+                    vst_logo.center().y - Self::ABOUT_NOTE_LINE_H,
+                ),
+                vec2(content.max.x - vst_logo.max.x, Self::ABOUT_NOTE_LINE_H),
             ),
             count: 2,
         };
         AboutTabLayout {
-            mark,
+            stev_logo,
             name,
             lines,
             links,
             check,
             status: Rect::from_min_max(pos2(check.max.x, check_row.min.y), check_row.max),
-            logo,
+            vst_logo,
             trademark,
         }
     }
@@ -714,8 +715,8 @@ impl Display {
         }
     }
 
-    /// The About tab: Stev's logo beside the name, the version with the architecture the
-    /// binary runs as (which tells an Apple Silicon report from an Intel
+    /// The About tab: Stev's logo beside the name, the version with the
+    /// architecture the binary runs as (which tells an Apple Silicon report from an Intel
     /// one), the licence, the links, (macOS) Check for updates with its
     /// answer, and the VST Compatible logo with Steinberg's trademark
     /// sentence — the standard logo on a dark theme, the negative on a
@@ -724,14 +725,14 @@ impl Display {
         let layout = Self::about_tab_layout(content);
         let ctx = painter.ctx();
         let ppp = painter.pixels_per_point();
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        let mark = self.settings.about.stev_logo.texture(ctx, ppp > 1.5);
-        painter.image(
-            mark.id(),
-            layout.mark.round_to_pixels(ppp),
-            uv,
-            Color32::WHITE,
-        );
+        let hidpi = ppp > 1.5;
+        // A logo's texture whole, placed on whole pixels.
+        let paint_logo = |texture: &TextureHandle, rect: Rect| {
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            painter.image(texture.id(), rect.round_to_pixels(ppp), uv, Color32::WHITE);
+        };
+        let about = &self.settings.about;
+        paint_logo(about.stev_logo.stev(ctx, hidpi), layout.stev_logo);
         Self::draw_settings_text(
             painter,
             layout.name,
@@ -753,17 +754,8 @@ impl Display {
             self.draw_update_check(painter, layout);
         }
 
-        let texture = self
-            .settings
-            .about
-            .logo
-            .texture(ctx, ctx.theme() == Theme::Dark, ppp > 1.5);
-        painter.image(
-            texture.id(),
-            layout.logo.round_to_pixels(ppp),
-            uv,
-            Color32::WHITE,
-        );
+        let dark = ctx.theme() == Theme::Dark;
+        paint_logo(about.vst_logo.vst(ctx, dark, hidpi), layout.vst_logo);
         let trademark = [
             "VST is a registered trademark of",
             "Steinberg Media Technologies GmbH.",
@@ -1617,22 +1609,22 @@ mod tests {
     fn the_about_tab_fits_the_content_without_overlapping() {
         let content = Display::settings_layout(canvas(), LABEL_W).content;
         let layout = Display::about_tab_layout(content);
-        assert!(content.contains_rect(layout.mark));
-        assert!(layout.mark.max.x < layout.name.min.x + Display::SETTINGS_TEXT_INSET);
+        assert!(content.contains_rect(layout.stev_logo));
+        assert_eq!(layout.stev_logo.max.x, layout.name.min.x);
         assert_eq!(
-            layout.mark.center().y,
+            layout.stev_logo.center().y,
             layout.name.min.y + 2.0 * Display::SETTINGS_ROW_H
         );
-        assert!(layout.mark.max.y < layout.links.first.min.y);
-        assert!(content.contains_rect(layout.logo));
-        assert_eq!(layout.logo.max.y, content.max.y);
+        assert!(layout.stev_logo.max.y < layout.links.first.min.y);
+        assert!(content.contains_rect(layout.vst_logo));
+        assert_eq!(layout.vst_logo.max.y, content.max.y);
         let last_link = layout.links.row(layout.links.count - 1);
         assert!(layout.lines.row(1).max.y < layout.links.first.min.y);
         assert!(last_link.max.y < layout.trademark.first.min.y);
-        assert!(layout.trademark.first.min.y >= layout.logo.min.y);
-        assert!(layout.trademark.row(1).max.y <= layout.logo.max.y);
+        assert!(layout.trademark.first.min.y >= layout.vst_logo.min.y);
+        assert!(layout.trademark.row(1).max.y <= layout.vst_logo.max.y);
         assert!(last_link.max.y < layout.check.min.y);
-        assert!(layout.check.max.y < layout.logo.min.y);
+        assert!(layout.check.max.y < layout.vst_logo.min.y);
         assert_eq!(layout.status.min.x, layout.check.max.x);
         assert_eq!(layout.status.max.x, content.max.x);
     }

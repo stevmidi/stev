@@ -1,9 +1,39 @@
-#!/usr/bin/env python3
-# Shared by scripts/make-vst-logo.sh and scripts/make-stev-logo.sh, the About
-# tab's pre-rendered logos. Standard library only.
+#!/bin/zsh
+# Rasterises the About tab's two logos to raw unpremultiplied RGBA at 1x and
+# 2x (<name>@1x.rgba, <name>@2x.rgba), which the app loads with include_bytes!
+# (STEV_LOGO and VST_LOGO in src/view/display/settings/about_tab.rs):
 #
-#   python3 -I scripts/png_to_rgba.py <in.png> <out.rgba>
+# - Stev's logo, the robin: site/images/logo.svg to assets/logo/stev@*.rgba,
+#   64 pt high.
+# - The VST Compatible logo: both SVG variants in docs/images/vst/, beside
+#   them, 48 pt high.
 #
+# egui can't draw SVG without pulling in resvg's tree, so this runs by hand
+# when a logo changes, and its output is committed
+# (docs/archive/330-macos-app.md, decision 7).
+#
+#   scripts/make-logos.sh
+#
+# Needs resvg (cargo install resvg) and python3, whose standard library turns
+# resvg's PNGs into raw pixels. The heights are in points; the width follows
+# each logo's aspect, and the app reads it back from each file's length, so
+# keep each height in step with its LogoArt's.
+set -euo pipefail
+
+repo=${0:A:h:h}
+
+command -v resvg >/dev/null || { echo "needs resvg (cargo install resvg)" >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf $work' EXIT
+
+# rasterise <svg> <height> <out prefix>: writes <out prefix>@1x.rgba and @2x.
+rasterise() {
+  local svg=$1 height=$2 out=$3 scale png
+  for scale in 1 2; do
+    png=$work/${out:t}@${scale}x.png
+    resvg -h $((height * scale)) $svg $png
+    python3 -I - $png $out@${scale}x.rgba <<'PY'
 # Decodes an 8-bit RGBA, non-interlaced PNG (what resvg writes) to raw RGBA.
 import struct, sys, zlib
 
@@ -44,3 +74,12 @@ for y in range(height):
     prev = line
 open(dst, "wb").write(out)
 print(f"wrote {dst} ({width}x{height})")
+PY
+  done
+}
+
+mkdir -p $repo/assets/logo
+rasterise $repo/site/images/logo.svg 64 $repo/assets/logo/stev
+for svg in $repo/docs/images/vst/*.svg; do
+  rasterise $svg 48 ${svg:r}
+done

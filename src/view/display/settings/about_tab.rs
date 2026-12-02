@@ -24,40 +24,65 @@ use crate::view::display::Display;
 /// every platform; this decides whether its button is drawn, hit and keyed.
 pub(in crate::view::display) const UPDATE_CHECK: bool = cfg!(target_os = "macos");
 
-/// The logo's height in points, as `scripts/make-vst-logo.sh` renders it.
-const VST_LOGO_HEIGHT: usize = 48;
+/// A logo pre-rendered to raw, unpremultiplied RGBA by
+/// `scripts/make-logos.sh`, because egui can't draw SVG: its files, one per
+/// variant and scale, each variant's 1x then its 2x.
+pub(in crate::view::display) struct LogoArt<const N: usize> {
+    /// The texture's name.
+    name: &'static str,
+    /// The height in points, as the script renders it; the width follows
+    /// the logo's aspect and is read back from a file's length.
+    height: usize,
+    /// The files: even indices at 1x, odd at 2x.
+    rgba: [&'static [u8]; N],
+}
 
-/// The logo's raw RGBA, one per variant and scale, in [`VstLogo::textures`]
-/// order: the standard (a black box) at 1x and 2x, then the negative (a white
-/// box) at 1x and 2x.
-const VST_LOGO_RGBA: [&[u8]; 4] = [
-    include_bytes!("../../../../docs/images/vst/VST_Compatible_Logo_Steinberg@1x.rgba"),
-    include_bytes!("../../../../docs/images/vst/VST_Compatible_Logo_Steinberg@2x.rgba"),
-    include_bytes!("../../../../docs/images/vst/VST_Compatible_Logo_Steinberg_negative@1x.rgba"),
-    include_bytes!("../../../../docs/images/vst/VST_Compatible_Logo_Steinberg_negative@2x.rgba"),
-];
+impl<const N: usize> LogoArt<N> {
+    /// The size in points: the first 1x file's.
+    const fn size(&self) -> Vec2 {
+        vec2(
+            (self.rgba[0].len() / (4 * self.height)) as f32,
+            self.height as f32,
+        )
+    }
+}
 
-/// The logo's size in points: its 1x file's, whose width is read back from
-/// the file's length.
-pub(in crate::view::display) const VST_LOGO_SIZE: Vec2 = vec2(
-    (VST_LOGO_RGBA[0].len() / (4 * VST_LOGO_HEIGHT)) as f32,
-    VST_LOGO_HEIGHT as f32,
-);
+/// Stev's logo, the robin, at 1x and 2x. One variant serves both themes:
+/// its background is transparent and its grey lines read on dark and light
+/// alike.
+const STEV_LOGO: LogoArt<2> = LogoArt {
+    name: "stev-logo",
+    height: 64,
+    rgba: [
+        include_bytes!("../../../../assets/logo/stev@1x.rgba"),
+        include_bytes!("../../../../assets/logo/stev@2x.rgba"),
+    ],
+};
 
-/// Stev's logo's side in points (it is square), as
-/// `scripts/make-stev-logo.sh` renders it.
-const STEV_LOGO_SIDE: usize = 64;
-
-/// Stev's logo's raw RGBA at 1x and 2x. One variant serves both themes: its
-/// background is transparent and its grey lines read on dark and light alike.
-const STEV_LOGO_RGBA: [&[u8]; 2] = [
-    include_bytes!("../../../../assets/logo/stev@1x.rgba"),
-    include_bytes!("../../../../assets/logo/stev@2x.rgba"),
-];
+/// The VST Compatible logo: the standard (a black box) at 1x and 2x, then
+/// the negative (a white box) at 1x and 2x. On a dark background the
+/// standard's black box sits quietly; on a light one the negative's white
+/// box does.
+const VST_LOGO: LogoArt<4> = LogoArt {
+    name: "vst-compatible-logo",
+    height: 48,
+    rgba: [
+        include_bytes!("../../../../docs/images/vst/VST_Compatible_Logo_Steinberg@1x.rgba"),
+        include_bytes!("../../../../docs/images/vst/VST_Compatible_Logo_Steinberg@2x.rgba"),
+        include_bytes!(
+            "../../../../docs/images/vst/VST_Compatible_Logo_Steinberg_negative@1x.rgba"
+        ),
+        include_bytes!(
+            "../../../../docs/images/vst/VST_Compatible_Logo_Steinberg_negative@2x.rgba"
+        ),
+    ],
+};
 
 /// Stev's logo's size in points.
-pub(in crate::view::display) const STEV_LOGO_SIZE: Vec2 =
-    vec2(STEV_LOGO_SIDE as f32, STEV_LOGO_SIDE as f32);
+pub(in crate::view::display) const STEV_LOGO_SIZE: Vec2 = STEV_LOGO.size();
+
+/// The VST Compatible logo's size in points.
+pub(in crate::view::display) const VST_LOGO_SIZE: Vec2 = VST_LOGO.size();
 
 /// Stev's website.
 const WEBSITE_URL: &str = "https://stevmidi.com";
@@ -117,83 +142,75 @@ pub(in crate::view::display) enum UpdateState {
     Done(UpdateCheck),
 }
 
-/// Loads `rgba`, `height` pixels high, into `cell` as the texture `name`
-/// the first time it is asked for.
-fn logo_texture<'a>(
-    cell: &'a OnceCell<TextureHandle>,
-    ctx: &Context,
-    name: &str,
-    rgba: &[u8],
-    height: usize,
-) -> &'a TextureHandle {
-    cell.get_or_init(|| {
-        let image = ColorImage::from_rgba_unmultiplied([rgba.len() / (4 * height), height], rgba);
-        ctx.load_texture(name, image, TextureOptions::LINEAR)
-    })
-}
-
-/// Stev's logo's textures, each loaded the first time it is drawn, in
-/// [`STEV_LOGO_RGBA`] order.
-#[derive(Default)]
-pub(in crate::view::display) struct StevLogo {
+/// A logo's textures, each loaded the first time it is drawn, in its
+/// [`LogoArt::rgba`] order.
+pub(in crate::view::display) struct Logo<const N: usize> {
+    /// What it draws.
+    art: &'static LogoArt<N>,
     /// The loaded textures.
-    textures: [OnceCell<TextureHandle>; 2],
+    textures: [OnceCell<TextureHandle>; N],
 }
 
-impl StevLogo {
-    /// The texture at `hidpi` (2x) or 1x.
-    pub(in crate::view::display) fn texture(&self, ctx: &Context, hidpi: bool) -> &TextureHandle {
-        let idx = usize::from(hidpi);
-        let height = STEV_LOGO_SIDE * (1 + idx);
-        logo_texture(
-            &self.textures[idx],
-            ctx,
-            "stev-logo",
-            STEV_LOGO_RGBA[idx],
-            height,
-        )
+impl<const N: usize> Logo<N> {
+    /// A logo of `art`, nothing loaded yet.
+    fn new(art: &'static LogoArt<N>) -> Self {
+        Self {
+            art,
+            textures: [const { OnceCell::new() }; N],
+        }
+    }
+
+    /// The texture of `variant` at `hidpi` (2x) or 1x.
+    fn texture(&self, ctx: &Context, variant: usize, hidpi: bool) -> &TextureHandle {
+        let idx = 2 * variant + usize::from(hidpi);
+        self.textures[idx].get_or_init(|| {
+            let rgba = self.art.rgba[idx];
+            let height = self.art.height * (1 + usize::from(hidpi));
+            let image =
+                ColorImage::from_rgba_unmultiplied([rgba.len() / (4 * height), height], rgba);
+            ctx.load_texture(self.art.name, image, TextureOptions::LINEAR)
+        })
     }
 }
 
-/// The VST Compatible logo's textures, each loaded the first time it is
-/// drawn, in [`VST_LOGO_RGBA`] order.
-#[derive(Default)]
-pub(in crate::view::display) struct VstLogo {
-    /// The loaded textures.
-    textures: [OnceCell<TextureHandle>; 4],
+impl Logo<2> {
+    /// Stev's logo at `hidpi` (2x) or 1x.
+    pub(in crate::view::display) fn stev(&self, ctx: &Context, hidpi: bool) -> &TextureHandle {
+        self.texture(ctx, 0, hidpi)
+    }
 }
 
-impl VstLogo {
-    /// The texture for a dark (`dark`) or light background at `hidpi` (2x)
-    /// or 1x. On a dark background the standard logo's black box sits
-    /// quietly; on a light one the negative's white box does.
-    pub(in crate::view::display) fn texture(
+impl Logo<4> {
+    /// The VST Compatible logo for a `dark` or light background at `hidpi`
+    /// (2x) or 1x.
+    pub(in crate::view::display) fn vst(
         &self,
         ctx: &Context,
         dark: bool,
         hidpi: bool,
     ) -> &TextureHandle {
-        let idx = 2 * usize::from(!dark) + usize::from(hidpi);
-        let height = VST_LOGO_HEIGHT * (1 + usize::from(hidpi));
-        logo_texture(
-            &self.textures[idx],
-            ctx,
-            "vst-compatible-logo",
-            VST_LOGO_RGBA[idx],
-            height,
-        )
+        self.texture(ctx, usize::from(!dark), hidpi)
     }
 }
 
 /// The About tab's state. Session-only.
-#[derive(Default)]
 pub(in crate::view::display) struct AboutTab {
     /// The update check's progress.
     pub(in crate::view::display) update: UpdateState,
     /// Stev's logo.
-    pub(in crate::view::display) stev_logo: StevLogo,
+    pub(in crate::view::display) stev_logo: Logo<2>,
     /// The VST Compatible logo.
-    pub(in crate::view::display) logo: VstLogo,
+    pub(in crate::view::display) vst_logo: Logo<4>,
+}
+
+impl Default for AboutTab {
+    fn default() -> Self {
+        Self {
+            update: UpdateState::default(),
+            stev_logo: Logo::new(&STEV_LOGO),
+            vst_logo: Logo::new(&VST_LOGO),
+        }
+    }
 }
 
 impl AboutTab {

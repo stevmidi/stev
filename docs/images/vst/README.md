@@ -8,7 +8,7 @@ VST 3 SDK documentation
 
 The `.rgba` files are the two variants rasterised for the About tab, at 1x
 and 2x (raw, unpremultiplied RGBA, 48 and 96 px high), because the app can't
-draw SVG. `scripts/make-vst-logo.sh` makes them; run it again if the SVGs
+draw SVG. `scripts/make-logos.sh` makes them; run it again if the SVGs
 change, and commit the result.
 
 The logo and the VST name are Steinberg's trademarks. Copyright allows these
