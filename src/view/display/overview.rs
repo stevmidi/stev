@@ -110,8 +110,7 @@ pub(super) const OVERVIEW_MAX_ROWS: usize = 6;
 /// clip is on; the strip only shows where the arrangement has material.
 pub(super) fn overview_track_row(track_idx: usize, track_count: usize) -> (usize, usize) {
     let rows = track_count.clamp(1, OVERVIEW_MAX_ROWS);
-    let count = track_count.max(1);
-    ((track_idx * rows / count).min(rows - 1), rows)
+    ((track_idx * rows / track_count.max(1)).min(rows - 1), rows)
 }
 
 /// The y span of row `row_idx` when the strip from `top`, `h` tall, is
@@ -135,21 +134,21 @@ pub(super) fn overview_row(
 
 /// Thickest a clip's block in the overview gets, in points: with few tracks
 /// the rows are tall, and the blocks stay bars rather than slabs.
-pub(super) const OVERVIEW_LINE_MAX_H: f32 = 4.0;
+pub(super) const OVERVIEW_BLOCK_MAX_H: f32 = 4.0;
 
 /// The y span of a clip's block inside its row (`row_top ..= row_bottom`,
 /// on whole physical pixels as `overview_row` gives it): the row less one
 /// physical pixel, so neighbouring tracks are told apart by a hairline gap
-/// rather than run together, at most `OVERVIEW_LINE_MAX_H` (rounded down,
+/// rather than run together, at most `OVERVIEW_BLOCK_MAX_H` (rounded down,
 /// so it is never passed), never under a pixel, centred in the row with any
 /// odd pixel left below it. Counted in whole physical pixels (`ppp` per
 /// point), so a fractional scale can't round it past the cap or off centre.
 /// (Until 2026-12-02 the block was half the row, at most 2pt: a hairline
 /// that didn't carry the track colours.)
-pub(super) fn overview_line(row_top: f32, row_bottom: f32, ppp: f32) -> (f32, f32) {
+pub(super) fn overview_block_y(row_top: f32, row_bottom: f32, ppp: f32) -> (f32, f32) {
     let row_top_px = (row_top * ppp).round() as i32;
     let row_px = ((row_bottom - row_top) * ppp).round() as i32;
-    let max_px = ((OVERVIEW_LINE_MAX_H * ppp).floor() as i32).max(1);
+    let max_px = ((OVERVIEW_BLOCK_MAX_H * ppp).floor() as i32).max(1);
     let h_px = (row_px - 1).clamp(1, max_px);
     let top_px = row_top_px + (row_px - h_px).max(0) / 2;
     (top_px as f32 / ppp, (top_px + h_px) as f32 / ppp)
@@ -166,14 +165,11 @@ pub(super) fn overview_line(row_top: f32, row_bottom: f32, ppp: f32) -> (f32, f3
 pub(super) fn overview_block_x(x0: f32, x1: f32, ppp: f32) -> (f32, f32) {
     let px = 1.0 / ppp;
     let x1 = x1.max(x0 + px);
-    if x1 - x0 >= 2.0 * px - 1e-4 {
-        (x0 + px, x1)
-    } else {
-        (x0, x1)
-    }
+    let wide = ((x1 - x0) * ppp).round() as i32 >= 2;
+    (if wide { x0 + px } else { x0 }, x1)
 }
 
-/// A clip's line `x0 ..= x1` split at the view box `box_left ..= box_right`:
+/// A clip's block `x0 ..= x1` split at the view box `box_left ..= box_right`:
 /// the part before it, the part inside it, the part after it, each with
 /// whether it is inside. A part the clip doesn't reach is left out.
 pub(super) fn overview_split(
@@ -415,7 +411,7 @@ mod tests {
             for idx in 0..count {
                 let (row, rows) = overview_track_row(idx, count);
                 let (top, bottom) = overview_row(row, rows, 1.0, 22.0, 2.0);
-                let (top, bottom) = overview_line(top, bottom, 2.0);
+                let (top, bottom) = overview_block_y(top, bottom, 2.0);
                 assert!(bottom - top >= 3.0, "{count} tracks: {}", bottom - top);
             }
         }
@@ -424,37 +420,37 @@ mod tests {
     #[test]
     fn a_block_is_its_row_less_a_pixel_on_whole_pixels() {
         // A 4pt row at 2x: 7px, the gap pixel below it.
-        assert_eq!(overview_line(10.0, 14.0, 2.0), (10.0, 13.5));
+        assert_eq!(overview_block_y(10.0, 14.0, 2.0), (10.0, 13.5));
         // A 5px row at 2x: 4px.
-        assert_eq!(overview_line(10.0, 12.5, 2.0), (10.0, 12.0));
+        assert_eq!(overview_block_y(10.0, 12.5, 2.0), (10.0, 12.0));
         // A 3px row at 1x: 2px.
-        assert_eq!(overview_line(10.0, 13.0, 1.0), (10.0, 12.0));
+        assert_eq!(overview_block_y(10.0, 13.0, 1.0), (10.0, 12.0));
     }
 
     #[test]
     fn a_fractional_scale_never_rounds_past_the_cap() {
         // At 1.25x the 4pt cap is 5px exactly; at 1.1x it is 4.4px: the
         // block gets 4px, not 5.
-        let (top, bottom) = overview_line(0.0, 16.0, 1.1);
-        assert!(bottom - top <= OVERVIEW_LINE_MAX_H);
+        let (top, bottom) = overview_block_y(0.0, 16.0, 1.1);
+        assert!(bottom - top <= OVERVIEW_BLOCK_MAX_H);
         assert!(((bottom - top) * 1.1 - 4.0).abs() < 1e-4);
     }
 
     /// Regression: below 0.5 points a pixel the pixel outgrew the (then 2pt) cap,
     /// and `f32::clamp` panicked on every frame.
     #[test]
-    fn a_tiny_scale_draws_a_pixel_line_without_panicking() {
-        let (top, bottom) = overview_line(0.0, 20.0, 0.2);
+    fn a_tiny_scale_draws_a_pixel_block_without_panicking() {
+        let (top, bottom) = overview_block_y(0.0, 20.0, 0.2);
         assert!(((bottom - top) * 0.2 - 1.0).abs() < 1e-5);
     }
 
     #[test]
-    fn a_line_is_capped_and_never_under_a_pixel() {
-        let (top, bottom) = overview_line(0.0, 20.0, 2.0);
-        assert_eq!(bottom - top, OVERVIEW_LINE_MAX_H);
-        let (top, bottom) = overview_line(5.0, 5.5, 2.0);
+    fn a_block_is_capped_and_never_under_a_pixel() {
+        let (top, bottom) = overview_block_y(0.0, 20.0, 2.0);
+        assert_eq!(bottom - top, OVERVIEW_BLOCK_MAX_H);
+        let (top, bottom) = overview_block_y(5.0, 5.5, 2.0);
         assert_eq!(bottom - top, 0.5);
-        assert_eq!(overview_line(5.0, 6.0, 1.0), (5.0, 6.0));
+        assert_eq!(overview_block_y(5.0, 6.0, 1.0), (5.0, 6.0));
     }
 
     /// The parts of a split, for comparing.

@@ -10,7 +10,7 @@
 use egui::{Color32, CornerRadius, Painter, Rect, Stroke, pos2};
 
 use crate::view::display::overview::{
-    overview_block_x, overview_line, overview_row, overview_split, overview_track_row,
+    overview_block_x, overview_block_y, overview_row, overview_split, overview_track_row,
 };
 
 use super::*;
@@ -86,34 +86,39 @@ impl Display {
             box_bg,
         );
 
-        // Clips, a row per track (neighbours sharing past
-        // `OVERVIEW_MAX_ROWS`, `overview_track_row`), their edges on whole pixels so rows and
-        // neighbouring clips don't smear together, never under a pixel wide,
-        // each a pixel short of its start so back-to-back clips show a seam
-        // (`overview_block_x`).
-        // Opaque, each blended from the background it sits on.
+        // Clips: a row per track (neighbours sharing one past
+        // `OVERVIEW_MAX_ROWS`), each a block on whole pixels so rows and
+        // neighbouring clips don't smear together, never under a pixel
+        // wide and a pixel short of its start, so back-to-back clips show a
+        // seam (`overview_block_x`). Opaque, blended from the background
+        // under each part. A track's block span and colour are worked out
+        // once, not per clip.
         let track_count = self.track_count();
         let rows_top = top + ROWS_INSET_Y;
         let rows_h = OVERVIEW_H - 2.0 * ROWS_INSET_Y;
+        let tracks: Vec<(f32, f32, Color32)> = (0..track_count)
+            .map(|track_idx| {
+                let (row, row_count) = overview_track_row(track_idx, track_count);
+                let (row_top, row_bottom) = overview_row(row, row_count, rows_top, rows_h, ppp);
+                let (block_top, block_bottom) = overview_block_y(row_top, row_bottom, ppp);
+                (block_top, block_bottom, self.track_color(track_idx))
+            })
+            .collect();
         for shape in &self.render.clip_shapes {
-            let track_idx = shape.track_idx();
-            if track_idx >= track_count {
+            let Some(&(block_top, block_bottom, color)) = tracks.get(shape.track_idx()) else {
                 continue;
-            }
-            let (row, row_count) = overview_track_row(track_idx, track_count);
-            let (row_top, row_bottom) = overview_row(row, row_count, rows_top, rows_h, ppp);
-            let (line_top, line_bottom) = overview_line(row_top, row_bottom, ppp);
+            };
             let (x0, x1) = overview_block_x(
                 snap(map.x_of(shape.start_tick() as f32)),
                 snap(map.x_of(shape.end_tick() as f32)),
                 ppp,
             );
-            let color = self.track_color(track_idx);
             for (lo, hi, inside) in overview_split((x0, x1), box_x) {
+                let bg = if inside { box_bg } else { strip_bg };
                 painter.rect_filled(
-                    Rect::from_min_max(pos2(lo, line_top), pos2(hi, line_bottom)),
+                    Rect::from_min_max(pos2(lo, block_top), pos2(hi, block_bottom)),
                     CornerRadius::ZERO,
-                    clip_tone(color, shape.is_muted(), inside, strip_bg, box_bg),
+                    bg.lerp_to_gamma(color, clip_strength(shape.is_muted(), inside)),
                 );
             }
         }
@@ -127,22 +132,15 @@ impl Display {
     }
 }
 
-/// A clip block's opaque tone in the overview: its track `color` blended
-/// from the background under it (`box_bg` inside the view box, `strip_bg`
-/// outside) by `CLIP_STRENGTH`, `OUTSIDE_CLIP_STRENGTH` or, muted,
-/// `MUTED_CLIP_STRENGTH`.
-fn clip_tone(
-    color: Color32,
-    muted: bool,
-    inside: bool,
-    strip_bg: Color32,
-    box_bg: Color32,
-) -> Color32 {
-    let (bg, strength) = match (muted, inside) {
-        (true, true) => (box_bg, MUTED_CLIP_STRENGTH),
-        (true, false) => (strip_bg, MUTED_CLIP_STRENGTH),
-        (false, true) => (box_bg, CLIP_STRENGTH),
-        (false, false) => (strip_bg, OUTSIDE_CLIP_STRENGTH),
-    };
-    bg.lerp_to_gamma(color, strength)
+/// How far a clip block goes from the background under it towards its
+/// track colour: `MUTED_CLIP_STRENGTH` when muted, else `CLIP_STRENGTH`
+/// inside the view box and `OUTSIDE_CLIP_STRENGTH` outside it.
+fn clip_strength(muted: bool, inside: bool) -> f32 {
+    if muted {
+        MUTED_CLIP_STRENGTH
+    } else if inside {
+        CLIP_STRENGTH
+    } else {
+        OUTSIDE_CLIP_STRENGTH
+    }
 }
