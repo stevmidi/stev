@@ -12,7 +12,10 @@ use crate::{
         sequencer::Sequencer,
         time::{self, Meter},
     },
-    models::{clip::Clip, event::EventType},
+    models::{
+        clip::Clip,
+        event::{Event, EventType},
+    },
 };
 
 #[cfg(debug_assertions)]
@@ -154,13 +157,37 @@ impl Sequencer {
             time::snap_to_grid(raw, bar).max(bar)
         };
         let fitted = self.fit_length_before_next_clip(clip.start_tick(), rounded);
-        if fitted == rounded || fitted < bar {
+        if fitted == rounded {
             return (start, start + fitted);
         }
-        let last_off = Self::max_event_tick(clip.events(), EventType::NoteOff);
-        let past_the_window = (last_off - start - fitted).max(0);
-        let shift = (past_the_window + bar - 1) / bar * bar;
+        let shift = Self::shift_to_keep_the_end(clip.events(), start, fitted, bar);
         (start + shift, start + shift + fitted)
+    }
+
+    /// How far a window over `events` starting at `start` and cut to
+    /// `length` moves up to keep the take's end: the fewest whole bars of
+    /// `bar` ticks that bring the last note-off into it, so the bar lines
+    /// stay the phrase's — but never past the last note-on, since a window
+    /// holds notes by their start: a take ending in a held note keeps that
+    /// note, cut at the window's end, rather than losing it. `0` for a
+    /// window under a bar, which can't reach the end and keep the bar lines
+    /// both, so it keeps the detected start. The stopped `/`'s new clip and a
+    /// take session's opening window share it.
+    pub(in crate::core::sequencer) fn shift_to_keep_the_end(
+        events: &[Event],
+        start: i32,
+        length: i32,
+        bar: i32,
+    ) -> i32 {
+        if length < bar {
+            return 0;
+        }
+        let last_on = Self::max_event_tick(events, EventType::NoteOn);
+        let last_off = Self::max_event_tick(events, EventType::NoteOff);
+        let past_the_window = (last_off - start - length).max(0);
+        let to_last_off = (past_the_window + bar - 1) / bar * bar;
+        let to_last_on = (last_on - start).max(0) / bar * bar;
+        to_last_off.min(to_last_on)
     }
 
     /// The phrase a marquee of `length` ticks frames, placed at `start_tick`
@@ -629,6 +656,26 @@ mod tests {
                 .any(|e| e.tick() < clip.region().start()),
             "the first bars are kept before the window"
         );
+    }
+
+    /// A phrase ending in a note held past the room keeps that note: the
+    /// start never moves past the last note-on, since the window holds notes
+    /// by their start (found in review 2026-12-03).
+    #[test]
+    fn a_phrase_ending_in_a_held_note_keeps_it() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = make_seq();
+        add_clip(&mut seq, bar * 2, bar); // two bars of room at the cursor
+        seq.capture_clip
+            .add_event(Event::new(bar * 4, 0, vec![0x90, 60, 100]));
+        seq.capture_clip
+            .add_event(Event::new(bar * 7, 0, vec![0x80, 60, 0]));
+        seq.cursor_tick.store(0, Ordering::Relaxed);
+
+        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+
+        assert_eq!(clip.region_length(), bar * 2);
+        assert_eq!(pitches_in_window(&clip), vec![60]);
     }
 
     /// A gap under a bar can't reach the end of the phrase and keep its bar

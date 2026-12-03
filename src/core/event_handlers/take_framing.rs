@@ -35,6 +35,7 @@ impl EventHandlers {
             .send(UiEvent::TakeFramingStarted {
                 clip_view: sequencer.current_clip_view(),
                 start_tick,
+                room: sequencer.take_room(),
             })
             .ok();
         self.send_selected_clip_updated_ui_event(sequencer);
@@ -263,13 +264,19 @@ mod tests {
         assert!(h.sequencer.is_framing_take());
         assert_eq!(h.handlers.view_state(), ViewState::Clip);
         assert!(record.is_empty());
-        assert!(ui_events(&h).iter().any(|e| matches!(
-            e,
-            UiEvent::TakeFramingStarted {
-                clip_view: Some(_),
-                ..
-            }
-        )));
+        let room = h.sequencer.take_room();
+        assert!(room.is_some());
+        assert!(
+            ui_events(&h).iter().any(|e| matches!(
+                e,
+                UiEvent::TakeFramingStarted {
+                    clip_view: Some(_),
+                    room: sent,
+                    ..
+                } if *sent == room
+            )),
+            "the view gets the take's room for the band's preview"
+        );
         assert_eq!(lead_pitches(&h), vec![60, 64, 67], "heard in place");
 
         run_command(&mut h, &mut record, SequencerCommand::FitTempo);

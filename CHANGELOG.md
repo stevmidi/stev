@@ -49,6 +49,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
   clip, the whole window moves there instead of stopping. A later stretch of
   a clip held short by the next clip is framed with one key. A take
   session's window moves the same way.
+- A take session's window is never longer than what can land in the clip:
+  a take longer than the clip has room for after its cursor opens with its
+  end kept, and moving its edges keeps it that long at most, so the take no
+  longer plays on in silence past the clip's end.
 
 ### Fixed
 

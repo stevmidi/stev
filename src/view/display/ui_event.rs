@@ -154,6 +154,10 @@ pub(crate) enum UiEvent {
         /// point, where it is heard in place. The clip view maps the
         /// playhead into the take from here.
         start_tick: i32,
+        /// The room the take's window has: the target clip's window from the
+        /// insert point to its end (`Sequencer::take_room`). The band's drag
+        /// preview holds the window to it, as the sequencer does.
+        room: Option<i32>,
     },
     /// The take session closed, inserted or cancelled: the clip view goes
     /// back to the lead clip, `clip_view`, and the panel back to shown or

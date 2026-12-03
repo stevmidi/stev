@@ -36,6 +36,15 @@ use super::CaptureInsert;
 /// along. It lands as far before the insert point as it was played.
 pub(crate) const TAKE_EARLY_TICKS: i32 = PPQN / 8;
 
+/// The room a take inserted at `insert_at` has in a target whose window is
+/// `target_window` (both in its event ticks): the window from the insert
+/// point to its end, past which nothing lands (`Clip::land_take` cuts it
+/// there). Positive for any open session: none opens with the cursor at or
+/// past the end.
+fn room_after(insert_at: i32, (_, target_end): (i32, i32)) -> i32 {
+    target_end - insert_at
+}
+
 /// An open take session. See the module docs.
 pub(crate) struct TakeFraming {
     /// The take: the capture source as a clip, its window the framed notes,
@@ -146,6 +155,15 @@ impl TakeFraming {
 }
 
 impl Sequencer {
+    /// The room an open take session's window has ([`room_after`]): the
+    /// target clip's window from the insert point to its end. `None` with no
+    /// session.
+    pub(crate) fn take_room(&self) -> Option<i32> {
+        self.take_framing
+            .as_ref()
+            .map(|framing| room_after(framing.insert_at, framing.target_window))
+    }
+
     /// Whether a take session is open.
     pub(crate) fn is_framing_take(&self) -> bool {
         self.take_framing.is_some()
@@ -199,7 +217,11 @@ impl Sequencer {
     /// The session [`open_take_framing`](Self::open_take_framing) opens: the
     /// clip the arranger's stopped `/` would make (the capture source, its
     /// window starting where detection puts the phrase), except that the
-    /// window ends at the last note-off, with no tail.
+    /// window ends at the last note-off, with no tail. A take longer than
+    /// the target has room for after its cursor keeps its end, as a new clip
+    /// cut by the next one does (`shift_to_keep_the_end`, 2026-12-03): the
+    /// start moves up by whole bars, and the window is never longer than
+    /// the room.
     fn build_take_framing(&self, return_to: ViewState) -> Option<TakeFraming> {
         let track_idx = self.selected_track_index()?;
         let target = self.selected_clip()?;
@@ -210,11 +232,15 @@ impl Sequencer {
         }
 
         let capture = self.detection_capture_source();
-        let (start, _) =
+        let (detected, _) =
             Self::detected_phrase_window(&capture, self.loop_reference_length(), self.meter());
-        let end = Self::max_event_tick(capture.events(), EventType::NoteOff);
+        let last_off = Self::max_event_tick(capture.events(), EventType::NoteOff).max(detected + 1);
+        let room = room_after(insert_at, target_window);
+        let bar = self.meter().bar_ticks();
+        let start = detected + Self::shift_to_keep_the_end(capture.events(), detected, room, bar);
+        let end = last_off.min(start + room);
 
-        let mut take = Self::framed(capture, start, end.max(start + 1));
+        let mut take = Self::framed(capture, start, end);
         take.set_start_tick(target.arrangement_tick_from_event_tick(insert_at));
         take.nudge_cursor_to_region_start();
         Some(TakeFraming {
@@ -539,6 +565,70 @@ mod tests {
         let take = seq.selected_clip().unwrap();
         assert_eq!((take.region().start(), take.region().end()), (1000, 1720));
         assert_eq!(lead_notes(&seq), vec![(480, 680, 64), (880, 980, 67)]);
+    }
+
+    /// A take session open on four bars, a note each beat (pitches 48 up),
+    /// into a two-bar clip from its start.
+    fn four_bar_take_into_two_bars() -> Sequencer {
+        let notes: Vec<_> = (0..16)
+            .map(|i| (i * 960, i * 960 + 480, 48 + i as u8))
+            .collect();
+        let (mut seq, _) = session_seq(BAR * 2, 0, &notes);
+        assert!(seq.open_take_framing(ViewState::Clip));
+        seq
+    }
+
+    /// A take longer than the target has room for after its cursor opens
+    /// with its end kept, as a new clip cut by the next one does: the start
+    /// moves up by whole bars until the last note-off is in, so what is
+    /// heard in place is the playing that lands (2026-12-03: the window ran
+    /// on past the target's end, playing silence there).
+    #[test]
+    fn a_take_longer_than_the_room_opens_with_its_end() {
+        let seq = four_bar_take_into_two_bars();
+
+        assert_eq!(seq.take_room(), Some(BAR * 2));
+        let take = seq.selected_clip().unwrap();
+        assert_eq!(
+            (take.region().start(), take.region().end()),
+            (BAR * 2, 15 * 960 + 480),
+            "the last two bars, to the last note-off"
+        );
+        let pitches: Vec<u8> = lead_notes(&seq).iter().map(|&(_, _, p)| p).collect();
+        assert_eq!(pitches, (56..64).collect::<Vec<u8>>());
+    }
+
+    /// A take ending in a note held past the room keeps that note: the start
+    /// never moves past the last note-on, so the window still holds it, cut
+    /// at the clip's end (found in review 2026-12-03: a single held note
+    /// opened no session at all).
+    #[test]
+    fn a_take_ending_in_a_held_note_keeps_it() {
+        let (mut seq, _) = session_seq(BAR * 2, 0, &[(0, BAR * 3, 60)]);
+        assert!(seq.open_take_framing(ViewState::Clip));
+
+        let take = seq.selected_clip().unwrap();
+        assert_eq!((take.region().start(), take.region().end()), (0, BAR * 2));
+        assert_eq!(
+            lead_notes(&seq),
+            vec![(0, BAR * 2 - 1, 60)],
+            "closed at the clip's end"
+        );
+    }
+
+    /// The take's edges are held to the room as a clip's are to the next
+    /// clip: sent past it, the window moves there at the room's length.
+    #[test]
+    fn the_take_window_moves_past_the_room() {
+        let mut seq = four_bar_take_into_two_bars();
+
+        assert!(seq.set_take_edge_at(ClipEdge::Start, 0));
+        let take = seq.selected_clip().unwrap();
+        assert_eq!((take.region().start(), take.region().end()), (0, BAR * 2));
+
+        assert!(seq.set_take_edge_at(ClipEdge::End, BAR * 3));
+        let take = seq.selected_clip().unwrap();
+        assert_eq!((take.region().start(), take.region().end()), (BAR, BAR * 3));
     }
 
     /// Enter with a window that frames no note has nothing to insert, and

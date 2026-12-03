@@ -88,9 +88,11 @@ impl Display {
                 UiEvent::TakeFramingStarted {
                     clip_view,
                     start_tick,
+                    room,
                 } => {
                     self.take_session = Some(TakeSessionView {
                         start_tick,
+                        room,
                         panel_was_visible: self.render.clip_panel.visible,
                     });
                     self.render.clip_panel.visible = true;

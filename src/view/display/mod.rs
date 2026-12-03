@@ -206,6 +206,9 @@ struct TakeSessionView {
     /// Where the take's window starts in the arrangement — the insert point,
     /// where it is heard. The take has no clip shape to read it from.
     start_tick: i32,
+    /// The room the take's window has (`UiEvent::TakeFramingStarted`): the
+    /// take has no neighbour on the track to read it from.
+    room: Option<i32>,
     /// Whether the clip panel showed before the session opened it.
     panel_was_visible: bool,
 }
@@ -1183,11 +1186,15 @@ impl Display {
 
     /// The lead clip's arrangement room before the next clip on its track,
     /// from the clip shapes; `None` with no lead clip or nothing after it.
+    /// In a take session, the take's room, which the session brought along.
     /// The window band's preview clamps to it as the sequencer does
     /// (`clip_window_with_edge_at`), so it must stay the same rule as
     /// `Track::next_clip_start_after`: the nearest clip starting after the
     /// lead clip's start on its track.
     fn lead_clip_room(&self) -> Option<i32> {
+        if let Some(session) = &self.take_session {
+            return session.room;
+        }
         let lead_id = self.lead_clip_time.as_ref()?.clip_id;
         let lead = self
             .render
