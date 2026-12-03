@@ -483,8 +483,13 @@ impl Display {
                 note_color
             };
             // A note held at the window's start is heard at this velocity, so
-            // its bar stays lit though it stands outside the window.
-            let bar_color = if heard_from(shape.start_tick(), shape.end_tick(), window).is_none() {
+            // its bar stays lit though it stands outside the window — unless
+            // it is muted, since a muted note is never chased in.
+            let lit = match heard_from(shape.start_tick(), shape.end_tick(), window) {
+                Some(from) => from == shape.start_tick() || !shape.is_muted(),
+                None => false,
+            };
+            let bar_color = if !lit {
                 bar_color.gamma_multiply(Self::SILENT_NOTE_SCALE)
             } else {
                 bar_color
