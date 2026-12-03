@@ -545,9 +545,8 @@ impl Display {
     }
 
     /// Each dragged note as `(id, (start, end, pitch) before, after)`:
-    /// `origin` (the spans at the press) and where `drag` puts them, clamped
-    /// into the clip window by [`NoteDrag::dragged_spans`] — the model's own
-    /// rule, so the preview `draw_clip_view` paints is where the step lands
+    /// `origin` (the spans at the press) and where `drag` puts them by
+    /// [`NoteDrag::dragged_spans`] — the model's own rule, so the preview `draw_clip_view` paints is where the step lands
     /// (same-pitch trims aside).
     pub(in crate::view::display) fn note_drag_preview(
         &self,
@@ -555,7 +554,7 @@ impl Display {
         drag: NoteDrag,
     ) -> Vec<(Uuid, NoteBounds, NoteBounds)> {
         let before: Vec<NoteBounds> = origin.iter().map(|&(_, bounds)| bounds).collect();
-        let after = drag.dragged_spans(&before, self.region_bounds_for_render());
+        let after = drag.dragged_spans(&before);
         origin
             .iter()
             .zip(after)

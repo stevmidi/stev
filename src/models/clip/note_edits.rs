@@ -84,33 +84,21 @@ pub(crate) struct CopiedNote {
 
 impl NoteDrag {
     /// Where this drag puts each of `notes` (`(start, end, pitch)`, in order)
-    /// inside the clip window `(window_start, window_end)` — the one clamping
-    /// rule both [`Clip::apply_note_drag`] and the piano roll's drag preview
-    /// use, so the preview lands exactly where the release commits.
+    /// — the one rule both [`Clip::apply_note_drag`] and the piano roll's drag
+    /// preview use, so the preview lands exactly where the release commits.
     ///
-    /// A move clamps one delta for the whole group, so every start stays
-    /// inside the window and every pitch in 0–127 — a note already outside
-    /// the window can move back in but is never pushed further out. A resize
-    /// clamps per note: a start stays inside the window and before its end,
-    /// an end stays after its start, and a growing end stops at the window
-    /// end (one already past it may shrink but not grow). Same-pitch overlaps
-    /// are not resolved here.
-    pub(crate) fn dragged_spans(
-        self,
-        notes: &[NoteBounds],
-        (window_start, window_end): (i32, i32),
-    ) -> Vec<NoteBounds> {
+    /// The clip's window is no wall (`220-capture-without-pending-view.md`
+    /// § Material outside the window): a drag puts a note anywhere in time,
+    /// as the arrow keys do, and the window only decides what plays. A move
+    /// clamps one pitch delta for the whole group, so every pitch stays in
+    /// 0–127. A resize keeps every note at least a tick long. Same-pitch
+    /// overlaps are not resolved here.
+    pub(crate) fn dragged_spans(self, notes: &[NoteBounds]) -> Vec<NoteBounds> {
         match self {
             NoteDrag::Move {
                 delta_ticks,
                 delta_pitch,
             } => {
-                let (min_start, max_start) =
-                    min_max(notes.iter().map(|&(start, ..)| start)).unwrap_or((0, 0));
-                let delta_ticks = delta_ticks.clamp(
-                    (window_start - min_start).min(0),
-                    (window_end - 1 - max_start).max(0),
-                );
                 let (min_pitch, max_pitch) =
                     min_max(notes.iter().map(|&(.., pitch)| i32::from(pitch))).unwrap_or((0, 0));
                 let delta_pitch = delta_pitch.clamp(-min_pitch, 127 - max_pitch);
@@ -124,18 +112,11 @@ impl NoteDrag {
             }
             NoteDrag::ResizeStart { delta_ticks } => notes
                 .iter()
-                .map(|&(start, end, pitch)| {
-                    let lowest = window_start.min(start);
-                    let start = (start + delta_ticks).clamp(lowest, (end - 1).max(lowest));
-                    (start, end, pitch)
-                })
+                .map(|&(start, end, pitch)| ((start + delta_ticks).min(end - 1), end, pitch))
                 .collect(),
             NoteDrag::ResizeEnd { delta_ticks } => notes
                 .iter()
-                .map(|&(start, end, pitch)| {
-                    let highest = window_end.max(end).max(start + 1);
-                    (start, (end + delta_ticks).clamp(start + 1, highest), pitch)
-                })
+                .map(|&(start, end, pitch)| (start, (end + delta_ticks).max(start + 1), pitch))
                 .collect(),
         }
     }
@@ -459,7 +440,7 @@ impl Clip {
                 )
             })
             .collect();
-        let after = drag.dragged_spans(&before, (self.region.start(), self.region.end()));
+        let after = drag.dragged_spans(&before);
 
         for ((&on_idx, &(start, end, pitch)), &(new_start, new_end, new_pitch)) in
             targets.iter().zip(&before).zip(&after)
@@ -879,7 +860,7 @@ mod tests {
     }
 
     #[test]
-    fn move_clamps_the_group_to_the_window_and_pitch_range() {
+    fn move_clamps_the_group_to_the_pitch_range_and_passes_the_window() {
         let (mut clip, ids) = clip_with(&[(240, 480, 120), (960, 1200, 60)]);
         clip.apply_note_drag(
             &ids,
@@ -889,22 +870,35 @@ mod tests {
             },
             &[],
         );
-        // The earlier note stops at the window start, the higher one at 127.
-        assert_eq!(notes(&clip), vec![(0, 240, 127), (720, 960, 67)]);
+        // Out past the window start, as an arrow key goes; the higher note
+        // stops at 127.
+        assert_eq!(notes(&clip), vec![(-760, -520, 127), (-40, 200, 67)]);
     }
 
+    /// The window is no wall: a note goes out past either edge and back, as
+    /// with the arrow keys (the recording of 2026-12-03 had the mouse stop at
+    /// the edges while the arrows passed them).
     #[test]
-    fn move_never_pushes_a_note_outside_the_window_further_out() {
-        let (mut clip, ids) = clip_with(&[(2000, 2100, 60)]);
-        clip.apply_note_drag(
-            &ids,
-            NoteDrag::Move {
-                delta_ticks: 100,
-                delta_pitch: 0,
-            },
-            &[],
-        );
-        assert_eq!(notes(&clip), vec![(2000, 2100, 60)]);
+    fn move_passes_either_window_edge_and_comes_back() {
+        let (mut clip, ids) = clip_with(&[(1800, 1900, 60)]);
+        let step = |clip: &mut Clip, delta_ticks| {
+            clip.apply_note_drag(
+                &ids,
+                NoteDrag::Move {
+                    delta_ticks,
+                    delta_pitch: 0,
+                },
+                &[],
+            );
+        };
+        step(&mut clip, 400);
+        assert_eq!(notes(&clip), vec![(2200, 2300, 60)], "past the end");
+        step(&mut clip, 200);
+        assert_eq!(notes(&clip), vec![(2400, 2500, 60)], "further out");
+        step(&mut clip, -2500);
+        assert_eq!(notes(&clip), vec![(-100, 0, 60)], "past the start");
+        step(&mut clip, 340);
+        assert_eq!(notes(&clip), vec![(240, 340, 60)], "back in");
     }
 
     #[test]
@@ -1034,8 +1028,8 @@ mod tests {
     fn resize_end_grows_and_shrinks_with_clamps() {
         let (mut clip, ids) = clip_with(&[(0, 240, 60), (1800, 1900, 64)]);
         clip.apply_note_drag(&ids, NoteDrag::ResizeEnd { delta_ticks: 240 }, &[]);
-        // The second stops at the window end.
-        assert_eq!(notes(&clip), vec![(0, 480, 60), (1800, 1920, 64)]);
+        // The second grows past the window end.
+        assert_eq!(notes(&clip), vec![(0, 480, 60), (1800, 2140, 64)]);
         assert_eq!(length_of(&clip, ids[0]), 480);
 
         clip.apply_note_drag(&ids, NoteDrag::ResizeEnd { delta_ticks: -1000 }, &[]);
@@ -1056,10 +1050,12 @@ mod tests {
         assert_eq!(notes(&clip), vec![(120, 480, 60)]);
         assert_eq!(length_of(&clip, ids[0]), 360);
 
+        // Past the window start.
         clip.apply_note_drag(&ids, NoteDrag::ResizeStart { delta_ticks: -1000 }, &[]);
-        assert_eq!(notes(&clip), vec![(0, 480, 60)]);
+        assert_eq!(notes(&clip), vec![(-880, 480, 60)]);
 
-        clip.apply_note_drag(&ids, NoteDrag::ResizeStart { delta_ticks: 1000 }, &[]);
+        // Never past its end: a tick long at least.
+        clip.apply_note_drag(&ids, NoteDrag::ResizeStart { delta_ticks: 2000 }, &[]);
         assert_eq!(notes(&clip), vec![(479, 480, 60)]);
     }
 
@@ -1085,7 +1081,7 @@ mod tests {
         ] {
             let (mut clip, ids) = clip_with(&spans);
             clip.apply_note_drag(&ids, drag, &[]);
-            let mut predicted = drag.dragged_spans(&spans, (0, 1920));
+            let mut predicted = drag.dragged_spans(&spans);
             predicted.sort_unstable();
             assert_eq!(notes(&clip), predicted, "{drag:?}");
         }

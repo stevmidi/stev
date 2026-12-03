@@ -299,9 +299,10 @@ impl Display {
             // lead selection) but toned down. The whole note body is the
             // selection indicator here (no separate border), so dimming it
             // rather than dropping it avoids the note reading as silently
-            // deselected. A note still held at the window's start is chased
-            // in there, so it is lit from the start on.
-            let lit_from = heard_from(shape.start_tick(), shape.end_tick(), window)
+            // deselected. Only the part that plays is lit: a note still held
+            // at the window's start is chased in there, and one still sounding
+            // at its end is released there.
+            let heard = heard_span(shape.start_tick(), shape.end_tick(), window)
                 .filter(|_| !shape.is_muted());
             let paint = |rect: Rect, scale: f32| {
                 if shape.is_selected() {
@@ -322,15 +323,15 @@ impl Display {
                     );
                 }
             };
-            self.paint_heard(note_rect, lit_from, paint);
+            self.paint_heard(note_rect, shape.end_tick(), heard, paint);
         }
 
         for ((start, end, note), muted) in dragged {
             let Some(note_rect) = self.note_bar_rect(geom, start, end, note) else {
                 continue;
             };
-            let lit_from = heard_from(start, end, window).filter(|_| !muted);
-            self.paint_heard(note_rect, lit_from, |rect, scale| {
+            let heard = heard_span(start, end, window).filter(|_| !muted);
+            self.paint_heard(note_rect, end, heard, |rect, scale| {
                 event_painter.rect_filled(
                     rect,
                     CornerRadius::ZERO,
@@ -359,26 +360,38 @@ impl Display {
         self.draw_lane_gutter(painter, geom);
     }
 
-    /// Paints `note_rect` through `paint` (rect, strength) in two parts:
-    /// silent before `lit_from` (the tick [`heard_from`] gives, `None` for a
-    /// note that never plays), lit from it. One `paint` per part, never one
-    /// over the other, so a translucent fill keeps its colour.
-    fn paint_heard(&self, note_rect: Rect, lit_from: Option<i32>, paint: impl Fn(Rect, f32)) {
-        let lit_x = lit_from.map_or(note_rect.max.x, |from| {
-            self.tick_to_x(from).clamp(note_rect.min.x, note_rect.max.x)
+    /// Paints `note_rect` (a note ending at `end_tick`) through `paint`
+    /// (rect, strength) in up to three parts: lit over `heard` (the span
+    /// [`heard_span`] gives, `None` for a note that never plays), silent
+    /// before and after it. One `paint` per part, never one over another, so
+    /// a translucent fill keeps its colour.
+    fn paint_heard(
+        &self,
+        note_rect: Rect,
+        end_tick: i32,
+        heard: Option<(i32, i32)>,
+        paint: impl Fn(Rect, f32),
+    ) {
+        let (min_x, max_x) = (note_rect.min.x, note_rect.max.x);
+        let (lit_start, lit_end) = heard.map_or((max_x, max_x), |(from, to)| {
+            let lit_start = self.tick_to_x(from).clamp(min_x, max_x);
+            // Heard to its own end: the bar's end, which a short note's
+            // minimum width may push past `end_tick`.
+            let lit_end = if to < end_tick {
+                self.tick_to_x(to).clamp(lit_start, max_x)
+            } else {
+                max_x
+            };
+            (lit_start, lit_end)
         });
-        if lit_x > note_rect.min.x {
-            paint(
-                Rect::from_min_max(note_rect.min, pos2(lit_x, note_rect.max.y)),
-                Self::SILENT_NOTE_SCALE,
-            );
-        }
-        if note_rect.max.x > lit_x {
-            paint(
-                Rect::from_min_max(pos2(lit_x, note_rect.min.y), note_rect.max),
-                1.0,
-            );
-        }
+        let part = |from: f32, to: f32, scale: f32| {
+            if to > from {
+                paint(Rect::from_x_y_ranges(from..=to, note_rect.y_range()), scale);
+            }
+        };
+        part(min_x, lit_start, Self::SILENT_NOTE_SCALE);
+        part(lit_start, lit_end, 1.0);
+        part(lit_end, max_x, Self::SILENT_NOTE_SCALE);
     }
 
     /// Screen rect of a note bar from `start` to `end` (event ticks) on row
@@ -485,8 +498,8 @@ impl Display {
             // A note held at the window's start is heard at this velocity, so
             // its bar stays lit though it stands outside the window — unless
             // it is muted, since a muted note is never chased in.
-            let lit = match heard_from(shape.start_tick(), shape.end_tick(), window) {
-                Some(from) => from == shape.start_tick() || !shape.is_muted(),
+            let lit = match heard_span(shape.start_tick(), shape.end_tick(), window) {
+                Some((from, _)) => from == shape.start_tick() || !shape.is_muted(),
                 None => false,
             };
             let bar_color = if !lit {
@@ -504,33 +517,38 @@ impl Display {
     }
 }
 
-/// Where a note from `start_tick` to `end_tick` starts to be heard in
-/// `window` (half-open): its own start when that lies in the window; the
-/// window's start when the note is still held there ([`held_at`]: playback
-/// chases it in, `050-undo-redo.md` § Invariants); `None` when it never
-/// plays. Muting is the caller's.
-fn heard_from(start_tick: i32, end_tick: i32, (start, end): (i32, i32)) -> Option<i32> {
-    if (start..end).contains(&start_tick) {
-        Some(start_tick)
+/// The part of a note from `start_tick` to `end_tick` heard in `window`
+/// (half-open), as `(from, to)`: from its own start when that lies in the
+/// window, or from the window's start when the note is still held there
+/// ([`held_at`]: playback chases it in, `050-undo-redo.md` § Invariants); to
+/// its own end, or the window's end, where playback releases it
+/// (`Track::tick`). `None` when it never plays. Muting is the caller's.
+fn heard_span(start_tick: i32, end_tick: i32, (start, end): (i32, i32)) -> Option<(i32, i32)> {
+    let from = if (start..end).contains(&start_tick) {
+        start_tick
     } else if held_at(start_tick, end_tick, start) && start < end {
-        Some(start)
+        start
     } else {
-        None
-    }
+        return None;
+    };
+    Some((from, end_tick.min(end)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::heard_from;
+    use super::heard_span;
 
     #[test]
     fn notes_starting_outside_the_half_open_window_are_silent() {
         let window = (960, 1920);
-        assert_eq!(heard_from(100, 200, window), None, "before the window");
-        assert_eq!(heard_from(960, 1000, window), Some(960), "at its start");
-        assert_eq!(heard_from(1919, 2000, window), Some(1919));
+        assert_eq!(heard_span(100, 200, window), None, "before the window");
         assert_eq!(
-            heard_from(1920, 2000, window),
+            heard_span(960, 1000, window),
+            Some((960, 1000)),
+            "at its start"
+        );
+        assert_eq!(
+            heard_span(1920, 2000, window),
             None,
             "at its end: half-open"
         );
@@ -541,16 +559,24 @@ mod tests {
     #[test]
     fn a_note_held_across_the_window_start_is_heard_from_it() {
         let window = (960, 1920);
-        assert_eq!(heard_from(950, 1100, window), Some(960));
+        assert_eq!(heard_span(950, 1100, window), Some((960, 1100)));
         assert_eq!(
-            heard_from(0, 3000, window),
-            Some(960),
-            "across the whole window"
-        );
-        assert_eq!(
-            heard_from(900, 960, window),
-            Some(960),
+            heard_span(900, 960, window),
+            Some((960, 960)),
             "released at the start, as chased"
+        );
+    }
+
+    /// A note still sounding at the window's end is released there, so it is
+    /// drawn lit only up to it.
+    #[test]
+    fn a_note_past_the_window_end_is_heard_up_to_it() {
+        let window = (960, 1920);
+        assert_eq!(heard_span(1900, 2000, window), Some((1900, 1920)));
+        assert_eq!(
+            heard_span(0, 3000, window),
+            Some((960, 1920)),
+            "across the whole window"
         );
     }
 }

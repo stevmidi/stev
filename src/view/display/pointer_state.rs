@@ -145,7 +145,7 @@ pub(super) struct NoteMouseDrag {
     /// point — before that a press is just a click.
     pub(super) dragging: bool,
     /// The drag so far, unclamped — its kind is the part pressed (the body
-    /// moves, an edge resizes); [`NoteDrag::dragged_spans`] clamps it.
+    /// moves, an edge resizes); [`NoteDrag::dragged_spans`] places the notes.
     pub(super) drag: NoteDrag,
     /// The pressed note's pitch last auditioned, so a move sounds each new
     /// pitch once.
