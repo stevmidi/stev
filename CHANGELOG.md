@@ -30,6 +30,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- The selected performance lane's header is tinted more faintly, so its lit
+  `Bar`/`½`/`Beat` and `Q` buttons stand out from it.
 - The arranger overview's view box is quieter: lit fully only while the
   pointer is on the strip or dragging it, and barely when the whole
   arrangement is on screen.

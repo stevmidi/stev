@@ -252,6 +252,10 @@ launch quantize, nothing else. Key files:
   arranger's backgrounds (`draw_performance_lane_row`,
   `rendering/performance_lane.rs`): the gutter (the accent tint and 4px marker
   while armed, and the key-length and `Q` chips), the lane fill and the keys.
+  The gutter's tint is the lane fill's 0.12 (`SELECTED_LANE_TINT`), not the
+  0.18 of a selected track's header: its lit chips are the accent too, and on
+  the stronger wash they read as a brighter patch of it rather than as
+  switches (2026-12-03).
 - **The gutter's key-length chip**: `Bar`, `½` and `Beat` as the segments of
   one chip from the track names' inset (`TRACK_HEADER_INNER_PAD_X`), clear of
   the marker, drawn as the track header's S/M buttons are

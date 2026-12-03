@@ -54,6 +54,11 @@ const HELD_KEY_WASH: f32 = 0.25;
 /// stands out inside it. Tune by eye.
 const KEYBED_WINDOW_WASH: f32 = 0.1;
 
+/// Strength of the accent tint over the gutter while the lane is selected:
+/// the lane fill's own (`lane_grid_fill`), under a selected track header's
+/// 0.18 so the lit chips stand out from it. Tune by eye in every palette.
+const SELECTED_LANE_TINT: f32 = 0.12;
+
 /// A control in the lane's gutter: a key-length chip's segment (`Bar`,
 /// `½`, `Beat`), which picks how far a key jumps, or the `Q`, which turns launch
 /// quantize on or off (`610-launch-quantize.md` § Turning it off). A click
@@ -96,8 +101,11 @@ impl Display {
         let accent = theme::accent();
 
         let column_right = self.content_origin_x() - Self::TRACK_COLUMN_GRID_GAP_X;
+        // Selected, the lane's own tint rather than the 0.18 a selected
+        // track's header takes: the lit chips are the accent too, and on the
+        // stronger wash they read as a brighter patch of it, not as switches.
         let gutter_fill = if armed {
-            accent.gamma_multiply(0.18)
+            accent.gamma_multiply(SELECTED_LANE_TINT)
         } else {
             theme::bg_panel().gamma_multiply(0.16)
         };
