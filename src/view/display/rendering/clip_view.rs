@@ -373,12 +373,19 @@ impl Display {
         paint: impl Fn(Rect, f32),
     ) {
         let (min_x, max_x) = (note_rect.min.x, note_rect.max.x);
+        // A split falls on a whole pixel, so the parts meet without a
+        // feathered seam between them.
         let (lit_start, lit_end) = heard.map_or((max_x, max_x), |(from, to)| {
-            let lit_start = self.tick_to_x(from).clamp(min_x, max_x);
+            let from_x = self.tick_to_x(from);
+            let lit_start = if from_x > min_x {
+                from_x.round().clamp(min_x, max_x)
+            } else {
+                min_x
+            };
             // Heard to its own end: the bar's end, which a short note's
             // minimum width may push past `end_tick`.
             let lit_end = if to < end_tick {
-                self.tick_to_x(to).clamp(lit_start, max_x)
+                self.tick_to_x(to).round().clamp(lit_start, max_x)
             } else {
                 max_x
             };
@@ -495,11 +502,12 @@ impl Display {
             } else {
                 note_color
             };
-            // A note held at the window's start is heard at this velocity, so
-            // its bar stays lit though it stands outside the window — unless
-            // it is muted, since a muted note is never chased in.
-            let lit = heard_span(shape.start_tick(), shape.end_tick(), window)
-                .is_some_and(|(from, _)| from == shape.start_tick() || !shape.is_muted());
+            let lit = velocity_bar_lit(
+                shape.start_tick(),
+                shape.end_tick(),
+                shape.is_muted(),
+                window,
+            );
             let bar_color = if !lit {
                 bar_color.gamma_multiply(Self::SILENT_NOTE_SCALE)
             } else {
@@ -512,5 +520,42 @@ impl Display {
                 bar_color,
             );
         }
+    }
+}
+
+/// Whether the velocity bar of a note from `start_tick` to `end_tick` is lit
+/// in `window`: when the note starts inside it, muted or not (as the bars
+/// always were), or when it is still held at the window's start and so heard
+/// at this velocity though the bar stands outside — unless muted, since
+/// playback never sounds a muted note.
+fn velocity_bar_lit(start_tick: i32, end_tick: i32, muted: bool, window: (i32, i32)) -> bool {
+    heard_span(start_tick, end_tick, window).is_some_and(|(from, _)| from == start_tick || !muted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::velocity_bar_lit;
+
+    const WINDOW: (i32, i32) = (960, 1920);
+
+    #[test]
+    fn a_bar_inside_the_window_is_lit_muted_or_not() {
+        assert!(velocity_bar_lit(1000, 1100, false, WINDOW));
+        assert!(velocity_bar_lit(1000, 1100, true, WINDOW));
+    }
+
+    #[test]
+    fn a_held_note_lights_its_bar_unless_muted() {
+        assert!(velocity_bar_lit(950, 1100, false, WINDOW));
+        assert!(!velocity_bar_lit(950, 1100, true, WINDOW));
+    }
+
+    #[test]
+    fn a_note_that_never_plays_dims_its_bar() {
+        assert!(
+            !velocity_bar_lit(100, 200, false, WINDOW),
+            "before the window"
+        );
+        assert!(!velocity_bar_lit(1920, 2000, false, WINDOW), "after it");
     }
 }

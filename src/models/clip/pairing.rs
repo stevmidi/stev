@@ -31,7 +31,9 @@ pub(crate) fn held_at(on_tick: i32, off_tick: i32, tick: i32) -> bool {
 /// window, or from the window's start when the note is still held there
 /// ([`held_at`]: playback chases it in, `050-undo-redo.md` § Invariants); to
 /// its own end, or the window's end, where playback releases it
-/// (`Track::tick`). `None` when it never plays. Muting is the caller's; the clip
+/// (`Track::tick`). `None` when it never plays. Muting is the caller's:
+/// playback drops a muted note's events, a chased `NoteOn` too, in
+/// `Sequencer::tick` (`050-undo-redo.md`, `MuteSelectedEventsEdit`). The clip
 /// view lights only this part of a note.
 pub(crate) fn heard_span(
     start_tick: i32,
