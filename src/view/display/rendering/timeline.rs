@@ -384,11 +384,14 @@ impl Display {
     /// arranger has the focus) — reads as two arrows
     /// pointing inward from its bounds, with each arrow's flat vertical edge
     /// sitting exactly on its snapped boundary tick. Both states
-    /// are bottom-anchored flush on the strip-bottom groove seam, capping the
-    /// top of the in-lane playhead line that descends from the same point:
-    /// their vertical edges span the full `REGION_BAND_H` — exactly the bar
-    /// tick's and loop-region band's height — so every marker in the strip
-    /// reads at the same scale regardless of which state is showing.
+    /// are bottom-anchored: in the arranger on the marker strip's floor
+    /// (`marker_strip_floor`), the bottom of the ruler, where the marker
+    /// flags stand too (drawn after them, so a triangle shows over a flag);
+    /// in the clip view, which has no marker strip, on the timeline strip's
+    /// bottom. Their vertical edges span the full `REGION_BAND_H` — exactly
+    /// the bar tick's and loop-region band's height — so every marker in
+    /// the strip reads at the same scale regardless of which state is
+    /// showing.
     pub(super) fn draw_time_selection(&self, painter: &Painter, rect: Rect) {
         /// Height of the marker triangles — the region band's height, shared
         /// with the bar ticks and loop-region band so every timeline marker
@@ -399,10 +402,12 @@ impl Display {
 
         let content_x = self.content_origin_x();
         let content_right = self.content_right_x();
-        // Bottom-anchored flush on the strip-bottom groove seam, where the
-        // in-lane playhead line descends from and the region band's bottom
-        // edge sits — every marker below shares this baseline.
-        let base = rect.min.y + self.timeline_top() + Self::TIMELINE_H;
+        // Bottom-anchored: the arranger's on the marker strip's floor, with
+        // the flags; the clip view's on its timeline strip's bottom.
+        let base = match self.active_pane() {
+            Pane::Arranger => self.marker_strip_floor(rect, painter.pixels_per_point()),
+            Pane::Clip => rect.min.y + self.timeline_top() + Self::TIMELINE_H,
+        };
         let top = base - MARKER_H;
         let mid_y = base - MARKER_H * 0.5;
         let accent = theme::accent();

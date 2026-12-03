@@ -1071,9 +1071,9 @@ impl Display {
         }
         self.draw_timeline(painter, rect);
         self.draw_region(painter, rect);
-        self.draw_time_selection(painter, rect);
 
         if let Some(geom) = &note_geom {
+            self.draw_time_selection(painter, rect);
             self.draw_clip_view(painter, rect, geom);
             self.draw_cursor_line(painter, rect);
             self.draw_playhead(painter, rect);
@@ -1081,6 +1081,8 @@ impl Display {
         }
 
         self.draw_marker_flags(painter, rect);
+        // Over the flags: the triangles stand on the same floor.
+        self.draw_time_selection(painter, rect);
         self.draw_overview(painter, rect);
 
         // What is drawn in the track lanes is clipped to their viewport, so

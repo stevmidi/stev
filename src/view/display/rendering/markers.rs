@@ -4,7 +4,8 @@
 //! lanes' groove seam, with a quiet `Marker` label in the track column
 //! beside it. Each marker is a small flag at its tick, its left edge on the
 //! tick as the cursor triangle's is, showing its number and its name if it
-//! has one (`2 Chorus`); the marker selected while the strip has the
+//! has one (`2 Chorus`), standing on the strip's floor beside the cursor
+//! triangle (`marker_strip_floor`); the marker selected while the strip has the
 //! keyboard is drawn in `accent`, and one held in a drag where it would
 //! land. The lanes' grid lines run through the strip under the flags;
 //! nothing of the strip is drawn down through the lanes. The flag hit test
@@ -102,6 +103,15 @@ impl Display {
         (top, top + layout.markers_h)
     }
 
+    /// The marker strip's floor on screen: its seam's top edge, in whole
+    /// pixels. The flags stand on it, and so do the arranger's cursor
+    /// triangle and range arrows (`draw_time_selection`), so the header's
+    /// markers all share one baseline at the bottom of the ruler.
+    pub(super) fn marker_strip_floor(&self, rect: Rect, ppp: f32) -> f32 {
+        let (top, bottom) = self.marker_strip_span(rect);
+        seam_inset_band(top, bottom, ARRANGER_LANE_SEAM_W / 2.0, ppp).1
+    }
+
     /// Draws the marker strip's flags, from `draw_pane` after `draw_timeline`
     /// so they sit over the grid lines it draws through the strip.
     pub(super) fn draw_marker_flags(&self, painter: &Painter, rect: Rect) {
@@ -110,12 +120,10 @@ impl Display {
         let ppp = painter.pixels_per_point();
         // Every label starts with its number, so one digit's ink sets every
         // flag's height: the ink and `LABEL_PAD_Y` above and below it, in
-        // whole pixels, centred between the strip's top (no seam: it runs
-        // on from the ruler) and its own seam's top edge.
+        // whole pixels, standing on its own seam's top edge.
         let ink = ink_span(&painter.layout_no_wrap("1".to_owned(), font.clone(), theme::fg()));
-        let (_, free_bottom) = seam_inset_band(top, bottom, ARRANGER_LANE_SEAM_W / 2.0, ppp);
-        let free = ((top * ppp).round() / ppp, free_bottom);
-        let (flag_top, flag_bottom) = flag_span(free, ink.1 - ink.0, ppp);
+        let (flag_top, flag_bottom) =
+            flag_span(self.marker_strip_floor(rect, ppp), ink.1 - ink.0, ppp);
         let label_y = flag_top + (LABEL_PAD_Y * ppp).round() / ppp - ink.0;
         let content = Rect::from_x_y_ranges(
             self.content_origin_x()..=self.content_right_x(),
@@ -246,15 +254,14 @@ pub(super) fn ink_span(galley: &Galley) -> (f32, f32) {
 
 /// A flag's `(top, bottom)` around ink `ink_h` tall: `LABEL_PAD_Y` above and
 /// below it, each in whole pixels, so the label has exactly as much room
-/// above as below, centred in `free` (the strip between its seams, whole
-/// pixels). Where the two can't both be even, the room left over is a pixel
-/// more below the flag than above: the label's own padding wins.
-fn flag_span(free: (f32, f32), ink_h: f32, ppp: f32) -> (f32, f32) {
+/// above as below, standing on `bottom` (the top edge of the strip's seam,
+/// snapped to a whole pixel), so the flag rests on the groove rather than
+/// floating in the strip.
+fn flag_span(bottom: f32, ink_h: f32, ppp: f32) -> (f32, f32) {
     let pad = (LABEL_PAD_Y * ppp).round();
     let height = (ink_h * ppp).round() + 2.0 * pad;
-    let (free_top, free_bottom) = ((free.0 * ppp).round(), (free.1 * ppp).round());
-    let top = free_top + ((free_bottom - free_top - height) / 2.0).floor();
-    (top / ppp, (top + height) / ppp)
+    let bottom = (bottom * ppp).round();
+    ((bottom - height) / ppp, bottom / ppp)
 }
 
 /// `order` with `number` moved (or added) to its end: on top.
@@ -407,15 +414,16 @@ mod tests {
         }
     }
 
-    /// 9px of digits at 1x in 18px between the seams: the flag is the ink
-    /// and 2px either side, the leftover pixel below it.
+    /// 9px of digits at 1x: the flag is the ink and 2px either side,
+    /// standing on the seam's top edge.
     #[test]
-    fn a_flag_pads_its_label_evenly() {
-        let (top, bottom) = flag_span((12.0, 30.0), 9.0, 1.0);
-        assert_eq!((top, bottom), (14.0, 27.0));
+    fn a_flag_stands_on_the_seam() {
+        let (top, bottom) = flag_span(30.0, 9.0, 1.0);
+        assert_eq!((top, bottom), (17.0, 30.0));
         assert_eq!(bottom - top - 9.0, 2.0 * LABEL_PAD_Y);
-        // At 2x every span is whole pixels too.
-        let (top, bottom) = flag_span((12.0, 30.5), 9.0, 2.0);
+        // At 2x the seam's edge snaps to a whole pixel, and so does the top.
+        let (top, bottom) = flag_span(30.3, 9.0, 2.0);
+        assert_eq!(bottom, 30.5);
         assert_eq!((top * 2.0).fract(), 0.0);
         assert_eq!(bottom - top, 13.0);
     }
