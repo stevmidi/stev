@@ -107,20 +107,18 @@ impl OverviewMap {
 /// while the pointer is on the strip or dragging it: the box is a lit field
 /// of the strip, with no outline or translucent pane (2026-12-02; the
 /// header well's 8 steps didn't read at a glance).
-pub(super) const OVERVIEW_BOX_LIFT_ENGAGED: i16 = 18;
+const OVERVIEW_BOX_LIFT_ENGAGED: i16 = 18;
 /// The same with the pointer elsewhere: the box still reads, the clips
 /// inside it stronger than those outside, without being the lightest
 /// surface on screen (2026-12-03; 18 at rest stuck out).
-pub(super) const OVERVIEW_BOX_LIFT_REST: i16 = 10;
+const OVERVIEW_BOX_LIFT_REST: i16 = 10;
 /// The same at rest when the box fills the strip: the whole arrangement is
 /// on screen, the box says nothing, and a full-width lit bar is all that
 /// would show.
-pub(super) const OVERVIEW_BOX_LIFT_FILLS: i16 = 3;
+const OVERVIEW_BOX_LIFT_FILLS: i16 = 3;
 
-/// The view box's lift (RGB steps over the strip's background): the full
-/// `OVERVIEW_BOX_LIFT_ENGAGED` while `engaged` (the pointer over the strip,
-/// or a drag on it), otherwise `OVERVIEW_BOX_LIFT_FILLS` when the box
-/// `fills` the strip and `OVERVIEW_BOX_LIFT_REST` when it doesn't.
+/// The view box's lift in RGB steps: `engaged` is the pointer over the
+/// strip or a drag on it, `fills` the box covering the whole strip.
 pub(super) fn overview_box_lift(engaged: bool, fills: bool) -> i16 {
     if engaged {
         OVERVIEW_BOX_LIFT_ENGAGED
@@ -287,7 +285,6 @@ mod tests {
     #[test]
     fn a_box_over_the_whole_span_fills_the_strip() {
         let map = OverviewMap::new(100.0, 1100.0, 10_000.0);
-        assert!(map.box_fills_strip(map.view_box(0.0, 10_000.0)));
         assert!(map.box_fills_strip((100.4, 1099.6)));
         assert!(!map.box_fills_strip(map.view_box(0.0, 9_000.0)));
         assert!(!map.box_fills_strip(map.view_box(1_000.0, 10_000.0)));

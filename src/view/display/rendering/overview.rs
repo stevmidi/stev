@@ -73,10 +73,10 @@ impl Display {
         let ppp = painter.pixels_per_point();
         let snap = |x: f32| (x * ppp).round() / ppp;
         let (view_start, view_end) = self.arranger_view_ticks();
-        let view_box = map.view_box(view_start, view_end);
-        let box_x = (snap(view_box.0), snap(view_box.1));
+        let (box_left, box_right) = map.view_box(view_start, view_end);
+        let box_x = (snap(box_left), snap(box_right));
         let engaged = self.gesture.overview_hover || self.gesture.overview_drag.is_some();
-        let lift = overview_box_lift(engaged, map.box_fills_strip(view_box));
+        let lift = overview_box_lift(engaged, map.box_fills_strip((box_left, box_right)));
         let box_bg = shifted_rgb(strip_bg, lift);
         painter.rect_filled(
             Rect::from_min_max(
