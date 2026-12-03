@@ -94,6 +94,41 @@ impl OverviewMap {
         let left = left.max(self.left).min(strip_right - OVERVIEW_MIN_BOX_PX);
         (left, right.min(strip_right).max(left + OVERVIEW_MIN_BOX_PX))
     }
+
+    /// Whether the view box `(box_left, box_right)` (as `view_box` gives
+    /// it, maybe snapped to whole pixels) covers the whole strip, to within
+    /// half a point: the whole arrangement is on screen.
+    pub(super) fn box_fills_strip(&self, (box_left, box_right): (f32, f32)) -> bool {
+        box_left <= self.left + 0.5 && box_right >= self.left + self.width - 0.5
+    }
+}
+
+/// How many RGB steps the strip's background is lifted under the view box
+/// while the pointer is on the strip or dragging it: the box is a lit field
+/// of the strip, with no outline or translucent pane (2026-12-02; the
+/// header well's 8 steps didn't read at a glance).
+pub(super) const OVERVIEW_BOX_LIFT_ENGAGED: i16 = 18;
+/// The same with the pointer elsewhere: the box still reads, the clips
+/// inside it stronger than those outside, without being the lightest
+/// surface on screen (2026-12-03; 18 at rest stuck out).
+pub(super) const OVERVIEW_BOX_LIFT_REST: i16 = 10;
+/// The same at rest when the box fills the strip: the whole arrangement is
+/// on screen, the box says nothing, and a full-width lit bar is all that
+/// would show.
+pub(super) const OVERVIEW_BOX_LIFT_FILLS: i16 = 3;
+
+/// The view box's lift (RGB steps over the strip's background): the full
+/// `OVERVIEW_BOX_LIFT_ENGAGED` while `engaged` (the pointer over the strip,
+/// or a drag on it), otherwise `OVERVIEW_BOX_LIFT_FILLS` when the box
+/// `fills` the strip and `OVERVIEW_BOX_LIFT_REST` when it doesn't.
+pub(super) fn overview_box_lift(engaged: bool, fills: bool) -> i16 {
+    if engaged {
+        OVERVIEW_BOX_LIFT_ENGAGED
+    } else if fills {
+        OVERVIEW_BOX_LIFT_FILLS
+    } else {
+        OVERVIEW_BOX_LIFT_REST
+    }
 }
 
 /// Most rows the overview splits its strip into. More tracks than this share
@@ -238,6 +273,25 @@ pub(super) struct OverviewDrag {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_box_is_lit_fully_only_while_engaged() {
+        assert_eq!(overview_box_lift(true, false), OVERVIEW_BOX_LIFT_ENGAGED);
+        assert_eq!(overview_box_lift(true, true), OVERVIEW_BOX_LIFT_ENGAGED);
+        assert_eq!(overview_box_lift(false, false), OVERVIEW_BOX_LIFT_REST);
+        assert_eq!(overview_box_lift(false, true), OVERVIEW_BOX_LIFT_FILLS);
+        const { assert!(OVERVIEW_BOX_LIFT_FILLS < OVERVIEW_BOX_LIFT_REST) };
+        const { assert!(OVERVIEW_BOX_LIFT_REST < OVERVIEW_BOX_LIFT_ENGAGED) };
+    }
+
+    #[test]
+    fn a_box_over_the_whole_span_fills_the_strip() {
+        let map = OverviewMap::new(100.0, 1100.0, 10_000.0);
+        assert!(map.box_fills_strip(map.view_box(0.0, 10_000.0)));
+        assert!(map.box_fills_strip((100.4, 1099.6)));
+        assert!(!map.box_fills_strip(map.view_box(0.0, 9_000.0)));
+        assert!(!map.box_fills_strip(map.view_box(1_000.0, 10_000.0)));
+    }
 
     #[test]
     fn only_the_arranger_has_an_overview() {

@@ -10,7 +10,8 @@
 use egui::{Color32, CornerRadius, Painter, Rect, Stroke, pos2};
 
 use crate::view::display::overview::{
-    overview_block_x, overview_block_y, overview_row, overview_split, overview_track_row,
+    overview_block_x, overview_block_y, overview_box_lift, overview_row, overview_split,
+    overview_track_row,
 };
 
 use super::*;
@@ -23,10 +24,6 @@ const CLIP_STRENGTH: f32 = 0.7;
 const OUTSIDE_CLIP_STRENGTH: f32 = 0.25;
 /// A muted clip's strength, inside and outside the view box.
 const MUTED_CLIP_STRENGTH: f32 = 0.2;
-/// How many RGB steps the strip's background is lifted inside the view box:
-/// the box is a lit field of the strip, with no outline or translucent pane
-/// (2026-12-02; the header well's 8 steps didn't read at a glance).
-const BOX_LIFT: i16 = 18;
 /// Gap between the strip's top (the pane's focus edge, `focus_edge_y`) and
 /// the view box: the box touching the edge read as one shape. The
 /// groove's width, so the box sits evenly in the strip.
@@ -66,17 +63,21 @@ impl Display {
         let strip = Rect::from_min_max(pos2(left, top), pos2(rect.max.x, bottom));
         let painter = painter.with_clip_rect(strip.intersect(painter.clip_rect()));
         let strip_bg = theme::bg_timeline();
-        let box_bg = shifted_rgb(strip_bg, BOX_LIFT);
         painter.rect_filled(strip, CornerRadius::ZERO, strip_bg);
 
         // The view box's x span, held inside the strip, its edges on whole
         // pixels: the clips split at it. Inset from the strip's top, so it
-        // doesn't run into the pane's focus edge right above it.
+        // doesn't run into the pane's focus edge right above it. Lit fully
+        // only while the pointer is on the strip or dragging it, and barely
+        // when it fills the strip (`overview_box_lift`).
         let ppp = painter.pixels_per_point();
         let snap = |x: f32| (x * ppp).round() / ppp;
         let (view_start, view_end) = self.arranger_view_ticks();
-        let (box_left, box_right) = map.view_box(view_start, view_end);
-        let box_x = (snap(box_left), snap(box_right));
+        let view_box = map.view_box(view_start, view_end);
+        let box_x = (snap(view_box.0), snap(view_box.1));
+        let engaged = self.gesture.overview_hover || self.gesture.overview_drag.is_some();
+        let lift = overview_box_lift(engaged, map.box_fills_strip(view_box));
+        let box_bg = shifted_rgb(strip_bg, lift);
         painter.rect_filled(
             Rect::from_min_max(
                 pos2(box_x.0, top + BOX_INSET_TOP),
