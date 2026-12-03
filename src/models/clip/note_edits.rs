@@ -346,23 +346,29 @@ impl Clip {
             .collect()
     }
 
-    /// `⌘/Ctrl+D` in the clip view: copies of the selected notes, pasted
-    /// ([`pasted_notes`](Self::pasted_notes)) `shift` ticks later — the
-    /// length of the time span a piano-roll marquee leaves, so the notes keep
-    /// their place in it — or, with none, flush after the selection, the
-    /// earliest copy at the latest selected end. Empty with nothing selected.
+    /// `⌘/Ctrl+D` in the clip view: copies of the selected notes
+    /// ([`note_copies`](Self::note_copies)) `shift` ticks later — the length
+    /// of the time span a piano-roll marquee leaves, so the notes keep their
+    /// place in it — or, with none, flush after the selection, the earliest
+    /// copy at the latest selected end. Every copy is kept whole, past the
+    /// window's end too, where it is drawn dimmed and doesn't play: the
+    /// keyboard twin of a ⌥-drag copy, not a paste (2026-12-03; until then a
+    /// copy starting past the window was dropped and the rest trimmed at it,
+    /// as [`pasted_notes`](Self::pasted_notes) does). Empty with nothing
+    /// selected.
     pub(crate) fn duplicated_notes(&self, shift: Option<i32>) -> Vec<(Event, Event)> {
-        let copied = self.copy_selected_notes();
-        let first_start = self
-            .note_on_indices(self.event_selection.ids())
-            .iter()
-            .map(|&on_idx| self.events[on_idx].tick())
-            .min();
-        let span = copied.iter().map(|note| note.offset + note.length).max();
-        let (Some(first_start), Some(span)) = (first_start, span) else {
+        let mut copies = self.note_copies(self.event_selection.ids());
+        let first_start = copies.iter().map(|(on, _)| on.tick()).min();
+        let last_end = copies.iter().map(|(_, off)| off.tick()).max();
+        let (Some(first_start), Some(last_end)) = (first_start, last_end) else {
             return Vec::new();
         };
-        self.pasted_notes(first_start + shift.unwrap_or(span), &copied)
+        let delta = shift.unwrap_or(last_end - first_start);
+        for (note_on, note_off) in &mut copies {
+            note_on.set_tick(note_on.tick() + delta);
+            note_off.set_tick(note_off.tick() + delta);
+        }
+        copies
     }
 
     /// New note pairs for [`insert_notes`](Self::insert_notes): `notes` with
@@ -834,6 +840,25 @@ mod tests {
                 (1200, 1440, 60),
                 (1440, 1920, 61),
                 (1500, 1600, 62),
+            ]
+        );
+    }
+
+    /// A copy past the window's end is kept whole, as a ⌥-drag copy is,
+    /// rather than dropped or trimmed as a paste is.
+    #[test]
+    fn duplicate_keeps_copies_past_the_window_end_whole() {
+        let (mut clip, ids) = clip_with(&[(960, 1440, 60), (1440, 1800, 62)]);
+        clip.restore_event_selection(&ids);
+        let duplicated = clip.duplicated_notes(None);
+        clip.insert_notes(duplicated);
+        assert_eq!(
+            notes(&clip),
+            vec![
+                (960, 1440, 60),
+                (1440, 1800, 62),
+                (1800, 2280, 60),
+                (2280, 2640, 62),
             ]
         );
     }
