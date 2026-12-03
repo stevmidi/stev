@@ -32,7 +32,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 - The arranger's cursor triangle, range arrows and marker flags all stand
   on the bottom of the ruler, just above the performance lane, instead of
-  hanging in the middle of it.
+  hanging in the middle of it. The cursor line and the playhead start there
+  too.
 - The selected performance lane's header is tinted more faintly, so its lit
   `Bar`/`½`/`Beat` and `Q` buttons stand out from it.
 - The arranger overview's view box is quieter: lit fully only while the

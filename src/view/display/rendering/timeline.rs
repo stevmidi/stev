@@ -370,6 +370,19 @@ impl Display {
         )
     }
 
+    /// The header's baseline on screen: where the cursor triangle and range
+    /// arrows stand (`draw_time_selection`) and the cursor line and the
+    /// playhead start (`draw_lane_vline`), so each line hangs from the
+    /// triangle's foot. In the arranger the marker strip's floor, where the
+    /// flags stand too; in the clip view, which has no marker strip, the
+    /// timeline strip's bottom.
+    pub(super) fn time_marker_base(&self, rect: Rect, ppp: f32) -> f32 {
+        match self.active_pane() {
+            Pane::Arranger => self.marker_strip_floor(rect, ppp),
+            Pane::Clip => rect.min.y + self.timeline_top() + Self::TIMELINE_H,
+        }
+    }
+
     /// Draws the time-position markers in the timeline strip.
     ///
     /// With no range selected this marks the cursor with a single right-pointing
@@ -384,11 +397,11 @@ impl Display {
     /// arranger has the focus) — reads as two arrows
     /// pointing inward from its bounds, with each arrow's flat vertical edge
     /// sitting exactly on its snapped boundary tick. Both states
-    /// are bottom-anchored: in the arranger on the marker strip's floor
-    /// (`marker_strip_floor`), the bottom of the ruler, where the marker
-    /// flags stand too (drawn after them, so a triangle shows over a flag);
-    /// in the clip view, which has no marker strip, on the timeline strip's
-    /// bottom. Their vertical edges span the full `REGION_BAND_H` — exactly
+    /// are bottom-anchored on `time_marker_base`: in the arranger the marker
+    /// strip's floor, the bottom of the ruler, where the marker flags stand
+    /// too (drawn after them, so a triangle shows over a flag); in the clip
+    /// view, which has no marker strip, the timeline strip's bottom. The
+    /// cursor line and the playhead start there too. Their vertical edges span the full `REGION_BAND_H` — exactly
     /// the bar tick's and loop-region band's height — so every marker in
     /// the strip reads at the same scale regardless of which state is
     /// showing.
@@ -402,12 +415,7 @@ impl Display {
 
         let content_x = self.content_origin_x();
         let content_right = self.content_right_x();
-        // Bottom-anchored: the arranger's on the marker strip's floor, with
-        // the flags; the clip view's on its timeline strip's bottom.
-        let base = match self.active_pane() {
-            Pane::Arranger => self.marker_strip_floor(rect, painter.pixels_per_point()),
-            Pane::Clip => rect.min.y + self.timeline_top() + Self::TIMELINE_H,
-        };
+        let base = self.time_marker_base(rect, painter.pixels_per_point());
         let top = base - MARKER_H;
         let mid_y = base - MARKER_H * 0.5;
         let accent = theme::accent();

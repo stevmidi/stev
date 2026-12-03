@@ -647,8 +647,9 @@ impl Display {
     }
 
     /// Strokes a full-height line down the lanes at `tick` (at the frame's
-    /// render scroll), skipped when its screen-x has scrolled into the left
-    /// gutter or off the right edge.
+    /// render scroll), from the header's baseline (`time_marker_base`), so
+    /// it hangs from the cursor triangle's foot; skipped when its screen-x
+    /// has scrolled into the left gutter or off the right edge.
     fn draw_lane_vline(&self, painter: &Painter, rect: Rect, tick: i32, stroke: Stroke) {
         let x = (tick as f32 * self.pixels_per_tick() + self.content_origin_x()
             - self.render_scroll_x())
@@ -656,7 +657,7 @@ impl Display {
         if !self.content_x_on_screen(x) {
             return;
         }
-        let y_top = rect.min.y + self.timeline_top() + Self::TIMELINE_H;
+        let y_top = self.time_marker_base(rect, painter.pixels_per_point());
         let y_bottom = rect.min.y + self.track_area_bottom();
         painter.vline(x, y_top..=y_bottom, stroke);
     }
