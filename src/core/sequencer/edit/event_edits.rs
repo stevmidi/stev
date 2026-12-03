@@ -340,8 +340,7 @@ impl InsertNotesEdit {
 
     /// `⌘/Ctrl+D`: copies of the selected notes one duplicate `span` length
     /// later, or flush after the selection with none
-    /// ([`Clip::duplicated_notes`], kept whole past the window's end). `None`
-    /// with nothing selected.
+    /// ([`Clip::duplicated_notes`]). `None` with nothing selected.
     pub(crate) fn duplicating_selection(
         sequencer: &Sequencer,
         span: Option<(i32, i32)>,

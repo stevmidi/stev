@@ -288,9 +288,8 @@ impl Clip {
         (note_on, note_off)
     }
 
-    /// Adds the notes `(note_on, note_off)` (built by
-    /// [`new_note`](Self::new_note) or [`pasted_notes`](Self::pasted_notes)),
-    /// resolving same-pitch overlaps with them.
+    /// Adds the notes `(note_on, note_off)`, resolving same-pitch overlaps
+    /// with them.
     pub(crate) fn insert_notes(&mut self, notes: impl IntoIterator<Item = (Event, Event)>) {
         let pairing = self.pair_note_events();
         let mut spans = self.note_spans(&pairing);
@@ -351,19 +350,17 @@ impl Clip {
     /// of the time span a piano-roll marquee leaves, so the notes keep their
     /// place in it — or, with none, flush after the selection, the earliest
     /// copy at the latest selected end. Every copy is kept whole, past the
-    /// window's end too, where it is drawn dimmed and doesn't play: the
-    /// keyboard twin of a ⌥-drag copy, not a paste (2026-12-03; until then a
-    /// copy starting past the window was dropped and the rest trimmed at it,
-    /// as [`pasted_notes`](Self::pasted_notes) does). Empty with nothing
-    /// selected.
+    /// window's end too (drawn dimmed, not played), as a ⌥-drag copy is.
+    /// Empty with nothing selected.
     pub(crate) fn duplicated_notes(&self, shift: Option<i32>) -> Vec<(Event, Event)> {
         let mut copies = self.note_copies(self.event_selection.ids());
-        let first_start = copies.iter().map(|(on, _)| on.tick()).min();
-        let last_end = copies.iter().map(|(_, off)| off.tick()).max();
-        let (Some(first_start), Some(last_end)) = (first_start, last_end) else {
-            return Vec::new();
-        };
-        let delta = shift.unwrap_or(last_end - first_start);
+        let delta = shift.unwrap_or_else(|| {
+            let first_start = copies.iter().map(|(on, _)| on.tick()).min();
+            let last_end = copies.iter().map(|(_, off)| off.tick()).max();
+            last_end
+                .zip(first_start)
+                .map_or(0, |(end, start)| end - start)
+        });
         for (note_on, note_off) in &mut copies {
             note_on.set_tick(note_on.tick() + delta);
             note_off.set_tick(note_off.tick() + delta);
@@ -397,7 +394,8 @@ impl Clip {
     /// skipped) exactly where they are — start, end, pitch, velocity and
     /// mute — as `(note_on, note_off)` with fresh ids: what a ⌥-drag leaves
     /// behind ([`apply_note_drag`](Self::apply_note_drag),
-    /// `archive/460-copy-drag.md` § Phase 2).
+    /// `archive/460-copy-drag.md` § Phase 2), and what
+    /// [`duplicated_notes`](Self::duplicated_notes) moves on.
     pub(crate) fn note_copies(&self, event_ids: &[Uuid]) -> Vec<(Event, Event)> {
         let pairing = self.pair_note_events();
         self.note_on_indices(event_ids)
