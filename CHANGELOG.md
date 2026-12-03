@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-03
+
 ### Added
 
 - `Esc` on the performance lane drops the run so far and playback carries on:
@@ -71,7 +73,6 @@ Breaking entries are marked **Breaking** and say what to do about them.
   moves to its start and the clip panel shows it, as after an ⌥-drag copy.
   The cursor used to stay on the original, and the clip panel said "No clip
   at the cursor".
-
 - A note moved with the arrow keys through another note of the same pitch no
   longer takes that note's end with it. The piano roll kept drawing both notes
   as they were, but one of them played on, and merging the clip showed it
