@@ -56,6 +56,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Fixed
 
+- In the clip view, a note that starts just before the clip's window and is
+  still held at its start (played a hair early) is drawn lit from the start,
+  with its velocity bar lit, since it plays from there. It used to be drawn
+  dimmed as if it were silent.
 - `⌘/Ctrl+D` and `⇧⌘/Ctrl+D` in the arranger select the copy: the cursor
   moves to its start and the clip panel shows it, as after an ⌥-drag copy.
   The cursor used to stay on the original, and the clip panel said "No clip

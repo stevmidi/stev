@@ -299,29 +299,41 @@ impl Display {
             // lead selection) but toned down. The whole note body is the
             // selection indicator here (no separate border), so dimming it
             // rather than dropping it avoids the note reading as silently
-            // deselected.
-            let mute_scale = if shape.is_muted() || is_outside_window(shape.start_tick(), window) {
-                Self::SILENT_NOTE_SCALE
-            } else {
-                1.0
+            // deselected. A note still held at the window's start is chased
+            // in there, so it is lit from the start on.
+            let heard_from = (!shape.is_muted())
+                .then(|| heard_from(shape.start_tick(), shape.end_tick(), window))
+                .flatten();
+            let paint = |rect: Rect, scale: f32| {
+                if shape.is_selected() {
+                    event_painter.rect_filled(
+                        rect,
+                        CornerRadius::ZERO,
+                        theme::accent().gamma_multiply(scale),
+                    );
+                } else {
+                    // Solid base so grid lines never bleed through.
+                    event_painter.rect_filled(rect, CornerRadius::ZERO, theme::bg_panel());
+                    // Velocity-driven tint layer: pianissimo ~30%, fortissimo ~95%.
+                    let vel_alpha = (0.30 + (shape.velocity() as f32 / 127.0) * 0.65) * scale;
+                    event_painter.rect_filled(
+                        rect,
+                        CornerRadius::ZERO,
+                        note_color.gamma_multiply(vel_alpha),
+                    );
+                }
             };
-
-            if shape.is_selected() {
-                event_painter.rect_filled(
-                    note_rect,
-                    CornerRadius::ZERO,
-                    theme::accent().gamma_multiply(mute_scale),
-                );
-            } else {
-                // Solid base so grid lines never bleed through.
-                event_painter.rect_filled(note_rect, CornerRadius::ZERO, theme::bg_panel());
-                // Velocity-driven tint layer: pianissimo ~30%, fortissimo ~95%.
-                let vel_alpha = (0.30 + (shape.velocity() as f32 / 127.0) * 0.65) * mute_scale;
-                event_painter.rect_filled(
-                    note_rect,
-                    CornerRadius::ZERO,
-                    note_color.gamma_multiply(vel_alpha),
-                );
+            match heard_from {
+                Some(from) if from == shape.start_tick() => paint(note_rect, 1.0),
+                Some(from) => {
+                    paint(note_rect, Self::SILENT_NOTE_SCALE);
+                    if let Some(lit) =
+                        self.note_bar_rect(geom, from, shape.end_tick(), shape.note_number())
+                    {
+                        paint(lit, 1.0);
+                    }
+                }
+                None => paint(note_rect, Self::SILENT_NOTE_SCALE),
             }
         }
 
@@ -329,16 +341,24 @@ impl Display {
             let Some(note_rect) = self.note_bar_rect(geom, start, end, note) else {
                 continue;
             };
-            let scale = if muted || is_outside_window(start, window) {
-                Self::SILENT_NOTE_SCALE
-            } else {
-                1.0
+            let heard_from = (!muted).then(|| heard_from(start, end, window)).flatten();
+            let paint = |rect: Rect, scale: f32| {
+                event_painter.rect_filled(
+                    rect,
+                    CornerRadius::ZERO,
+                    theme::accent().gamma_multiply(scale),
+                );
             };
-            event_painter.rect_filled(
-                note_rect,
-                CornerRadius::ZERO,
-                theme::accent().gamma_multiply(scale),
-            );
+            match heard_from {
+                Some(from) if from == start => paint(note_rect, 1.0),
+                Some(from) => {
+                    paint(note_rect, Self::SILENT_NOTE_SCALE);
+                    if let Some(lit) = self.note_bar_rect(geom, from, end, note) {
+                        paint(lit, 1.0);
+                    }
+                }
+                None => paint(note_rect, Self::SILENT_NOTE_SCALE),
+            }
         }
 
         self.draw_event_marquee(painter, geom);
@@ -462,7 +482,9 @@ impl Display {
             } else {
                 note_color
             };
-            let bar_color = if is_outside_window(shape.start_tick(), window) {
+            // A note held at the window's start is heard at this velocity, so
+            // its bar stays lit though it stands outside the window.
+            let bar_color = if heard_from(shape.start_tick(), shape.end_tick(), window).is_none() {
                 bar_color.gamma_multiply(Self::SILENT_NOTE_SCALE)
             } else {
                 bar_color
@@ -477,22 +499,50 @@ impl Display {
     }
 }
 
-/// Whether a note starting at `start_tick` lies outside `window` (half-open)
-/// and so never plays.
-fn is_outside_window(start_tick: i32, (start, end): (i32, i32)) -> bool {
-    !(start..end).contains(&start_tick)
+/// Where a note from `start_tick` to `end_tick` starts to be heard in
+/// `window` (half-open): its own start when that lies in the window; the
+/// window's start when the note is still held there, since playback chases a
+/// note in flight at a clip's start (`Clip::chased_note_ons_at`,
+/// `050-undo-redo.md` § Invariants); `None` when it never plays. Muting is
+/// the caller's.
+fn heard_from(start_tick: i32, end_tick: i32, (start, end): (i32, i32)) -> Option<i32> {
+    if (start..end).contains(&start_tick) {
+        Some(start_tick)
+    } else if start_tick < start && end_tick > start && start < end {
+        Some(start)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_outside_window;
+    use super::heard_from;
 
     #[test]
-    fn notes_outside_the_half_open_window_are_silent() {
+    fn notes_starting_outside_the_half_open_window_are_silent() {
         let window = (960, 1920);
-        assert!(is_outside_window(100, window), "before the window");
-        assert!(!is_outside_window(960, window), "at its start");
-        assert!(!is_outside_window(1919, window));
-        assert!(is_outside_window(1920, window), "at its end: half-open");
+        assert_eq!(heard_from(100, 200, window), None, "before the window");
+        assert_eq!(heard_from(960, 1000, window), Some(960), "at its start");
+        assert_eq!(heard_from(1919, 2000, window), Some(1919));
+        assert_eq!(
+            heard_from(1920, 2000, window),
+            None,
+            "at its end: half-open"
+        );
+    }
+
+    /// A note played a hair early, still held at the window's start, is
+    /// chased in there and so is drawn lit from the start.
+    #[test]
+    fn a_note_held_across_the_window_start_is_heard_from_it() {
+        let window = (960, 1920);
+        assert_eq!(heard_from(950, 1100, window), Some(960));
+        assert_eq!(
+            heard_from(0, 3000, window),
+            Some(960),
+            "across the whole window"
+        );
+        assert_eq!(heard_from(900, 960, window), None, "released at the start");
     }
 }
