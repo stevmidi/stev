@@ -20,9 +20,32 @@ use super::Clip;
 /// Whether a note from `on_tick` to `off_tick` is in flight at `tick`: started
 /// before it and not yet released, so a seek or a clip-start arrival there
 /// chases it in ([`Clip::chased_note_ons_at`]). One rule for playback and the
-/// clip view, which draws such a note lit from a window start it is held at.
+/// clip view, which lights such a note from a window start it is held at
+/// ([`heard_span`]).
 pub(crate) fn held_at(on_tick: i32, off_tick: i32, tick: i32) -> bool {
     on_tick < tick && off_tick >= tick
+}
+
+/// The part of a note from `start_tick` to `end_tick` heard in `window`
+/// (half-open), as `(from, to)`: from its own start when that lies in the
+/// window, or from the window's start when the note is still held there
+/// ([`held_at`]: playback chases it in, `050-undo-redo.md` § Invariants); to
+/// its own end, or the window's end, where playback releases it
+/// (`Track::tick`). `None` when it never plays. Muting is the caller's; the clip
+/// view lights only this part of a note.
+pub(crate) fn heard_span(
+    start_tick: i32,
+    end_tick: i32,
+    (start, end): (i32, i32),
+) -> Option<(i32, i32)> {
+    let from = if (start..end).contains(&start_tick) {
+        start_tick
+    } else if held_at(start_tick, end_tick, start) && start < end {
+        start
+    } else {
+        return None;
+    };
+    Some((from, end_tick.min(end)))
 }
 
 /// The result of walking a clip's event list and matching note edges.
@@ -461,7 +484,7 @@ impl Clip {
 mod tests {
     use uuid::Uuid;
 
-    use super::held_at;
+    use super::{heard_span, held_at};
     use crate::models::{
         clip::Clip,
         event::{Event, EventType},
@@ -805,6 +828,48 @@ mod tests {
         assert!(held_at(100, 200, 101));
         assert!(held_at(100, 200, 200), "released at the tick: still chased");
         assert!(!held_at(100, 200, 201));
+    }
+
+    #[test]
+    fn notes_starting_outside_the_half_open_window_are_silent() {
+        let window = (960, 1920);
+        assert_eq!(heard_span(100, 200, window), None, "before the window");
+        assert_eq!(
+            heard_span(960, 1000, window),
+            Some((960, 1000)),
+            "at its start"
+        );
+        assert_eq!(
+            heard_span(1920, 2000, window),
+            None,
+            "at its end: half-open"
+        );
+    }
+
+    /// A note played a hair early, still held at the window's start, is
+    /// chased in there and so is drawn lit from the start.
+    #[test]
+    fn a_note_held_across_the_window_start_is_heard_from_it() {
+        let window = (960, 1920);
+        assert_eq!(heard_span(950, 1100, window), Some((960, 1100)));
+        assert_eq!(
+            heard_span(900, 960, window),
+            Some((960, 960)),
+            "released at the start, as chased"
+        );
+    }
+
+    /// A note still sounding at the window's end is released there, so it is
+    /// drawn lit only up to it.
+    #[test]
+    fn a_note_past_the_window_end_is_heard_up_to_it() {
+        let window = (960, 1920);
+        assert_eq!(heard_span(1900, 2000, window), Some((1900, 1920)));
+        assert_eq!(
+            heard_span(0, 3000, window),
+            Some((960, 1920)),
+            "across the whole window"
+        );
     }
 
     #[test]

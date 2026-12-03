@@ -370,8 +370,7 @@ impl Display {
         }
 
         let (pressed_id, auditioned_pitch) = (drag.pressed_id, drag.auditioned_pitch);
-        let pitch = self
-            .note_drag_preview(&drag.origin, next)
+        let pitch = Self::note_drag_preview(&drag.origin, next)
             .into_iter()
             .find(|&(id, ..)| id == pressed_id)
             .map_or(auditioned_pitch, |(.., (_, _, pitch))| pitch);
@@ -494,7 +493,7 @@ impl Display {
             return;
         }
 
-        let preview = self.note_drag_preview(&drag.origin, drag.drag);
+        let preview = Self::note_drag_preview(&drag.origin, drag.drag);
         if preview.iter().all(|(_, before, after)| before == after) {
             return;
         }
@@ -546,10 +545,10 @@ impl Display {
 
     /// Each dragged note as `(id, (start, end, pitch) before, after)`:
     /// `origin` (the spans at the press) and where `drag` puts them by
-    /// [`NoteDrag::dragged_spans`] — the model's own rule, so the preview `draw_clip_view` paints is where the step lands
-    /// (same-pitch trims aside).
+    /// [`NoteDrag::dragged_spans`], the model's own rule, so the preview
+    /// `draw_clip_view` paints is where the step lands (same-pitch trims
+    /// aside).
     pub(in crate::view::display) fn note_drag_preview(
-        &self,
         origin: &[(Uuid, NoteBounds)],
         drag: NoteDrag,
     ) -> Vec<(Uuid, NoteBounds, NoteBounds)> {

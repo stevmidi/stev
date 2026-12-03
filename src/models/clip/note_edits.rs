@@ -33,7 +33,7 @@ pub(crate) type NoteBounds = (i32, i32, u8);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NoteDrag {
     /// Shift each note in time and pitch, keeping its length. The whole group
-    /// moves by one clamped delta, so the notes keep their relative shape.
+    /// moves by one delta, its pitch clamped, so the notes keep their shape.
     Move {
         /// Time shift, in ticks.
         delta_ticks: i32,
@@ -410,7 +410,7 @@ impl Clip {
     }
 
     /// Applies `drag` to the notes in `event_ids` (their `NoteOn` ids; others
-    /// are skipped), clamped by [`NoteDrag::dragged_spans`], adds
+    /// are skipped), placed by [`NoteDrag::dragged_spans`], adds
     /// `left_behind` (a ⌥ copy's [`note_copies`](Self::note_copies), taken
     /// before the drag; empty for a plain drag), then resolves same-pitch
     /// overlaps with the dragged notes. So where one lands on a copy, the
@@ -1025,7 +1025,7 @@ mod tests {
     }
 
     #[test]
-    fn resize_end_grows_and_shrinks_with_clamps() {
+    fn resize_end_grows_and_shrinks_keeping_a_tick() {
         let (mut clip, ids) = clip_with(&[(0, 240, 60), (1800, 1900, 64)]);
         clip.apply_note_drag(&ids, NoteDrag::ResizeEnd { delta_ticks: 240 }, &[]);
         // The second grows past the window end.
@@ -1044,7 +1044,7 @@ mod tests {
     }
 
     #[test]
-    fn resize_start_keeps_the_end_with_clamps() {
+    fn resize_start_keeps_the_end_and_a_tick() {
         let (mut clip, ids) = clip_with(&[(240, 480, 60)]);
         clip.apply_note_drag(&ids, NoteDrag::ResizeStart { delta_ticks: -120 }, &[]);
         assert_eq!(notes(&clip), vec![(120, 480, 60)]);
