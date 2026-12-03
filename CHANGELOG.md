@@ -34,6 +34,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
   on the bottom of the ruler, just above the performance lane, instead of
   hanging in the middle of it. The cursor line and the playhead start there
   too.
+- The clip view's window band is drawn in the same neutral tone as the
+  arranger's loop band instead of the clip's colour, a take session's too.
 - The selected performance lane's header is tinted more faintly, so its lit
   `Bar`/`½`/`Beat` and `Q` buttons stand out from it.
 - The arranger overview's view box is quieter: lit fully only while the

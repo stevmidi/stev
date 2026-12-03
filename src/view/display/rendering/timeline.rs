@@ -229,21 +229,20 @@ impl Display {
     /// The loop band earns its place in the arranger (the loop region is
     /// edited there), but in `Clip` the region just spans the clip being
     /// edited, so the band would stretch the whole ruler and say nothing.
-    /// There the **window band** takes its place: the loop band's shape in
-    /// the clip's colour, so it doesn't read as the loop, its edge lines the
-    /// handles `window_edge_at` grabs (`archive/290-framing-a-take.md` § Phase 1),
-    /// showing a handle drag's preview (`clip_window_for_render`). Modal
-    /// states (`Project` etc.) layer over the arranger and keep its band.
+    /// There the **window band** takes its place: the loop band exactly, in
+    /// the same neutral tone (the clip view never shows the loop, so the two
+    /// can't be mistaken for each other; a take session's window looks the
+    /// same), its edge lines the handles `window_edge_at` grabs
+    /// (`archive/290-framing-a-take.md` § Phase 1), showing a handle drag's
+    /// preview (`clip_window_for_render`). Modal states (`Project` etc.)
+    /// layer over the arranger and keep its band.
     pub(super) fn draw_region(&self, painter: &Painter, rect: Rect) {
-        let (span, color, dim) = if self.active_pane() == Pane::Clip {
-            (self.clip_window_for_render(), self.lead_clip_color(), 1.0)
+        let (span, dim) = if self.active_pane() == Pane::Clip {
+            (self.clip_window_for_render(), 1.0)
         } else {
-            (
-                self.region_bounds_for_render(),
-                theme::region(),
-                self.loop_dim(),
-            )
+            (self.region_bounds_for_render(), self.loop_dim())
         };
+        let color = theme::region();
         self.draw_strip_band(
             painter,
             rect,
