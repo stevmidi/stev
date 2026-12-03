@@ -17,6 +17,14 @@ use crate::models::event::{Event, EventType};
 
 use super::Clip;
 
+/// Whether a note from `on_tick` to `off_tick` is in flight at `tick`: started
+/// before it and not yet released, so a seek or a clip-start arrival there
+/// chases it in ([`Clip::chased_note_ons_at`]). One rule for playback and the
+/// clip view, which draws such a note lit from a window start it is held at.
+pub(crate) fn held_at(on_tick: i32, off_tick: i32, tick: i32) -> bool {
+    on_tick < tick && off_tick >= tick
+}
+
 /// The result of walking a clip's event list and matching note edges.
 /// Indices are into `Clip::events` as it stood at the call.
 pub(super) struct NotePairing {
@@ -442,7 +450,7 @@ impl Clip {
             .filter(|&(&on_idx, &off_idx)| {
                 let on_tick = self.events[on_idx].tick();
                 let off_tick = self.events[off_idx].tick();
-                on_tick < target && off_tick >= target
+                held_at(on_tick, off_tick, target)
             })
             .filter_map(|(&on_idx, _)| self.events.get(on_idx).cloned())
             .collect()
@@ -453,6 +461,7 @@ impl Clip {
 mod tests {
     use uuid::Uuid;
 
+    use super::held_at;
     use crate::models::{
         clip::Clip,
         event::{Event, EventType},
@@ -788,6 +797,14 @@ mod tests {
         let indices = clip.note_on_indices(&[second, off_id, Uuid::new_v4(), first]);
 
         assert_eq!(indices, vec![2, 0]);
+    }
+
+    #[test]
+    fn a_note_is_held_from_after_its_start_through_its_release() {
+        assert!(!held_at(100, 200, 100), "its own start plays it, no chase");
+        assert!(held_at(100, 200, 101));
+        assert!(held_at(100, 200, 200), "released at the tick: still chased");
+        assert!(!held_at(100, 200, 201));
     }
 
     #[test]

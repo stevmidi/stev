@@ -54,6 +54,7 @@ pub(crate) use cursor_region::{
     reach_over, window_with_edge_at,
 };
 pub(crate) use note_edits::{CopiedNote, NoteBounds, NoteDrag, NoteNudge, min_max};
+pub(crate) use pairing::held_at;
 pub(crate) use quantize::{nearest_grid_tick, nearest_swung_grid_tick};
 
 // --- Module imports ---

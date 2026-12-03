@@ -663,8 +663,8 @@ impl Track {
                     // (`Sequencer::chase_notes` leaves a clip's exact start
                     // to us for that reason). Finds something for such a
                     // piece, or for a take whose first note was played a
-                    // hair before its window: the clip view draws that note
-                    // lit from the start (`heard_from`). Exactly once per
+                    // hair before its window, which the clip view draws lit
+                    // from the start (`held_at`). Exactly once per
                     // arrival: `clip.tick()` returning `Some` below brings
                     // us back here with `current_tick` unchanged.
                     self.pending_note_ons = clip.chased_note_ons_at(self.current_tick);

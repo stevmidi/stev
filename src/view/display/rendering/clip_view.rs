@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::models::clip::NoteBounds;
+use crate::models::clip::{NoteBounds, held_at};
 
 use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
 
@@ -301,9 +301,8 @@ impl Display {
             // rather than dropping it avoids the note reading as silently
             // deselected. A note still held at the window's start is chased
             // in there, so it is lit from the start on.
-            let heard_from = (!shape.is_muted())
-                .then(|| heard_from(shape.start_tick(), shape.end_tick(), window))
-                .flatten();
+            let lit_from = heard_from(shape.start_tick(), shape.end_tick(), window)
+                .filter(|_| !shape.is_muted());
             let paint = |rect: Rect, scale: f32| {
                 if shape.is_selected() {
                     event_painter.rect_filled(
@@ -323,42 +322,21 @@ impl Display {
                     );
                 }
             };
-            match heard_from {
-                Some(from) if from == shape.start_tick() => paint(note_rect, 1.0),
-                Some(from) => {
-                    paint(note_rect, Self::SILENT_NOTE_SCALE);
-                    if let Some(lit) =
-                        self.note_bar_rect(geom, from, shape.end_tick(), shape.note_number())
-                    {
-                        paint(lit, 1.0);
-                    }
-                }
-                None => paint(note_rect, Self::SILENT_NOTE_SCALE),
-            }
+            self.paint_heard(note_rect, lit_from, paint);
         }
 
         for ((start, end, note), muted) in dragged {
             let Some(note_rect) = self.note_bar_rect(geom, start, end, note) else {
                 continue;
             };
-            let heard_from = (!muted).then(|| heard_from(start, end, window)).flatten();
-            let paint = |rect: Rect, scale: f32| {
+            let lit_from = heard_from(start, end, window).filter(|_| !muted);
+            self.paint_heard(note_rect, lit_from, |rect, scale| {
                 event_painter.rect_filled(
                     rect,
                     CornerRadius::ZERO,
                     theme::accent().gamma_multiply(scale),
                 );
-            };
-            match heard_from {
-                Some(from) if from == start => paint(note_rect, 1.0),
-                Some(from) => {
-                    paint(note_rect, Self::SILENT_NOTE_SCALE);
-                    if let Some(lit) = self.note_bar_rect(geom, from, end, note) {
-                        paint(lit, 1.0);
-                    }
-                }
-                None => paint(note_rect, Self::SILENT_NOTE_SCALE),
-            }
+            });
         }
 
         self.draw_event_marquee(painter, geom);
@@ -379,6 +357,28 @@ impl Display {
             None => self.draw_velocity_panel(painter, lane),
         }
         self.draw_lane_gutter(painter, geom);
+    }
+
+    /// Paints `note_rect` through `paint` (rect, strength) in two parts:
+    /// silent before `lit_from` (the tick [`heard_from`] gives, `None` for a
+    /// note that never plays), lit from it. One `paint` per part, never one
+    /// over the other, so a translucent fill keeps its colour.
+    fn paint_heard(&self, note_rect: Rect, lit_from: Option<i32>, paint: impl Fn(Rect, f32)) {
+        let lit_x = lit_from.map_or(note_rect.max.x, |from| {
+            self.tick_to_x(from).clamp(note_rect.min.x, note_rect.max.x)
+        });
+        if lit_x > note_rect.min.x {
+            paint(
+                Rect::from_min_max(note_rect.min, pos2(lit_x, note_rect.max.y)),
+                Self::SILENT_NOTE_SCALE,
+            );
+        }
+        if note_rect.max.x > lit_x {
+            paint(
+                Rect::from_min_max(pos2(lit_x, note_rect.min.y), note_rect.max),
+                1.0,
+            );
+        }
     }
 
     /// Screen rect of a note bar from `start` to `end` (event ticks) on row
@@ -501,14 +501,13 @@ impl Display {
 
 /// Where a note from `start_tick` to `end_tick` starts to be heard in
 /// `window` (half-open): its own start when that lies in the window; the
-/// window's start when the note is still held there, since playback chases a
-/// note in flight at a clip's start (`Clip::chased_note_ons_at`,
-/// `050-undo-redo.md` § Invariants); `None` when it never plays. Muting is
-/// the caller's.
+/// window's start when the note is still held there ([`held_at`]: playback
+/// chases it in, `050-undo-redo.md` § Invariants); `None` when it never
+/// plays. Muting is the caller's.
 fn heard_from(start_tick: i32, end_tick: i32, (start, end): (i32, i32)) -> Option<i32> {
     if (start..end).contains(&start_tick) {
         Some(start_tick)
-    } else if start_tick < start && end_tick > start && start < end {
+    } else if held_at(start_tick, end_tick, start) && start < end {
         Some(start)
     } else {
         None
@@ -543,6 +542,10 @@ mod tests {
             Some(960),
             "across the whole window"
         );
-        assert_eq!(heard_from(900, 960, window), None, "released at the start");
+        assert_eq!(
+            heard_from(900, 960, window),
+            Some(960),
+            "released at the start, as chased"
+        );
     }
 }
