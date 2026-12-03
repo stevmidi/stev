@@ -41,6 +41,14 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - The arranger overview's view box is quieter: lit fully only while the
   pointer is on the strip or dragging it, and barely when the whole
   arrangement is on screen.
+- A clip captured with the stopped `/` into a gap too short for the whole
+  phrase keeps the end of what you played instead of the beginning, so the
+  last notes are in it.
+- In the clip view, `[` and `]` (and the band's handles) always put the edge
+  where you send it: past the other edge, or past the room before the next
+  clip, the whole window moves there instead of stopping. A later stretch of
+  a clip held short by the next clip is framed with one key. A take
+  session's window moves the same way.
 
 ### Fixed
 

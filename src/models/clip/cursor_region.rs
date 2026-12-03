@@ -152,6 +152,46 @@ pub(crate) fn window_with_edge_at(
     }
 }
 
+/// The clip view's marker rule (`Sequencer::selected_clip_marker_at` and
+/// the window band's drag preview, which must land where the release will):
+/// [`window_with_edge_at`], except that an edge sent where that rule would
+/// stop it moves the whole window instead, the edge at `tick` (decided with
+/// the user 2026-12-03: a clip held short by the next one took `[` before
+/// `]` to frame a later stretch). The loop band keeps the plain rule.
+///
+/// - **Past the other edge** (beyond it; sent onto it, the plain rule holds
+///   the minimum length): the window keeps its length;
+///   a start that would go below 0 stays at 0 and the window is that much
+///   shorter, down to `min_length`.
+/// - **Past what the room allows** (a start earlier, an end later): the
+///   window is as long as the room, so `[` frames the room from the tick and
+///   `]` the room up to it.
+pub(crate) fn clip_window_with_edge_at(
+    edge: ClipEdge,
+    tick: i32,
+    (start, end): (i32, i32),
+    room: Option<i32>,
+    min_length: i32,
+) -> Option<(i32, i32)> {
+    let tick = tick.max(0);
+    let length = end - start;
+    match edge {
+        ClipEdge::Start if tick > end => Some((tick, tick + length)),
+        ClipEdge::Start => match room {
+            Some(room) if tick < end - room => Some((tick, tick + room)),
+            _ => window_with_edge_at(edge, tick, (start, end), room, min_length),
+        },
+        ClipEdge::End if tick < start => {
+            let moved_start = (tick - length).max(0);
+            Some((moved_start, tick.max(moved_start + min_length)))
+        }
+        ClipEdge::End => match room {
+            Some(room) if tick - start > room => Some((tick - room, tick)),
+            _ => window_with_edge_at(edge, tick, (start, end), room, min_length),
+        },
+    }
+}
+
 /// Which edge of a clip an edge edit moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClipEdge {
@@ -361,8 +401,8 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use super::{
-        CLIP_END_HEADROOM_BARS, ClipEdge, EventSpaceRetime, min_window_length, reach_over,
-        window_with_edge_at,
+        CLIP_END_HEADROOM_BARS, ClipEdge, EventSpaceRetime, clip_window_with_edge_at,
+        min_window_length, reach_over, window_with_edge_at,
     };
 
     use crate::core::time::{self, Meter};
@@ -784,5 +824,67 @@ mod tests {
         );
         assert_eq!(at(ClipEdge::Start, 9999), Some((3839, 3840)));
         assert_eq!(at(ClipEdge::End, 1000), Some((960, 1000)));
+    }
+
+    /// The clip view's rule moves the whole window where the plain rule
+    /// would stop an edge (2026-12-03): past the other edge at its length,
+    /// past the room at the room's length, the edge always at the tick.
+    /// Inside those limits it is the plain rule.
+    #[test]
+    fn a_clip_edge_sent_past_a_limit_moves_the_window() {
+        let min = min_window_length(false);
+        let window = (960, 3840);
+        let at = |edge, tick, room| clip_window_with_edge_at(edge, tick, window, room, min);
+
+        assert_eq!(at(ClipEdge::Start, 480, Some(4000)), Some((480, 3840)));
+        assert_eq!(at(ClipEdge::End, 2000, None), Some((960, 2000)));
+        assert_eq!(at(ClipEdge::End, 3839, None), Some((960, 3839)));
+
+        // Onto the other edge: the plain rule, the minimum length.
+        assert_eq!(at(ClipEdge::Start, 3840, None), Some((3840 - min, 3840)));
+        assert_eq!(at(ClipEdge::End, 960, None), Some((960, 960 + min)));
+
+        // Past the other edge: the length kept, held at 0.
+        assert_eq!(at(ClipEdge::Start, 3841, None), Some((3841, 6721)));
+        assert_eq!(at(ClipEdge::Start, 5000, Some(2880)), Some((5000, 7880)));
+        assert_eq!(
+            clip_window_with_edge_at(ClipEdge::End, 1900, (2000, 4880), None, min),
+            Some((0, 1900)),
+            "held at 0"
+        );
+        assert_eq!(
+            at(ClipEdge::End, 0, None),
+            Some((0, min)),
+            "never shorter than the minimum"
+        );
+        assert_eq!(
+            clip_window_with_edge_at(ClipEdge::End, 7000, (8000, 9000), None, min),
+            Some((6000, 7000))
+        );
+
+        // Past the room: as long as the room.
+        assert_eq!(at(ClipEdge::Start, 480, Some(3000)), Some((480, 3480)));
+        assert_eq!(
+            at(ClipEdge::Start, 840, Some(3000)),
+            Some((840, 3840)),
+            "the room exactly"
+        );
+        assert_eq!(
+            at(ClipEdge::Start, -500, Some(3000)),
+            Some((0, 3000)),
+            "not below 0"
+        );
+        assert_eq!(at(ClipEdge::End, 9999, Some(3000)), Some((6999, 9999)));
+        assert_eq!(
+            at(ClipEdge::End, 3960, Some(3000)),
+            Some((960, 3960)),
+            "the room exactly"
+        );
+
+        // A take's window moves the same way, a tick apart at least.
+        let take = |edge, tick| clip_window_with_edge_at(edge, tick, window, None, 1);
+        assert_eq!(take(ClipEdge::Start, 3839), Some((3839, 3840)));
+        assert_eq!(take(ClipEdge::Start, 3841), Some((3841, 6721)));
+        assert_eq!(take(ClipEdge::End, 0), Some((0, 1)));
     }
 }

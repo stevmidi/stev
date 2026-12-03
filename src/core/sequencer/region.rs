@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{
     core::time,
     models::{
-        clip::{Clip, ClipBounds, ClipEdge, min_window_length, window_with_edge_at},
+        clip::{Clip, ClipBounds, ClipEdge, clip_window_with_edge_at, min_window_length},
         track::Track,
     },
 };
@@ -163,11 +163,13 @@ impl Sequencer {
 
     /// A start or end marker on the lead clip — `[`/`]` in the clip view at
     /// the clip cursor, and the window band's handles
-    /// (`archive/290-framing-a-take.md`): `edge` of its window to `event_tick`, held
-    /// inside the clip's [`reach`](Clip::reach) (the cursor already is), by
-    /// the clip view's marker rule (`window_with_edge_at`) against the room
-    /// before the next clip on the selected track, and kept
-    /// [`min_window_length`] apart (a tick for a take, a beat otherwise).
+    /// (`archive/290-framing-a-take.md`): `edge` of its window to `event_tick`, the
+    /// tick held inside the clip's [`reach`](Clip::reach) (the cursor already
+    /// is; a window moved whole may run its far edge past it), by
+    /// the clip view's marker rule ([`clip_window_with_edge_at`]) against the
+    /// room before the next clip on the selected track, and kept
+    /// [`min_window_length`] apart (a tick for a take, a beat otherwise); an
+    /// edge sent past the other or past the room moves the window whole.
     ///
     /// `[` moves only the start; the end stays — a marker, not a trim. The
     /// clip keeps its arrangement start, so the new 1.1.1 lands where the
@@ -188,7 +190,8 @@ impl Sequencer {
         let room = self.room_before_next_clip(clip.start_tick());
         let window = (clip.region().start(), clip.region().end());
         let min_length = min_window_length(self.is_framing_take());
-        let (region_start, region_end) = window_with_edge_at(edge, tick, window, room, min_length)?;
+        let (region_start, region_end) =
+            clip_window_with_edge_at(edge, tick, window, room, min_length)?;
 
         let mut bounds = clip.bounds();
         bounds.region_start = region_start;

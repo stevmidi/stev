@@ -155,7 +155,7 @@ use crate::core::plugin_host::PluginAudioHandle;
 #[cfg(target_os = "macos")]
 use crate::core::plugin_host::catalog::PluginCatalogEntry;
 use crate::core::time::{Meter, pixels_to_ticks, px_per_beat_to_ppt, snap_to_grid};
-use crate::models::clip::{min_window_length, window_with_edge_at};
+use crate::models::clip::{clip_window_with_edge_at, min_window_length};
 use crate::models::markers::{MAX_MARKER, Markers};
 use crate::models::performance_lane::{Hand, KeyLength};
 #[cfg(target_os = "macos")]
@@ -1184,7 +1184,7 @@ impl Display {
     /// The lead clip's arrangement room before the next clip on its track,
     /// from the clip shapes; `None` with no lead clip or nothing after it.
     /// The window band's preview clamps to it as the sequencer does
-    /// (`window_with_edge_at`), so it must stay the same rule as
+    /// (`clip_window_with_edge_at`), so it must stay the same rule as
     /// `Track::next_clip_start_after`: the nearest clip starting after the
     /// lead clip's start on its track.
     fn lead_clip_room(&self) -> Option<i32> {
@@ -1205,13 +1205,14 @@ impl Display {
     }
 
     /// The window a live window band drag would commit if released now —
-    /// the sequencer's own rule (`window_with_edge_at`) over the room frozen
-    /// at the press, its edges a tick apart in a take session. `None` with no drag or before the pointer moved.
+    /// the sequencer's own rule (`clip_window_with_edge_at`) over the room
+    /// frozen at the press, its edges a tick apart in a take session. `None`
+    /// with no drag or before the pointer moved.
     fn window_drag_preview(&self) -> Option<(i32, i32)> {
         let drag = self.gesture.window_edge_drag?;
         let window = self.region_bounds_for_render();
         let min_length = min_window_length(self.take_session.is_some());
-        window_with_edge_at(drag.edge, drag.target?, window, drag.room, min_length)
+        clip_window_with_edge_at(drag.edge, drag.target?, window, drag.room, min_length)
     }
 
     /// The lead clip's window as the clip view draws it: a live window band

@@ -427,8 +427,8 @@ mod tests {
         assert_eq!(lead_bounds(&h), (0, 0, 1440));
     }
 
-    /// A handle stays inside the clip's reach, and the start can't pass the
-    /// end (the minimum window, as for `[`/`]`).
+    /// A handle stays inside the clip's reach, and the start sent past the
+    /// end moves the whole window there, as `[` does.
     #[test]
     fn band_handles_stay_inside_the_reach_and_apart() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
@@ -440,9 +440,20 @@ mod tests {
         run(&mut h, &mut record, band_drag(ClipEdge::End, bar * 20));
         assert_eq!(lead_bounds(&h).2, reach_end);
 
-        run(&mut h, &mut record, band_drag(ClipEdge::Start, bar * 20));
+        run(
+            &mut h,
+            &mut record,
+            band_drag(ClipEdge::Start, reach_end - 1),
+        );
         let (_, start, end) = lead_bounds(&h);
         assert_eq!(end - start, time::min_clip_length_ticks());
+
+        let length = end - start;
+        run(&mut h, &mut record, band_drag(ClipEdge::Start, end + 480));
+        assert_eq!(
+            lead_bounds(&h).1..lead_bounds(&h).2,
+            end + 480..end + 480 + length
+        );
     }
 
     /// A released band drag is one undo step, which puts the window back as

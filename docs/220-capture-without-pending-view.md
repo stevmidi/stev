@@ -26,7 +26,7 @@ Keep the valuable part of the retired modal `PendingClip` view, the phrase **det
 
 A marquee frames the capture only when it has a tick range; a track-only one is no marquee. A marquee commit says what it captured in the footer ("Captured bars 3–4 (marquee)", a punch-in "Inserted bars 3–4 (marquee)") and keeps the marquee; see `archive/470-marquee-capture.md`.
 
-The stopped commit places the clip at the arranger cursor on the selected track. It keeps the detected window: detected start, and tail at last NoteOff + 2 beats. **The project's first clip keeps that window exactly** and leaves the tempo alone (see "Fitting the tempo"). **Every later clip is rounded to the nearest whole bars**, floored to the room before the next clip. The clip is **not cropped**: the last `CAPTURE_BUFFER_BARS` (8) of the capture stay in it as material outside its window. The event space is rebased so the window starts on a bar line (`Clip::align_window_start_to_bar`), which gives quantize, swing and the clip view the phrase's grid. A commit never changes the event selection and never touches the loop region.
+The stopped commit places the clip at the arranger cursor on the selected track. It keeps the detected window: detected start, and tail at last NoteOff + 2 beats. **The project's first clip keeps that window exactly** and leaves the tempo alone (see "Fitting the tempo"). **Every later clip is rounded to the nearest whole bars**, floored to the room before the next clip, keeping the window's end when the room cuts it (`040`). The clip is **not cropped**: the last `CAPTURE_BUFFER_BARS` (8) of the capture stay in it as material outside its window. The event space is rebased so the window starts on a bar line (`Clip::align_window_start_to_bar`), which gives quantize, swing and the clip view the phrase's grid. A commit never changes the event selection and never touches the loop region.
 
 ### Fitting the tempo is an action, not a state
 
@@ -53,7 +53,7 @@ Every edge change is an undoable `ResizeClipEdit`: keyboard and mouse alike. A m
 | | Arranger (arranger cursor) | Clip view (clip cursor) |
 |---|---|---|
 | `[` | Trim the start to the cursor; the content stays put in time. | Move only the start to the cursor. The end stays, the clip keeps its place in the arrangement, and the length follows. |
-| `]` | Trim the end to the cursor. | End exactly at the cursor, held to the room before the next clip (with more than one clip it rounded *up* to the bar line until 2026-10-12). |
+| `]` | Trim the end to the cursor. | End exactly at the cursor; past the room before the next clip, the window moves up to it at the room's length (2026-12-03; with more than one clip it rounded *up* to the bar line until 2026-10-12). |
 | Which clip | The one under the cursor, otherwise the nearest on the side the edge faces, so the keys can grow a clip as well as shrink it. | The lead clip. |
 
 The mouse edge drag is the arranger trim, snapped to the view grid.
@@ -86,7 +86,7 @@ Nothing is done to the transport (principle 2): the playhead, the loop region an
 | Edit | Clips in project | Stopped | Playing |
 |---|---|---|---|
 | stopped `/` | none yet | first clip, exact detected window; tempo untouched; loop over it, looping on | n/a |
-| stopped `/` | one or more | nearest whole bars, floored to the room (auto-fit dropped; see Decisions) | n/a |
+| stopped `/` | one or more | nearest whole bars, floored to the room, the end kept (auto-fit dropped; see Decisions) | n/a |
 | `[` clip view | any | start to the clip cursor; end stays | the new window from the playhead at once |
 | `]` clip view | one | exact at the clip cursor; the loop follows | same; the loop follows, the playhead isn't moved |
 | `]` clip view | more than one | up to the bar line at or after the cursor | same; nothing moved (a playhead left past the end runs on) |
@@ -98,7 +98,7 @@ Nothing is done to the transport (principle 2): the playhead, the loop region an
 
 The stopped `/` into a lead clip opens a take session (`archive/290`), not an edit; its Enter is one undoable `InsertCaptureEdit` at the clip cursor, playing or stopped; nothing is sent to the transport.
 
-Pinned by: `stopped_first_clip_is_exact_and_enter_fits_it`, `stopped_commit_window_is_the_retired_confirms`, `stopped_commit_floors_to_the_bars_before_the_next_clip`, `enter_inserts_the_whole_last_phrase_at_the_clip_cursor`, `enter_is_one_undo_step_back_to_the_clip_before_the_session`, `insert_running_capture_is_undoable`, `stopped_commit_into_the_lead_clip_is_one_undoable_insert` (`/`); `start_marker_moves_only_the_start`, `end_marker_rounds_up_to_whole_bars_and_stops_at_the_next_clip`, `the_end_is_exact_with_one_clip_and_rounds_up_with_more`, the `resize_clip` tests (edges); `enter_fits_the_tempo_to_the_only_clip_and_undoes_with_it`, `nothing_to_fit_on_a_whole_bar_clip_or_with_a_second_clip`, `enter_does_nothing_with_more_than_one_clip` (Enter). The playing column and the loop: `the_only_clip_keeps_the_loop_on_it_and_never_moves_the_playhead` and `with_two_clips_an_edge_edit_sends_nothing_to_the_transport` (handler-level) and `a_start_moved_while_playing_is_heard_at_once` / `a_start_moved_while_playing_releases_and_chases_notes` (drive `Sequencer::tick` across the edit and check the notes emitted).
+Pinned by: `stopped_first_clip_is_exact_and_enter_fits_it`, `stopped_commit_window_is_the_retired_confirms`, `stopped_commit_floors_to_the_bars_before_the_next_clip`, `a_phrase_cut_by_the_room_keeps_its_end`, `a_gap_under_a_bar_keeps_the_detected_start`, `enter_inserts_the_whole_last_phrase_at_the_clip_cursor`, `enter_is_one_undo_step_back_to_the_clip_before_the_session`, `insert_running_capture_is_undoable`, `stopped_commit_into_the_lead_clip_is_one_undoable_insert` (`/`); `start_marker_moves_only_the_start`, `end_marker_rounds_up_to_whole_bars_and_stops_at_the_next_clip`, `the_end_is_exact_with_one_clip_and_rounds_up_with_more`, the `resize_clip` tests (edges); `enter_fits_the_tempo_to_the_only_clip_and_undoes_with_it`, `nothing_to_fit_on_a_whole_bar_clip_or_with_a_second_clip`, `enter_does_nothing_with_more_than_one_clip` (Enter). The playing column and the loop: `the_only_clip_keeps_the_loop_on_it_and_never_moves_the_playhead` and `with_two_clips_an_edge_edit_sends_nothing_to_the_transport` (handler-level) and `a_start_moved_while_playing_is_heard_at_once` / `a_start_moved_while_playing_releases_and_chases_notes` (drive `Sequencer::tick` across the edit and check the notes emitted).
 
 ## Decisions
 

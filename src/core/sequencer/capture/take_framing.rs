@@ -518,6 +518,29 @@ mod tests {
         assert_eq!(lead_notes(&seq), vec![(480, 580, 67)]);
     }
 
+    /// `[` past the take's end moves the whole window there, its length
+    /// kept, so a later phrase is framed without moving `]` first
+    /// (2026-12-03: the start used to stop a tick before the end).
+    #[test]
+    fn the_start_past_the_end_moves_the_window() {
+        let notes = [
+            (0, 200, 60),
+            (480, 700, 62),
+            (1000, 1200, 64),
+            (1400, 1500, 67),
+        ];
+        let (mut seq, _) = session_seq(BAR * 4, 480, &notes);
+        assert!(seq.open_take_framing(ViewState::Clip));
+        assert_eq!(seq.selected_clip().unwrap().region().start(), 0);
+        assert!(seq.set_take_edge_at(ClipEdge::End, 720));
+
+        take_cursor_to(&mut seq, 1000);
+        assert!(seq.set_take_edge_to_cursor(ClipEdge::Start));
+        let take = seq.selected_clip().unwrap();
+        assert_eq!((take.region().start(), take.region().end()), (1000, 1720));
+        assert_eq!(lead_notes(&seq), vec![(480, 680, 64), (880, 980, 67)]);
+    }
+
     /// Enter with a window that frames no note has nothing to insert, and
     /// closes the session as Esc would.
     #[test]

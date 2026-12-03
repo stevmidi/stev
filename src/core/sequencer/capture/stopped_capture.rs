@@ -12,7 +12,7 @@ use crate::{
         sequencer::Sequencer,
         time::{self, Meter},
     },
-    models::clip::Clip,
+    models::{clip::Clip, event::EventType},
 };
 
 #[cfg(debug_assertions)]
@@ -48,10 +48,8 @@ impl Sequencer {
             Some((start, end)) => self.build_marquee_phrase_clip(start, end - start),
             None => {
                 let mut clip = self.build_detected_phrase_clip();
-                let length = self.rounded_phrase_length(&clip);
-                let region_start = clip.region().start();
-                clip.region_mut()
-                    .set_region(None, Some(region_start + length));
+                let (start, end) = self.fitted_phrase_window(&clip);
+                clip.region_mut().set_region(Some(start), Some(end));
                 clip
             }
         };
@@ -132,22 +130,37 @@ impl Sequencer {
         clip
     }
 
-    /// The detected phrase window's length as a new clip keeps it, with no
-    /// marquee: the project's first clip keeps its exact detected window —
-    /// its tempo changes only when Enter fits it (`RetimeClipEdit`), and
-    /// the length it ends up with *is* the tempo, so rounding it here would
-    /// throw away what the user sets by ear. Every later clip is nearest
-    /// whole bars, but never past the next clip: floored to the bars that
-    /// fit there, or the bare gap when not even one bar does.
-    fn rounded_phrase_length(&self, clip: &Clip) -> i32 {
+    /// The detected phrase window as a new clip keeps it, with no marquee:
+    /// the project's first clip keeps its exact detected window — its tempo
+    /// changes only when Enter fits it (`RetimeClipEdit`), and the length it
+    /// ends up with *is* the tempo, so rounding it here would throw away
+    /// what the user sets by ear. Every later clip is nearest whole bars from
+    /// the detected start, but never past the next clip: floored to the bars
+    /// that fit there, or the bare gap when not even one bar does.
+    ///
+    /// When the room cuts it to whole bars, the start moves up by the fewest
+    /// whole bars that bring the last note-off into the window, so the notes
+    /// played last stay in it and the clip's bar lines stay where the
+    /// phrase's were (2026-12-03: it used to keep the start and drop the end
+    /// of the take). A gap under a bar keeps the detected start: a window
+    /// that short can't reach the end and keep the bar lines both.
+    fn fitted_phrase_window(&self, clip: &Clip) -> (i32, i32) {
         let bar = self.meter().bar_ticks();
+        let start = clip.region().start();
         let raw = clip.region_length();
-        let length = if self.number_of_clips() == 0 {
+        let rounded = if self.number_of_clips() == 0 {
             raw
         } else {
             time::snap_to_grid(raw, bar).max(bar)
         };
-        self.fit_length_before_next_clip(clip.start_tick(), length)
+        let fitted = self.fit_length_before_next_clip(clip.start_tick(), rounded);
+        if fitted == rounded || fitted < bar {
+            return (start, start + fitted);
+        }
+        let last_off = Self::max_event_tick(clip.events(), EventType::NoteOff);
+        let past_the_window = (last_off - start - fitted).max(0);
+        let shift = (past_the_window + bar - 1) / bar * bar;
+        (start + shift, start + shift + fitted)
     }
 
     /// The phrase a marquee of `length` ticks frames, placed at `start_tick`
@@ -567,6 +580,82 @@ mod tests {
 
         assert_eq!(clip.region_length(), bar);
         assert!(seq.selected_track().unwrap().fits(&clip));
+    }
+
+    /// A four-bar phrase, a note each beat from bar 4, its last note 72.
+    fn capture_four_bar_phrase(seq: &mut Sequencer) {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        for i in 0..16 {
+            let t = bar * 4 + i * 960;
+            let pitch = if i == 15 { 72 } else { 60 };
+            seq.capture_clip
+                .add_event(Event::new(t, 0, vec![0x90, pitch, 100]));
+            seq.capture_clip
+                .add_event(Event::new(t + 480, 0, vec![0x80, pitch, 0]));
+        }
+    }
+
+    /// The note-ons inside `clip`'s window.
+    fn pitches_in_window(clip: &Clip) -> Vec<u8> {
+        clip.events()
+            .iter()
+            .filter(|e| e.event_type() == Some(EventType::NoteOn))
+            .filter(|e| clip.is_in_window(e.tick()))
+            .filter_map(Event::note_number)
+            .collect()
+    }
+
+    /// A phrase cut by the room before the next clip keeps its end: the notes
+    /// played last are in the window, the first ones left before it, and the
+    /// start moves by whole bars, so the grid stays the phrase's
+    /// (2026-12-03: the window kept the start and the last notes fell out).
+    #[test]
+    fn a_phrase_cut_by_the_room_keeps_its_end() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = make_seq();
+        add_clip(&mut seq, bar * 2, bar); // two bars of room at the cursor
+        capture_four_bar_phrase(&mut seq);
+        seq.cursor_tick.store(0, Ordering::Relaxed);
+
+        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+
+        assert_eq!(clip.region_length(), bar * 2);
+        let in_window = pitches_in_window(&clip);
+        assert_eq!(in_window.len(), 8, "the last two bars");
+        assert_eq!(in_window.last(), Some(&72), "the last note is in");
+        assert!(
+            clip.events()
+                .iter()
+                .any(|e| e.tick() < clip.region().start()),
+            "the first bars are kept before the window"
+        );
+    }
+
+    /// A gap under a bar can't reach the end of the phrase and keep its bar
+    /// lines both: the window keeps the detected start, so the clip's grid
+    /// stays the phrase's.
+    #[test]
+    fn a_gap_under_a_bar_keeps_the_detected_start() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = make_seq();
+        add_clip(&mut seq, bar * 7 / 10, bar);
+        capture_four_bar_phrase(&mut seq);
+        seq.cursor_tick.store(0, Ordering::Relaxed);
+
+        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+
+        assert_eq!(clip.region_length(), bar * 7 / 10);
+        let first_on = clip
+            .events()
+            .iter()
+            .find(|e| e.event_type() == Some(EventType::NoteOn))
+            .map(Event::tick);
+        assert_eq!(
+            first_on,
+            Some(clip.region().start()),
+            "the phrase's first beat"
+        );
+        assert_eq!(pitches_in_window(&clip).len(), 3);
     }
 
     /// Recorded as a `CommitClipEdit`: the first edit places the clip and
