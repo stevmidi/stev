@@ -373,9 +373,6 @@ pub(in crate::view::display) struct ShortcutRow {
     pub(in crate::view::display) unbound: bool,
     /// A command whose chords differ from its defaults.
     pub(in crate::view::display) changed: bool,
-    /// A command with a chord the computer keyboard takes while it plays
-    /// ([`computer_keyboard::shadows`]).
-    pub(in crate::view::display) piano: bool,
 }
 
 /// One line of the list: a group's heading, or a row under it.
@@ -410,10 +407,11 @@ const FIXED: &[FixedGroup] = &[
             ("⌘N", "New project"),
             ("⌘,", "Settings"),
             KEYBOARD_TAB_ROW,
+            ("Esc", "Cancel the export"),
         ],
     ),
     (
-        "This tab",
+        "Keyboard tab",
         &[
             ("Tab  ⇧Tab", "Between the search and the list"),
             ("↓  Enter", "From the search into the list"),
@@ -424,7 +422,18 @@ const FIXED: &[FixedGroup] = &[
         ],
     ),
     (
-        "Navigation",
+        "Focus & panels",
+        &[
+            ("Tab", "Switch between the arranger and the clip view"),
+            ("⇧Tab", "Clip panel on / off"),
+            (
+                "Esc",
+                "Leave a lane, strip or panel: the keyboard goes back to the view",
+            ),
+        ],
+    ),
+    (
+        "Arranger navigation",
         &[
             ("←  →", "Move the cursor"),
             ("↑  ↓", "Select the track"),
@@ -433,24 +442,32 @@ const FIXED: &[FixedGroup] = &[
             ("⇧⌥←  →", "Extend to the next clip edge"),
             ("⌘←  →", "Move the selected block"),
             ("⌥↑  ↓", "Transpose the marqueed clips (Shift: an octave)"),
-            ("←  →", "Clip: cursor, or nudge notes"),
-            ("⌘←  →", "Clip: nudge notes finely"),
-            ("⇧←  →", "Clip: shorten / lengthen notes"),
-            ("↑  ↓", "Clip: transpose (Shift: an octave)"),
-            ("Tab", "Arranger / clip view focus"),
-            ("⇧Tab", "Clip panel on / off"),
         ],
     ),
     (
-        "Enter & Esc",
+        "Clip navigation",
         &[
-            ("Enter", "Fit the tempo to the only clip"),
+            ("←  →", "Move the cursor, or nudge the selected notes"),
+            ("⌘←  →", "Nudge the selected notes finely"),
+            ("⇧←  →", "Shorten / lengthen the selected notes"),
+            ("↑  ↓", "Transpose the selected notes (Shift: an octave)"),
             ("Esc", "Deselect notes"),
-            ("Esc", "Cancel the export"),
-            ("Esc", "Performance lane: drop the run"),
-            ("Enter", "Framing a take: insert it"),
-            ("Esc", "Framing a take: cancel"),
         ],
+    ),
+    (
+        "Take framing",
+        &[
+            ("Enter", "Insert the take"),
+            ("Esc", "Cancel the take"),
+            (
+                "Enter",
+                "Fit the tempo to the clip, when it is the only one",
+            ),
+        ],
+    ),
+    (
+        "Performance lane",
+        &[("Esc", "Drop the run so far; playback carries on")],
     ),
     (
         "Clipboard",
@@ -461,22 +478,24 @@ const FIXED: &[FixedGroup] = &[
         ],
     ),
     (
-        "Mouse",
+        "Arranger mouse",
         &[
-            ("Double-click", "Clip: insert a note"),
-            ("Drag", "Clip: move, or resize by an edge"),
-            ("⌥ drag", "Clip: copy the notes"),
-            ("⌘ drag", "Clip: change the velocity"),
-            ("Band drag", "Clip: move the clip's start / end"),
-            ("Legend drag", "Clip: zoom / scroll the note rows"),
-            ("Band drag", "Arranger: move the clip or the marquee"),
-            ("⌥ band drag", "Arranger: copy the clip or the marquee"),
-            ("Ruler click", "Arranger: play from there, the marquee kept"),
-            (
-                "Loop band drag",
-                "Arranger: move the loop, or an edge of it",
-            ),
-            ("Overview drag", "Arranger: scroll sideways, zoom up / down"),
+            ("Band drag", "Move the clip or the marquee"),
+            ("⌥ band drag", "Copy the clip or the marquee"),
+            ("Ruler click", "Play from there, the marquee kept"),
+            ("Loop band drag", "Move the loop, or an edge of it"),
+            ("Overview drag", "Scroll sideways, zoom up / down"),
+        ],
+    ),
+    (
+        "Clip mouse",
+        &[
+            ("Double-click", "Insert a note"),
+            ("Drag", "Move the notes, or resize by an edge"),
+            ("⌥ drag", "Copy the notes"),
+            ("⌘ drag", "Change the velocity"),
+            ("Band drag", "Move the clip's start / end"),
+            ("Legend drag", "Zoom / scroll the note rows"),
         ],
     ),
     (
@@ -489,9 +508,9 @@ const FIXED: &[FixedGroup] = &[
             ("⌘A", "Mark the whole curve"),
             (
                 "⌫",
-                "Clear the span: a wheel to rest, the pedal up, a CC held",
+                "Clear the span: wheels reset, the pedal is released, a CC is held",
             ),
-            ("Esc", "Drop the span, then give back the keyboard"),
+            ("Esc", "Drop the span, then leave the lane"),
         ],
     ),
     (
@@ -510,7 +529,7 @@ const FIXED: &[FixedGroup] = &[
                 "On a knob: assign it, then turn a control in the plugin",
             ),
             ("⌫", "Remove the selected knob's mapping"),
-            ("Esc", "Stop assigning, or give back the keyboard"),
+            ("Esc", "Stop assigning, or leave the panel"),
         ],
     ),
     (
@@ -526,7 +545,7 @@ const FIXED: &[FixedGroup] = &[
             ("⌘R", "Name the selected marker"),
             ("⌫", "Remove the selected marker"),
             ("←  →", "Select the previous / next marker"),
-            ("Esc", "Cancel the drag, or give back the keyboard"),
+            ("Esc", "Cancel the drag, or leave the strip"),
         ],
     ),
     (
@@ -682,9 +701,6 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
         action: Some(info.action),
         unbound: chords.is_empty(),
         changed: info.defaults != chords,
-        piano: chords
-            .iter()
-            .any(|&chord| computer_keyboard::shadows(chord)),
     });
     let fixed = FIXED.iter().flat_map(|&(category, rows)| {
         rows.iter().map(move |&(keys, label)| ShortcutRow {
@@ -694,7 +710,6 @@ fn shortcut_rows(keymap: &Keymap) -> Vec<ShortcutRow> {
             action: None,
             unbound: false,
             changed: false,
-            piano: false,
         })
     });
     commands.chain(fixed).collect()
@@ -1082,7 +1097,7 @@ mod tests {
         for query in ["loop", "LOOP", by_keys] {
             let lines = lines(query);
             assert!(
-                labels(&lines).contains(&"Set the loop, or loop on / off"),
+                labels(&lines).contains(&"Loop: set, or on / off"),
                 "{query}"
             );
             // Only the groups with a match keep their heading.
@@ -1229,7 +1244,7 @@ mod tests {
     #[test]
     fn the_piano_toggle_refuses_a_piano_key() {
         let keymap = &mut Keymap::default();
-        let mut tab = tab_on("Play notes on the keyboard", "", keymap);
+        let mut tab = tab_on("Computer keyboard as piano", "", keymap);
         press(&mut tab, Key::Enter, NONE, keymap);
         assert!(matches!(
             press(&mut tab, Key::A, NONE, keymap),
@@ -1337,15 +1352,6 @@ mod tests {
         keymap.unbind(Action::Undo);
         let found = shortcut_lines("unbound", &keymap);
         assert!(labels(&found).contains(&"Undo"));
-    }
-
-    #[test]
-    fn a_piano_layout_chord_is_noted() {
-        let rows = shortcut_rows(&Keymap::default());
-        let piano = |action| row_for(&rows, action).piano;
-        assert!(piano(Action::TapTempo));
-        assert!(!piano(Action::Quantize));
-        assert!(!piano(Action::Undo));
     }
 
     #[test]
@@ -1464,7 +1470,7 @@ mod tests {
     #[test]
     fn a_lone_modifier_press_is_never_bound() {
         let keymap = &mut Keymap::default();
-        let mut tab = tab_on("Play notes on the keyboard", "", keymap);
+        let mut tab = tab_on("Computer keyboard as piano", "", keymap);
         press(&mut tab, Key::Enter, NONE, keymap);
         assert!(matches!(
             press(&mut tab, Key::SuperRight, NONE, keymap),

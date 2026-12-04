@@ -1353,8 +1353,7 @@ impl Display {
     /// label stays as legible as any. An unbound command reads `unbound`
     /// in `track_mute`; a recording row reads what it waits
     /// for, accented. A dot left of the keys marks a command off its
-    /// defaults, and a dim note one the computer keyboard shadows while it
-    /// plays.
+    /// defaults.
     fn draw_shortcut_row(
         painter: &Painter,
         rect: Rect,
@@ -1390,17 +1389,6 @@ impl Display {
             let centre = pos2(keys_left - Self::SETTINGS_TEXT_INSET, rect.center().y);
             painter.circle_filled(centre, r, theme::accent());
             keys_left = centre.x - r;
-        }
-        if recording.is_none() && row.piano {
-            let note = Self::draw_settings_text_right(
-                painter,
-                rect,
-                keys_left,
-                "not while playing notes",
-                Self::FONT_HINT,
-                theme::fg_dim(),
-            );
-            keys_left = note.min.x;
         }
         let label_x = rect.min.x + Self::SETTINGS_TEXT_INSET;
         Self::draw_modal_text(

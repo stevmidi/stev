@@ -454,10 +454,18 @@ pub(crate) struct ActionInfo {
     pub(crate) defaults: &'static [Chord],
 }
 
-/// The Keyboard tab's group for the transport and capture commands.
-const TRANSPORT: &str = "Transport & capture";
-/// The Keyboard tab's group for the project and app commands.
-const PROJECT: &str = "Project & app";
+/// The Keyboard tab's group for the transport commands.
+const TRANSPORT: &str = "Transport";
+/// The Keyboard tab's group for the capture commands.
+const CAPTURE: &str = "Capture";
+/// The Keyboard tab's group for the project and file commands.
+const PROJECT: &str = "Project";
+/// The Keyboard tab's group for undo and redo.
+const EDIT: &str = "Edit";
+/// The Keyboard tab's group for the zoom and the panels.
+const VIEW: &str = "View";
+/// The Keyboard tab's group for the track commands.
+const TRACK: &str = "Track";
 /// The Keyboard tab's group for the arranger's commands.
 const ARRANGER: &str = "Arranger";
 /// The Keyboard tab's group for the clip view's commands.
@@ -487,7 +495,7 @@ const fn row(
 /// Every action, in the Keyboard tab's order. The defaults are conflict-free
 /// (pinned by a test): no two overlapping actions share a chord.
 pub(crate) const ACTIONS: &[ActionInfo] = &[
-    // --- Transport & capture ---
+    // --- Transport ---
     row(
         Action::TogglePlayback,
         "transport.play",
@@ -499,7 +507,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::PlayFromCursor,
         "transport.play_from_cursor",
-        "Restart from the cursor",
+        "Play from the cursor",
         TRANSPORT,
         Scope::Global,
         &[Chord::plain(Key::Space).alt()],
@@ -507,50 +515,18 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::Stop,
         "transport.stop",
-        "Stop and return to the cursor",
+        "Stop, playhead back to the cursor",
         TRANSPORT,
         Scope::Global,
         &[Chord::plain(Key::Num0)],
     ),
     row(
-        Action::Commit,
-        "capture.commit",
-        "Commit the take to a clip",
+        Action::SetLoop,
+        "transport.set_loop",
+        "Loop: set, or on / off",
         TRANSPORT,
         Scope::Global,
-        &[Chord::plain(Key::Backslash), Chord::plain(Key::Slash)],
-    ),
-    row(
-        Action::EarlierPass,
-        "capture.earlier_pass",
-        "Step the take back a pass",
-        TRANSPORT,
-        Scope::Global,
-        &[Chord::plain(Key::Comma)],
-    ),
-    row(
-        Action::LaterPass,
-        "capture.later_pass",
-        "Step the take forward a pass",
-        TRANSPORT,
-        Scope::Global,
-        &[Chord::plain(Key::Period)],
-    ),
-    row(
-        Action::ClipStartToCursor,
-        "capture.clip_start",
-        "Clip start to the cursor",
-        TRANSPORT,
-        Scope::Global,
-        &[Chord::plain(Key::OpenBracket)],
-    ),
-    row(
-        Action::ClipEndToCursor,
-        "capture.clip_end",
-        "Clip end to the cursor",
-        TRANSPORT,
-        Scope::Global,
-        &[Chord::plain(Key::CloseBracket)],
+        &[Chord::cmd(Key::L)],
     ),
     row(
         Action::TapTempo,
@@ -571,35 +547,60 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::ToggleComputerKeyboard,
         "transport.computer_keyboard",
-        "Play notes on the keyboard",
+        "Computer keyboard as piano",
         TRANSPORT,
         Scope::Global,
         &[Chord::cmd(Key::K)],
     ),
+    // --- Capture ---
     row(
-        Action::SetLoop,
-        "transport.set_loop",
-        "Set the loop, or loop on / off",
-        TRANSPORT,
+        Action::Commit,
+        "capture.commit",
+        "Commit the take to a clip",
+        CAPTURE,
         Scope::Global,
-        &[Chord::cmd(Key::L)],
+        &[Chord::plain(Key::Backslash), Chord::plain(Key::Slash)],
     ),
-    // --- Project & app ---
+    row(
+        Action::EarlierPass,
+        "capture.earlier_pass",
+        "Earlier pass of the take",
+        CAPTURE,
+        Scope::Global,
+        &[Chord::plain(Key::Comma)],
+    ),
+    row(
+        Action::LaterPass,
+        "capture.later_pass",
+        "Later pass of the take",
+        CAPTURE,
+        Scope::Global,
+        &[Chord::plain(Key::Period)],
+    ),
+    row(
+        Action::ClipStartToCursor,
+        "capture.clip_start",
+        "Clip start to the cursor",
+        CAPTURE,
+        Scope::Global,
+        &[Chord::plain(Key::OpenBracket)],
+    ),
+    row(
+        Action::ClipEndToCursor,
+        "capture.clip_end",
+        "Clip end to the cursor",
+        CAPTURE,
+        Scope::Global,
+        &[Chord::plain(Key::CloseBracket)],
+    ),
+    // --- Project ---
     row(
         Action::ShowProjects,
         "project.open",
-        "Open or focus the browser, or hide it",
+        "Browser: open, focus or hide",
         PROJECT,
         Scope::Global,
         &[Chord::cmd(Key::O)],
-    ),
-    row(
-        Action::ToggleBrowser,
-        "view.browser",
-        "Browser panel on / off",
-        PROJECT,
-        Scope::Global,
-        &[Chord::cmd(Key::B).alt()],
     ),
     row(
         Action::NewProjectFolder,
@@ -618,62 +619,6 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         &[Chord::cmd(Key::S).alt()],
     ),
     row(
-        Action::Undo,
-        "edit.undo",
-        "Undo",
-        PROJECT,
-        Scope::Global,
-        &[Chord::cmd(Key::Z)],
-    ),
-    row(
-        Action::Redo,
-        "edit.redo",
-        "Redo",
-        PROJECT,
-        Scope::Global,
-        &[Chord::cmd(Key::Z).shift()],
-    ),
-    row(
-        Action::ToggleClipPanelSize,
-        "view.clip_panel_size",
-        "Dock / maximize the clip panel",
-        PROJECT,
-        Scope::Global,
-        &[Chord::cmd(Key::E).alt()],
-    ),
-    row(
-        Action::ZoomIn,
-        "view.zoom_in",
-        "Zoom in",
-        PROJECT,
-        Scope::Global,
-        &[Chord::plain(Key::Plus), Chord::plain(Key::Equals)],
-    ),
-    row(
-        Action::ZoomOut,
-        "view.zoom_out",
-        "Zoom out",
-        PROJECT,
-        Scope::Global,
-        &[Chord::plain(Key::Minus)],
-    ),
-    row(
-        Action::ZoomToFit,
-        "view.zoom_to_fit",
-        "Zoom to the selection",
-        PROJECT,
-        Scope::Global,
-        &[Chord::plain(Key::Z)],
-    ),
-    row(
-        Action::ZoomBack,
-        "view.zoom_back",
-        "Zoom back",
-        PROJECT,
-        Scope::Global,
-        &[Chord::plain(Key::X)],
-    ),
-    row(
         Action::ExportClip,
         "project.export_clip",
         "Export the clip as MIDI",
@@ -684,10 +629,76 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::ExportAudio,
         "project.export_audio",
-        "Export the selection as audio",
+        "Export audio (stems)",
         PROJECT,
         Scope::Global,
         &[Chord::cmd(Key::R).shift()],
+    ),
+    // --- Edit ---
+    row(
+        Action::Undo,
+        "edit.undo",
+        "Undo",
+        EDIT,
+        Scope::Global,
+        &[Chord::cmd(Key::Z)],
+    ),
+    row(
+        Action::Redo,
+        "edit.redo",
+        "Redo",
+        EDIT,
+        Scope::Global,
+        &[Chord::cmd(Key::Z).shift()],
+    ),
+    // --- View ---
+    row(
+        Action::ToggleBrowser,
+        "view.browser",
+        "Show / hide the browser panel",
+        VIEW,
+        Scope::Global,
+        &[Chord::cmd(Key::B).alt()],
+    ),
+    row(
+        Action::ToggleClipPanelSize,
+        "view.clip_panel_size",
+        "Dock / maximize the clip panel",
+        VIEW,
+        Scope::Global,
+        &[Chord::cmd(Key::E).alt()],
+    ),
+    row(
+        Action::ZoomIn,
+        "view.zoom_in",
+        "Zoom in",
+        VIEW,
+        Scope::Global,
+        &[Chord::plain(Key::Plus), Chord::plain(Key::Equals)],
+    ),
+    row(
+        Action::ZoomOut,
+        "view.zoom_out",
+        "Zoom out",
+        VIEW,
+        Scope::Global,
+        &[Chord::plain(Key::Minus)],
+    ),
+    row(
+        Action::ZoomToFit,
+        "view.zoom_to_fit",
+        "Zoom to the selection",
+        VIEW,
+        Scope::Global,
+        &[Chord::plain(Key::Z)],
+    ),
+    row(
+        Action::ZoomBack,
+        "view.zoom_back",
+        "Zoom back",
+        VIEW,
+        Scope::Global,
+        &[Chord::plain(Key::X)],
     ),
     // --- Arranger ---
     row(
@@ -701,7 +712,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::DeleteSelection,
         "arranger.delete",
-        "Delete the selection",
+        "Delete clips",
         ARRANGER,
         Scope::Arranger,
         &[Chord::plain(Key::Delete), Chord::plain(Key::Backspace)],
@@ -709,7 +720,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::MuteRange,
         "arranger.mute",
-        "Mute the selection",
+        "Mute clips or the marquee",
         ARRANGER,
         Scope::Arranger,
         &[Chord::plain(Key::M)],
@@ -741,7 +752,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::DuplicateTime,
         "arranger.duplicate_time",
-        "Duplicate time",
+        "Duplicate the selected time",
         ARRANGER,
         Scope::Arranger,
         &[Chord::cmd(Key::D).shift()],
@@ -749,7 +760,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::InsertSilence,
         "arranger.insert_silence",
-        "Insert silence",
+        "Insert silence at the selection",
         ARRANGER,
         Scope::Arranger,
         &[Chord::cmd(Key::I)],
@@ -757,7 +768,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::DeleteTime,
         "arranger.delete_time",
-        "Delete time",
+        "Delete the selected time",
         ARRANGER,
         Scope::Arranger,
         &[Chord::cmd(Key::Delete), Chord::cmd(Key::Backspace)],
@@ -770,11 +781,12 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         Scope::Arranger,
         &[Chord::cmd(Key::M).shift()],
     ),
+    // --- Track ---
     row(
         Action::AddTrack,
         "arranger.add_track",
         "Add a track",
-        ARRANGER,
+        TRACK,
         Scope::Arranger,
         &[Chord::cmd(Key::T)],
     ),
@@ -782,15 +794,15 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         Action::RenameTrack,
         "arranger.rename_track",
         "Rename the track",
-        ARRANGER,
+        TRACK,
         Scope::Arranger,
         &[Chord::cmd(Key::R)],
     ),
     row(
         Action::TogglePluginEditor,
         "arranger.plugin_editor",
-        "Show / hide the plugin",
-        ARRANGER,
+        "Show / hide the track's plugin",
+        TRACK,
         Scope::Global,
         &[Chord::plain(Key::V)],
     ),
@@ -857,7 +869,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::CycleClipLane,
         "clip.cycle_lane",
-        "Next lane: velocity, pitch bend, mod wheel, sustain",
+        "Next lane in the clip view",
         CLIP,
         Scope::Clip,
         &[Chord::plain(Key::W)],

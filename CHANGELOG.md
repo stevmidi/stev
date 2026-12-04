@@ -23,6 +23,14 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Changed
+
+- The Keyboard tab is regrouped: Transport, Capture, Project, Edit, View,
+  Arranger, Track, Clip and Markers for the commands, with the fixed keys
+  split by context (arranger and clip navigation, take framing, arranger and
+  clip mouse). Several labels are clearer, and the "not while playing notes"
+  note is gone.
+
 ## [0.20.0] - 2026-12-03
 
 ### Added
