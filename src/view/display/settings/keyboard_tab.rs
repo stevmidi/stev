@@ -435,7 +435,7 @@ const FIXED: &[FixedGroup] = &[
     (
         "Arranger navigation",
         &[
-            ("←  →", "Move the cursor"),
+            ("←  →", "Move the cursor (with a marquee, to its edge)"),
             ("↑  ↓", "Select the track"),
             ("⇧ arrows", "Extend the selection"),
             ("⌥←  →", "Jump to the next clip edge, else bar"),

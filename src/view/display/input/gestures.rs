@@ -1198,19 +1198,24 @@ impl Display {
         self.set_nudged_tick_selection(anchor_tick, next_tick);
     }
 
-    /// `⌥←`/`⌥→`: places the cursor on the next step in `direction`
-    /// ([`next_clip_edge_on_selected_track`](Self::next_clip_edge_on_selected_track))
-    /// through [`place_cursor_leaving_marquee`](Self::place_cursor_leaving_marquee).
-    /// No-op leftward from bar 1. With a marquee up the jump starts from its
-    /// edge on that side ([`marquee_exit_edge`]), not the cursor, and with no
-    /// edge beyond it still leaves the marquee onto that edge.
+    /// `⌥←`/`⌥→`: places the cursor on [`alt_jump_target`] over the selected
+    /// track's clip edges, through
+    /// [`place_cursor_leaving_marquee`](Self::place_cursor_leaving_marquee).
+    /// No-op with no selected track (the performance lane) or leftward from
+    /// bar 1.
     pub(super) fn jump_cursor_to_clip_edge(&mut self, direction: i32) {
-        let exit_edge = marquee_exit_edge(self.gesture.time_selection, direction);
-        let from = exit_edge.unwrap_or_else(|| self.cursor_tick.load(Ordering::Relaxed));
-        if let Some(tick) = self
-            .next_clip_edge_on_selected_track(from, direction)
-            .or(exit_edge)
-        {
+        let Some(edges) = self.selected_track_clip_edges() else {
+            return;
+        };
+        let cursor = self.cursor_tick.load(Ordering::Relaxed);
+        let target = alt_jump_target(
+            edges,
+            self.meter(),
+            cursor,
+            self.marquee_to_leave(),
+            direction,
+        );
+        if let Some(tick) = target {
             self.place_cursor_leaving_marquee(tick);
         }
     }
@@ -1220,11 +1225,20 @@ impl Display {
     /// marquee — no grid step on top, whichever end the marquee was built
     /// from. `false` (nothing done) without a marquee that has a tick range.
     pub(super) fn leave_marquee(&mut self, direction: i32) -> bool {
-        let Some(tick) = marquee_exit_edge(self.gesture.time_selection, direction) else {
+        let Some(tick) = marquee_exit_edge(self.marquee_to_leave(), direction) else {
             return false;
         };
         self.place_cursor_leaving_marquee(tick);
         true
+    }
+
+    /// The marquee an arrow may leave: none while a mouse drag is still
+    /// building it (`time_selection_anchor` set), so a key pressed mid-drag
+    /// steps the cursor as before and leaves the drag's state alone.
+    fn marquee_to_leave(&self) -> Option<TimeSelectionRect> {
+        self.gesture
+            .time_selection
+            .filter(|_| self.gesture.time_selection_anchor.is_none())
     }
 
     /// Sends the cursor to `tick` (`InputEvent::SetCursorTick`, the lane-click
@@ -1284,18 +1298,24 @@ impl Display {
             nudged_tick_selection(anchor_tick, anchor_track, next_tick, track_start, track_end);
     }
 
-    /// The selected track's clip starts and ends fed to
-    /// [`next_clip_edge_or_bar_line`]. Every shape on the track counts, the
-    /// one being recorded included (its live end is a real edge).
+    /// The selected track's clip edges fed to [`next_clip_edge_or_bar_line`].
     fn next_clip_edge_on_selected_track(&self, from: i32, direction: i32) -> Option<i32> {
-        let track_idx = self.selected_track_idx?;
-        let edges = self
-            .render
-            .clip_shapes
-            .iter()
-            .filter(|shape| shape.track_idx() == track_idx)
-            .flat_map(|shape| [shape.start_tick(), shape.end_tick()]);
+        let edges = self.selected_track_clip_edges()?;
         next_clip_edge_or_bar_line(edges, self.meter(), from, direction)
+    }
+
+    /// The selected track's clip starts and ends, `None` with no selected
+    /// track. Every shape on the track counts, the one being recorded
+    /// included (its live end is a real edge).
+    fn selected_track_clip_edges(&self) -> Option<impl Iterator<Item = i32> + '_> {
+        let track_idx = self.selected_track_idx?;
+        Some(
+            self.render
+                .clip_shapes
+                .iter()
+                .filter(move |shape| shape.track_idx() == track_idx)
+                .flat_map(|shape| [shape.start_tick(), shape.end_tick()]),
+        )
     }
 
     /// Keyboard equivalent of dragging a time selection's track span: ⇧↑ and
@@ -1709,6 +1729,22 @@ fn marquee_exit_edge(selection: Option<TimeSelectionRect>, direction: i32) -> Op
     Some(if direction > 0 { rect.end } else { rect.start })
 }
 
+/// Pure core of [`Display::jump_cursor_to_clip_edge`]: the
+/// [`next_clip_edge_or_bar_line`] step from the cursor — or, with a marquee
+/// up, from its edge on that side ([`marquee_exit_edge`]), landing on that
+/// edge itself when nothing lies beyond it, so the press still leaves the
+/// marquee.
+fn alt_jump_target(
+    edges: impl IntoIterator<Item = i32>,
+    meter: Meter,
+    cursor: i32,
+    marquee: Option<TimeSelectionRect>,
+    direction: i32,
+) -> Option<i32> {
+    let exit_edge = marquee_exit_edge(marquee, direction);
+    next_clip_edge_or_bar_line(edges, meter, exit_edge.unwrap_or(cursor), direction).or(exit_edge)
+}
+
 /// The step of [`Display::jump_cursor_to_clip_edge`] /
 /// [`Display::extend_time_selection_to_clip_edge`]: [`next_clip_edge`], else
 /// — past the last clip, before the first, on an empty track — the nearest
@@ -1805,7 +1841,7 @@ fn release_event(drag: &ClipMoveDrag) -> Option<InputEvent> {
 #[cfg(test)]
 mod tests {
     use super::{
-        EDGE_SCROLL_MAX_SPEED, EDGE_SCROLL_MIN_SPEED, Meter, TimeSelectionRect,
+        EDGE_SCROLL_MAX_SPEED, EDGE_SCROLL_MIN_SPEED, Meter, TimeSelectionRect, alt_jump_target,
         clamped_track_delta, clip_hull_selection, edge_scroll_speed, extended_edges,
         marquee_exit_edge, marquee_under_press, next_clip_edge, next_clip_edge_or_bar_line,
         nudged_ghost_start, nudged_tick_selection, nudged_track_selection, past_drag_threshold,
@@ -2108,6 +2144,40 @@ mod tests {
         let track_only = Some(TimeSelectionRect::spanning(300, 300, 0, 2));
         assert_eq!(marquee_exit_edge(track_only, 1), None);
         assert_eq!(marquee_exit_edge(track_only, -1), None);
+    }
+
+    #[test]
+    fn an_alt_jump_from_a_marquee_starts_at_its_edge_not_the_cursor() {
+        // Marquee [100, 300), cursor on its start: ⌥→ jumps on from its end.
+        let marquee = Some(TimeSelectionRect::spanning(100, 300, 0, 0));
+        assert_eq!(
+            alt_jump_target(EDGES, Meter::FOUR_FOUR, 100, marquee, 1),
+            Some(400)
+        );
+        // Cursor on its end: ⌥← jumps on from its start.
+        let marquee = Some(TimeSelectionRect::spanning(200, 400, 0, 0));
+        assert_eq!(
+            alt_jump_target(EDGES, Meter::FOUR_FOUR, 400, marquee, -1),
+            Some(100)
+        );
+        // No marquee: from the cursor, as ever.
+        assert_eq!(
+            alt_jump_target(EDGES, Meter::FOUR_FOUR, 100, None, 1),
+            Some(200)
+        );
+    }
+
+    #[test]
+    fn an_alt_jump_with_nothing_beyond_the_marquee_lands_on_its_edge() {
+        // A marquee from bar 1: ⌥← has nowhere further, so it leaves the
+        // marquee onto its start rather than doing nothing.
+        let marquee = Some(TimeSelectionRect::spanning(0, 300, 0, 0));
+        assert_eq!(
+            alt_jump_target(EDGES, Meter::FOUR_FOUR, 300, marquee, -1),
+            Some(0)
+        );
+        // Without a marquee bar 1 leftward stays a no-op.
+        assert_eq!(alt_jump_target(EDGES, Meter::FOUR_FOUR, 0, None, -1), None);
     }
 
     #[test]
