@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-04
+
 ### Changed
 
 - The Keyboard tab is regrouped: Transport, Capture, Project, Edit, View,
