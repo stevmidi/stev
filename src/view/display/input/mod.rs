@@ -1286,12 +1286,13 @@ impl Display {
             }
             // ⌥←/⌥→ — coarse cursor navigation: jump to the next clip edge
             // (start or end, selected track) in that direction, else the
-            // next bar line — the text-editor "word jump". Bound here because the edges come
-            // from the view-owned clip shapes. The cursor move itself goes
-            // through the handler (`SetCursorTick`), the same path as a
-            // lane click, so the marquee collapses and the clip selection
-            // re-syncs. Bar 1 leftward ⇒ no-op. With a marquee up the jump
-            // starts from its edge on that side, not the cursor.
+            // next bar line — the text-editor "word jump". Bound here
+            // because the edges come from the view-owned clip shapes. The
+            // marquee is dropped here and the cursor move goes through the
+            // handler (`SetCursorTick`), the same path as a lane click, so
+            // the clip selection re-syncs. Bar 1 leftward ⇒ no-op. With a
+            // marquee up the jump starts from its edge on that side, not
+            // the cursor.
             //
             // ⇧⌥←/⇧⌥→ — the "select a word" twin of the jump: the same
             // gesture as ⇧←/⇧→ (free edge moves, cursor-anchored, view-local)

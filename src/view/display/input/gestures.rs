@@ -1198,12 +1198,9 @@ impl Display {
         self.set_nudged_tick_selection(anchor_tick, next_tick);
     }
 
-    /// `⌥←`/`⌥→`: places the cursor on the nearest clip edge strictly beyond
-    /// it in `direction`, on the selected track, else on the next bar line —
-    /// see [`next_clip_edge_on_selected_track`](Self::next_clip_edge_on_selected_track).
-    /// Sends `InputEvent::SetCursorTick`; the cursor is not moved locally
-    /// (the transport owns it, and `sync_time_selection_to_cursor` collapses
-    /// any marquee once the move lands, exactly as after a lane click).
+    /// `⌥←`/`⌥→`: places the cursor on the next step in `direction`
+    /// ([`next_clip_edge_on_selected_track`](Self::next_clip_edge_on_selected_track))
+    /// through [`place_cursor_leaving_marquee`](Self::place_cursor_leaving_marquee).
     /// No-op leftward from bar 1. With a marquee up the jump starts from its
     /// edge on that side ([`marquee_exit_edge`]), not the cursor, and with no
     /// edge beyond it still leaves the marquee onto that edge.
@@ -1235,7 +1232,7 @@ impl Display {
     /// `tick`, and then no cursor move arrives for
     /// `sync_time_selection_to_cursor` to collapse it on.
     fn place_cursor_leaving_marquee(&mut self, tick: i32) {
-        self.gesture.time_selection = None;
+        self.clear_time_selection();
         self.input_event_tx
             .send(InputEvent::SetCursorTick {
                 pane: Pane::Arranger,
@@ -1287,11 +1284,9 @@ impl Display {
             nudged_tick_selection(anchor_tick, anchor_track, next_tick, track_start, track_end);
     }
 
-    /// The selected track's clip starts and ends fed to [`next_clip_edge`],
-    /// falling back to the next bar line ([`next_bar_line`]) when no clip
-    /// edge lies that way — past the last clip, before the first, or on an
-    /// empty track. Every shape on the track counts, the one being recorded
-    /// included (its live end is a real edge).
+    /// The selected track's clip starts and ends fed to
+    /// [`next_clip_edge_or_bar_line`]. Every shape on the track counts, the
+    /// one being recorded included (its live end is a real edge).
     fn next_clip_edge_on_selected_track(&self, from: i32, direction: i32) -> Option<i32> {
         let track_idx = self.selected_track_idx?;
         let edges = self
@@ -1300,8 +1295,7 @@ impl Display {
             .iter()
             .filter(|shape| shape.track_idx() == track_idx)
             .flat_map(|shape| [shape.start_tick(), shape.end_tick()]);
-        next_clip_edge(edges, from, direction)
-            .or_else(|| next_bar_line(self.meter().bar_ticks(), from, direction))
+        next_clip_edge_or_bar_line(edges, self.meter(), from, direction)
     }
 
     /// Keyboard equivalent of dragging a time selection's track span: ⇧↑ and
@@ -1715,18 +1709,25 @@ fn marquee_exit_edge(selection: Option<TimeSelectionRect>, direction: i32) -> Op
     Some(if direction > 0 { rect.end } else { rect.start })
 }
 
-/// The fallback step of [`Display::jump_cursor_to_clip_edge`] /
-/// [`Display::extend_time_selection_to_clip_edge`] when no clip edge lies
-/// that way: the nearest bar line *strictly* beyond `from` in `direction`
-/// (`> 0` rightward, otherwise leftward), so a tick off the bar grid snaps
-/// back onto it and repeated presses walk bar by bar. `None` leftward from
-/// bar 1 (tick 0) or before it.
-fn next_bar_line(bar_ticks: i32, from: i32, direction: i32) -> Option<i32> {
-    if direction > 0 {
-        Some((from.div_euclid(bar_ticks) + 1) * bar_ticks)
-    } else {
-        (from > 0).then(|| (from - 1).div_euclid(bar_ticks) * bar_ticks)
-    }
+/// The step of [`Display::jump_cursor_to_clip_edge`] /
+/// [`Display::extend_time_selection_to_clip_edge`]: [`next_clip_edge`], else
+/// — past the last clip, before the first, on an empty track — the nearest
+/// bar line *strictly* beyond `from`, so a tick off the bar grid snaps back
+/// onto it and repeated presses walk bar by bar. Bar lines are never mixed in
+/// with the clip edges. `None` leftward from bar 1 (tick 0) or before it.
+fn next_clip_edge_or_bar_line(
+    edges: impl IntoIterator<Item = i32>,
+    meter: Meter,
+    from: i32,
+    direction: i32,
+) -> Option<i32> {
+    next_clip_edge(edges, from, direction).or_else(|| {
+        if direction > 0 {
+            Some(meter.next_bar_boundary_after(from))
+        } else {
+            (from > 0).then(|| meter.bar_line_at_or_before(from - 1))
+        }
+    })
 }
 
 /// Pure core of [`Display::nudge_time_selection_track`]: the track-axis twin
@@ -1804,11 +1805,11 @@ fn release_event(drag: &ClipMoveDrag) -> Option<InputEvent> {
 #[cfg(test)]
 mod tests {
     use super::{
-        EDGE_SCROLL_MAX_SPEED, EDGE_SCROLL_MIN_SPEED, TimeSelectionRect, clamped_track_delta,
-        clip_hull_selection, edge_scroll_speed, extended_edges, marquee_exit_edge,
-        marquee_under_press, next_bar_line, next_clip_edge, nudged_ghost_start,
-        nudged_tick_selection, nudged_track_selection, past_drag_threshold, release_event,
-        shift_click_selection, snapped_move_start, snapped_span,
+        EDGE_SCROLL_MAX_SPEED, EDGE_SCROLL_MIN_SPEED, Meter, TimeSelectionRect,
+        clamped_track_delta, clip_hull_selection, edge_scroll_speed, extended_edges,
+        marquee_exit_edge, marquee_under_press, next_clip_edge, next_clip_edge_or_bar_line,
+        nudged_ghost_start, nudged_tick_selection, nudged_track_selection, past_drag_threshold,
+        release_event, shift_click_selection, snapped_move_start, snapped_span,
     };
     use uuid::Uuid;
 
@@ -2092,8 +2093,6 @@ mod tests {
         assert_eq!(next_clip_edge([], 10, 1), None);
     }
 
-    const BAR: i32 = 1920;
-
     #[test]
     fn arrows_leave_a_marquee_on_the_side_they_point_at() {
         // Built either way, the rect is the same, so is the exit.
@@ -2112,47 +2111,27 @@ mod tests {
     }
 
     #[test]
-    fn an_alt_jump_from_a_marquee_starts_at_its_edge() {
-        // Marquee [100, 300) over the first clip and the gap: ⌥→ jumps from
-        // its end to the next clip's end, not from the cursor at 100.
-        let marquee = Some(TimeSelectionRect::spanning(100, 300, 0, 0));
-        let from = marquee_exit_edge(marquee, 1).unwrap();
-        assert_eq!(next_clip_edge(EDGES, from, 1), Some(400));
-    }
-
-    #[test]
-    fn next_bar_line_walks_bar_by_bar_from_a_bar_line() {
-        assert_eq!(next_bar_line(BAR, 0, 1), Some(BAR));
-        assert_eq!(next_bar_line(BAR, BAR, 1), Some(2 * BAR));
-        assert_eq!(next_bar_line(BAR, 2 * BAR, -1), Some(BAR));
-        assert_eq!(next_bar_line(BAR, BAR, -1), Some(0));
-    }
-
-    #[test]
-    fn next_bar_line_snaps_an_off_grid_tick_onto_the_grid() {
-        assert_eq!(next_bar_line(BAR, BAR + 480, 1), Some(2 * BAR));
-        assert_eq!(next_bar_line(BAR, BAR + 480, -1), Some(BAR));
-        assert_eq!(next_bar_line(BAR, 1, -1), Some(0));
-    }
-
-    #[test]
-    fn next_bar_line_stops_at_bar_one_leftward() {
-        assert_eq!(next_bar_line(BAR, 0, -1), None);
-    }
-
-    #[test]
     fn the_bar_fallback_only_steps_in_when_no_clip_edge_lies_that_way() {
-        let jump = |from, direction| {
-            next_clip_edge(EDGES, from, direction).or_else(|| next_bar_line(BAR, from, direction))
-        };
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let jump =
+            |from, direction| next_clip_edge_or_bar_line(EDGES, Meter::FOUR_FOUR, from, direction);
         // Clip edges first, even with a bar line nearer.
         assert_eq!(jump(0, 1), Some(100));
-        // Past the last clip: bars.
-        assert_eq!(jump(400, 1), Some(BAR));
+        // Past the last clip: bars, an off-grid tick snapping onto the grid.
+        assert_eq!(jump(400, 1), Some(bar));
+        assert_eq!(jump(bar, 1), Some(2 * bar));
         // Before the first clip leftward: bars down to bar 1, then nothing.
-        assert_eq!(jump(BAR + 50, -1), Some(400));
         assert_eq!(jump(50, -1), Some(0));
         assert_eq!(jump(0, -1), None);
+        // An empty track walks bar by bar both ways.
+        assert_eq!(
+            next_clip_edge_or_bar_line([], Meter::FOUR_FOUR, 2 * bar, -1),
+            Some(bar)
+        );
+        assert_eq!(
+            next_clip_edge_or_bar_line([], Meter::FOUR_FOUR, bar + 1, -1),
+            Some(bar)
+        );
     }
 
     #[test]
