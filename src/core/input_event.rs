@@ -646,7 +646,7 @@ pub(crate) enum InputEvent {
     },
     /// Place a pane's cursor and change nothing else — no track, clip or
     /// note selection. Two senders: `⌥←`/`⌥→` in the Arranger (the next clip
-    /// edge in that direction; the view resolves it because it owns the clip
+    /// edge in that direction, else the next bar line; the view resolves it because it owns the clip
     /// shapes the edges come from — the same "view-local operand" reason as
     /// `SetRegionToTimeSelectionOrToggleLoop`), and a click on the clip
     /// view's timeline strip (the arranger's plays instead, `PlayFromTick`).

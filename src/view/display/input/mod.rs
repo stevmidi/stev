@@ -1249,7 +1249,9 @@ impl Display {
             // arranger and in `Clip` with nothing selected (with notes
             // selected ←/→ nudge them, in the handler). Bound here because
             // the step is the zoom-adaptive snap grid, view-local state; the
-            // move itself is the handler's (`MoveCursorByGrid`).
+            // move itself is the handler's (`MoveCursorByGrid`). With an
+            // arranger marquee up the press leaves it instead, on the side
+            // it points at (`leave_marquee`), the text-editor rule.
             InputEvent::KeyPressed {
                 key: key @ (Key::ArrowLeft | Key::ArrowRight),
                 modifiers,
@@ -1258,9 +1260,13 @@ impl Display {
                 && !modifiers.alt
                 && !(self.view_state().is_clip_view() && self.has_event_selection()) =>
             {
+                let direction = Self::horizontal_direction(key);
+                if self.view_state() == ViewState::Arranger && self.leave_marquee(direction) {
+                    return true;
+                }
                 self.input_event_tx
                     .send(InputEvent::MoveCursorByGrid {
-                        step_ticks: Self::horizontal_direction(key) * self.cursor_grid_ticks(),
+                        step_ticks: direction * self.cursor_grid_ticks(),
                     })
                     .is_ok()
             }
@@ -1279,12 +1285,13 @@ impl Display {
                 true
             }
             // ⌥←/⌥→ — coarse cursor navigation: jump to the next clip edge
-            // (start or end, selected track) in that direction, the
-            // text-editor "word jump". Bound here because the edges come
+            // (start or end, selected track) in that direction, else the
+            // next bar line — the text-editor "word jump". Bound here because the edges come
             // from the view-owned clip shapes. The cursor move itself goes
             // through the handler (`SetCursorTick`), the same path as a
             // lane click, so the marquee collapses and the clip selection
-            // re-syncs. No edge that way ⇒ no-op.
+            // re-syncs. Bar 1 leftward ⇒ no-op. With a marquee up the jump
+            // starts from its edge on that side, not the cursor.
             //
             // ⇧⌥←/⇧⌥→ — the "select a word" twin of the jump: the same
             // gesture as ⇧←/⇧→ (free edge moves, cursor-anchored, view-local)

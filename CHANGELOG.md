@@ -30,6 +30,14 @@ Breaking entries are marked **Breaking** and say what to do about them.
   split by context (arranger and clip navigation, take framing, arranger and
   clip mouse). Several labels are clearer, and the "not while playing notes"
   note is gone.
+- `⌥←`/`⌥→` and `⇧⌥←`/`⇧⌥→` in the arranger step to the next bar line when
+  there is no clip edge that way (past the last clip, before the first, on an
+  empty track) instead of doing nothing. Before the first clip, `⌥←` now walks
+  back a bar at a time instead of jumping to bar 1.
+- With a marquee in the arranger, `←` puts the cursor on its start and `→` on
+  its end, and `⌥←`/`⌥→` jump from that edge, whichever end the marquee was
+  made from. They used to step from the cursor, often landing inside the
+  marquee.
 
 ## [0.20.0] - 2026-12-03
 
