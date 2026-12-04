@@ -407,7 +407,6 @@ const FIXED: &[FixedGroup] = &[
             ("⌘N", "New project"),
             ("⌘,", "Settings"),
             KEYBOARD_TAB_ROW,
-            ("Esc", "Cancel the export"),
         ],
     ),
     (
@@ -426,6 +425,7 @@ const FIXED: &[FixedGroup] = &[
         &[
             ("Tab", "Switch between the arranger and the clip view"),
             ("⇧Tab", "Clip panel on / off"),
+            ("Esc", "Cancel the export"),
             (
                 "Esc",
                 "Leave a lane, strip or panel: the keyboard goes back to the view",

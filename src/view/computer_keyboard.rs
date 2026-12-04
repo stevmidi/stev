@@ -120,8 +120,8 @@ fn plays_with(modifiers: KeyModifiers) -> bool {
 /// the keymap sees it — a layout key, plain or with Shift (see
 /// [`takes_key_event`]). The keymap's chords hold logical keys and the
 /// keyboard takes physical ones, so this is exact on a US layout and a close
-/// guess elsewhere: the recorder's
-/// refusal of a bare layout key for the toggle itself.
+/// guess elsewhere: the recorder's refusal of a bare layout key for the
+/// toggle itself.
 pub(crate) fn shadows(chord: Chord) -> bool {
     let modifiers = KeyModifiers {
         command: chord.command,
