@@ -1,6 +1,7 @@
 #!/usr/bin/osascript
 
-# Takes one still for the website's guide (docs/000-architecture.md § Website).
+# Takes one still for the website's guide (docs/000-architecture.md § Website);
+# scripts/site/guide/README.md is the shot list: the projects and each view.
 # Places the stev window at the capture loops' old frame, 1100×700, so every
 # still has the same size and UI scale, then captures the window below its
 # title bar into site/images/guide/<step>.png. Take it in the Magenta Pulse
