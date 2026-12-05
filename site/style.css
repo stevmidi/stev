@@ -217,10 +217,10 @@ kbd {
 }
 .clip p { margin: 0; color: var(--fg-dim); font-size: 0.9375rem; }
 
-/* The guide: one project growing in five steps, each step's text above its
-   still. A still is the 1100×900 window without its title bar, shown at the
-   panel's full width so the app's UI reads at close to its own size (at the
-   old 550 px beside the text, a docked piano roll's notes were 1 px lines). */
+/* The guide: one project growing in five steps, a still beside each step's
+   text. A still is the 1100×700 window without its title bar, shown at up to
+   600 px, so a step stays a compact card; the still links to itself, for the
+   app at its own size. */
 .guide {
   list-style: none;
   margin: 1.5rem 0;
@@ -231,60 +231,42 @@ kbd {
 }
 .guide > li {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 600px) 1fr;
+  gap: 1.5rem;
+  align-items: center;
   background: var(--bg-panel);
   border: 1px solid var(--separator);
   border-radius: 4px;
-  padding: 1.25rem;
+  padding: 1rem;
   counter-increment: step;
 }
-/* The text comes first, its sentence and its keys side by side. */
-.guide > li > div {
-  order: -1;
-  display: grid;
-  grid-template-columns: minmax(0, 28rem) minmax(0, 30rem);
-  column-gap: 2.5rem;
-  align-items: start;
-}
-.guide > li > div > h3 { grid-column: 1 / -1; }
+.guide > li > a { display: block; cursor: zoom-in; }
 .guide img {
   display: block;
   width: 100%;
-  max-width: 1100px;
   height: auto;
   background: var(--bg);
   border: 1px solid var(--separator);
   border-radius: 4px;
 }
+.guide > li > a:hover img { border-color: var(--accent); }
 .guide h3::before {
   content: counter(step);
   color: var(--accent);
   margin-right: 0.6em;
 }
 .guide p { margin: 0; max-width: 28rem; color: var(--fg); font-size: 1rem; }
-/* What to press, in order: a numbered list in the smaller type. */
+/* What to press, in order, in the smaller type; the order is in the text,
+   so no numbers beside the step's own. */
 .guide .keys {
-  margin: 0;
+  margin: 0.75rem 0 0;
   padding: 0;
   list-style: none;
-  counter-reset: key;
   max-width: 28rem;
   color: var(--fg-dim);
   font-size: 0.9375rem;
 }
-.guide .keys li {
-  padding-left: 1.75rem;
-  position: relative;
-  counter-increment: key;
-}
-.guide .keys li + li { margin-top: 0.4rem; }
-.guide .keys li::before {
-  content: counter(key);
-  position: absolute;
-  left: 0;
-  width: 1.25rem;
-  color: var(--fg);
-}
+.guide .keys li + li { margin-top: 0.35rem; }
 
 .two {
   display: grid;
@@ -369,10 +351,9 @@ section.wrap > p.aside {
   section.wrap { margin-top: 3.5rem; }
 }
 
-/* Too narrow for the sentence and its keys side by side: the keys go under. */
+/* Too narrow for a still and its text side by side: the text goes under. */
 @media (max-width: 56rem) {
-  .guide > li > div { grid-template-columns: 1fr; }
-  .guide .keys { margin-top: 1rem; }
+  .guide > li { grid-template-columns: 1fr; gap: 0.75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

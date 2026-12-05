@@ -2,7 +2,7 @@
 
 # Takes one still for the website's guide (docs/000-architecture.md § Website);
 # scripts/site/guide/README.md is the shot list: the projects and each view.
-# Places the stev window at 1100×900, so every still has the same size and
+# Places the stev window at 1100×700, so every still has the same size and
 # UI scale, then captures the window below its
 # title bar into site/images/guide/<step>.png. Take it in the Magenta Pulse
 # theme with the browser panel closed and the pointer off the window. Runs as
@@ -33,9 +33,7 @@
 property winX : 100
 property winY : 100
 property winW : 1100
-# Tall rather than wide: the site scales a still by its width, so height
-# costs nothing, and the docked clip view gets a fixed 40% of it.
-property winH : 900
+property winH : 700
 # The macOS title bar, left off every still.
 property titleH : 28
 

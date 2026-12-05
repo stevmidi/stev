@@ -15,7 +15,7 @@ open pane, `docs/060-persistence.md`), so each step says how to set it up.
 3. Move the pointer off the window, then run
    `osascript scripts/site/guide-shot.applescript step-N [crop]`
    (or the *Stev Guide Still* Raycast command). It places the window at
-   100,100 at 1100×900 and saves `site/images/guide/step-N.png`; the crop is
+   100,100 at 1100×700 and saves `site/images/guide/step-N.png`; the crop is
    `x,y,w,h` in points inside the window below its title bar.
 4. In `site/index.html`, the step's `<img>` points at `images/guide/step-N.png`
    with `width`/`height` the PNG's pixel size (twice the points on a 2× screen).
@@ -36,18 +36,15 @@ only when its step changes.
 
 ### Step 1: Capture the first clip and set the tempo
 
-- **Project**: `step-1.stev`: one track, one clip captured with the stopped
+- **Project**: `step-1.stev`: two tracks, one clip captured with the stopped
   `\` from a longer stretch of playing, its edges moved with `[`/`]`, the
-  tempo fitted with `Enter`.
-- **Set up**: click the clip; the clip view docked under the arranger (it
-  always gets 40% of the height; the split doesn't drag). Zoom (`-`) or scroll so the clip's window and a
-  bar or two before it are in view (at 1100 points wide the window starts off
-  screen to the right). Then drag right on the octave legend (left of the
-  piano keys) until the phrase's rows fill the piano roll's height, and drag
-  up or down there to centre them: opened docked, a two-octave phrase gets
-  thin rows and 2 px notes. Outlying notes before the phrase may fall off
-  the edge; the still needs the phrase and some playing before it, not every
-  note. A phrase within about an octave thickens the most.
+  tempo fitted with `Enter`. Keep it to two tracks: with more, the notes in
+  the docked clip view came out as thin lines.
+- **Set up**: click the clip; the clip view docked under the arranger. Zoom
+  (`-`) or scroll so the clip's window and a bar or two before it are in view
+  (at 1100 points wide the window starts off screen to the right). If the
+  notes are still thin, drag right on the octave legend (left of the piano
+  keys) for taller rows, and up or down there to centre them.
 - **Crop**: none.
 - **Must show**: the kept phrase inside its window, the playing before it
   dimmed outside the window: Stev found the phrase in what was played.
