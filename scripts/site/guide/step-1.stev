@@ -1032,26 +1032,6 @@
               "muted": false
             },
             {
-              "tick": 211200,
-              "length": 300,
-              "midi_message": [
-                144,
-                55,
-                67
-              ],
-              "muted": false
-            },
-            {
-              "tick": 211500,
-              "length": 0,
-              "midi_message": [
-                128,
-                55,
-                41
-              ],
-              "muted": false
-            },
-            {
               "tick": 211526,
               "length": 294,
               "midi_message": [
@@ -1112,22 +1092,22 @@
               "muted": false
             },
             {
-              "tick": 212482,
-              "length": 125,
+              "tick": 212450,
+              "length": 240,
               "midi_message": [
                 144,
-                70,
-                65
+                68,
+                100
               ],
               "muted": false
             },
             {
-              "tick": 212607,
+              "tick": 212690,
               "length": 0,
               "midi_message": [
                 128,
-                70,
-                36
+                68,
+                0
               ],
               "muted": false
             },
@@ -1148,26 +1128,6 @@
                 128,
                 63,
                 46
-              ],
-              "muted": false
-            },
-            {
-              "tick": 213102,
-              "length": 215,
-              "midi_message": [
-                144,
-                56,
-                75
-              ],
-              "muted": false
-            },
-            {
-              "tick": 213317,
-              "length": 0,
-              "midi_message": [
-                128,
-                56,
-                35
               ],
               "muted": false
             },
@@ -1238,12 +1198,12 @@
     {
       "output": {
         "type": "MidiOut",
-        "channel": 3
+        "channel": 1
       },
       "volume_db": -12.0,
       "pan": 0.0,
       "muted": false,
-      "color": 3,
+      "color": 1,
       "clips": []
     }
   ]
