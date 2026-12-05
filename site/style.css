@@ -178,7 +178,7 @@ kbd {
   line-height: 1.5;
 }
 
-/* The steps are drawn as clips: a header strip in the track colour and a
+/* The cards are drawn as clips: a header strip in the track colour and a
    16% tint over the panel base (030 § Clip Anatomy). */
 .clips {
   list-style: none;
@@ -189,7 +189,14 @@ kbd {
   gap: 2px;
 }
 
+/* Each card spans two rows of the list's grid as a subgrid, so the
+   headings share one row height and the text starts on one line across a
+   row, whether a heading wraps or not. */
 .clip {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 0;
   background:
     linear-gradient(color-mix(in srgb, var(--track) 16%, transparent),
                     color-mix(in srgb, var(--track) 16%, transparent)),
@@ -209,43 +216,45 @@ kbd {
   color: var(--fg);
 }
 .clip p { margin: 0; color: var(--fg-dim); font-size: 0.9375rem; }
-.clip h3 kbd { margin-right: 0.35em; }
 
-/* The four captures, one panel each. A loop is shown at 550 CSS px, its
-   recorded 1100 pixels on a 2x screen, so the browser never resamples it:
-   shrunk, the 1 px playhead lands between pixels and flickers as it moves. */
-.captures {
+/* The guide: one project growing in four steps, a still beside each step's
+   text. The stills are 1100 px wide (the 1100×700 window, title bar off),
+   shown at up to 550 CSS px, so they are sharp on a 2x screen. */
+.guide {
   list-style: none;
   margin: 1.5rem 0;
   padding: 0;
   display: grid;
   gap: 1rem;
+  counter-reset: step;
 }
-.captures > li {
+.guide > li {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(0, 550px) 1fr;
   gap: 1.5rem;
   align-items: center;
   background: var(--bg-panel);
   border: 1px solid var(--separator);
   border-radius: 4px;
   padding: 1rem;
+  counter-increment: step;
 }
-.captures .capture {
+.guide img {
   display: block;
-  box-sizing: content-box;
-  width: 550px;
-  max-width: calc(100% - 2px);
+  width: 100%;
   height: auto;
   background: var(--bg);
   border: 1px solid var(--separator);
   border-radius: 4px;
 }
-.captures .capture:not([controls]) { cursor: pointer; }
-.captures p { margin: 0; max-width: 28rem; color: var(--fg); font-size: 1rem; }
-/* The steps seen in the loop, in order: a numbered list in the clip
-   header's small type, so the text runs most of the loop's height. */
-.captures .keys {
+.guide h3::before {
+  content: counter(step);
+  color: var(--accent);
+  margin-right: 0.6em;
+}
+.guide p { margin: 0; max-width: 28rem; color: var(--fg); font-size: 1rem; }
+/* What to press, in order: a numbered list in the smaller type. */
+.guide .keys {
   margin: 1rem 0 0;
   padding: 0;
   list-style: none;
@@ -254,13 +263,13 @@ kbd {
   color: var(--fg-dim);
   font-size: 0.9375rem;
 }
-.captures .keys li {
+.guide .keys li {
   padding-left: 1.75rem;
   position: relative;
   counter-increment: key;
 }
-.captures .keys li + li { margin-top: 0.4rem; }
-.captures .keys li::before {
+.guide .keys li + li { margin-top: 0.4rem; }
+.guide .keys li::before {
   content: counter(key);
   position: absolute;
   left: 0;
@@ -351,9 +360,9 @@ section.wrap > p.aside {
   section.wrap { margin-top: 3.5rem; }
 }
 
-/* Too narrow for a loop and its text side by side: the text goes under. */
+/* Too narrow for a still and its text side by side: the text goes under. */
 @media (max-width: 56rem) {
-  .captures > li { grid-template-columns: 1fr; gap: 0.75rem; }
+  .guide > li { grid-template-columns: 1fr; gap: 0.75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
