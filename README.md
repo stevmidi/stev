@@ -190,7 +190,8 @@ the [roadmap](docs/280-roadmap.md):
 - detecting the meter from what you play: set it with the meter chip
 - audio tracks and audio recording, and so no freezing or bounce-in-place: Stev is a MIDI sequencer at heart
 - a built-in sampler or instrument: plugins cover it
-- track automation lanes and controller-data editing
+- track automation lanes and drawing controller data: the piano roll shows a
+  clip's pitch bend, mod wheel, sustain and parameter moves, and can clear them
 - mixing: EQ, compression, effect plugins, sends, a mixer panel. Stev arranges;
   a DAW mixes
 - MIDI clock, Ableton Link or other external sync
