@@ -28,6 +28,7 @@ use crate::core::midi::{
     out_queue::MidiOutMessage,
 };
 use crate::core::project::FingerprintCache;
+use crate::core::transport::park_stopped_playback;
 use crate::{
     core::{
         config,
@@ -323,13 +324,16 @@ impl Sequencer {
         self.cursor_tick.load(Ordering::Relaxed)
     }
 
-    /// Places the cursor (clamped to `>= 0`) — the same shared atomic and the
-    /// same clamp as `Transport::set_cursor_tick`, for the sequencer-side
+    /// Places the cursor (clamped to `>= 0`) — the same shared atomic, the
+    /// same clamp and the same stopped-playback parking as
+    /// `Transport::set_cursor_tick`, for the sequencer-side
     /// workflows that position the cursor themselves (the band-press
     /// `select_clip_span_workflow`; the capture paths store
     /// to it directly).
     pub(crate) fn set_cursor_tick(&mut self, tick: i32) {
-        self.cursor_tick.store(tick.max(0), Ordering::Relaxed);
+        let tick = tick.max(0);
+        self.cursor_tick.store(tick, Ordering::Relaxed);
+        park_stopped_playback(&self.running, &self.playback_tick, tick);
         self.place_performance_lane_hand();
     }
 
@@ -560,6 +564,25 @@ mod tests {
     use crate::core::config;
     use crate::core::sequencer::test_support::sequencer_at_tempo;
     use crate::core::time::Meter;
+
+    #[test]
+    fn a_stopped_cursor_placed_by_the_sequencer_parks_playback_there() {
+        // The marquee and undo place the cursor through the sequencer: the
+        // same parking as the transport's clicks and arrows.
+        let mut sequencer = sequencer_at_tempo(config::TEMPO_US_DEFAULT).0;
+        sequencer.playback_tick.store(3840, Ordering::Relaxed);
+
+        sequencer.set_cursor_tick(960);
+        assert_eq!(sequencer.playback_tick(), 960);
+
+        sequencer.running.store(true, Ordering::Relaxed);
+        sequencer.set_cursor_tick(1920);
+        assert_eq!(
+            sequencer.playback_tick(),
+            960,
+            "running, playback is left alone"
+        );
+    }
 
     #[test]
     fn new_project_resets_tempo_to_default() {

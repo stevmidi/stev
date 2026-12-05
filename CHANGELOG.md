@@ -23,6 +23,13 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Changed
+
+- With the transport stopped, moving the cursor (a click, the arrows, a
+  marquee, a marker) moves the header's POSITION and TIME and the playhead
+  with it, so they show where the next `Space` plays from. A stop still
+  leaves them where playback stopped until the cursor moves.
+
 ## [0.20.1] - 2026-12-04
 
 ### Changed

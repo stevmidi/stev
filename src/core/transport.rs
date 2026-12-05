@@ -26,6 +26,24 @@ use crate::core::clock::ClockCommand;
 use crate::core::time::step_to_grid;
 use crate::models::region::Region;
 
+/// A cursor placed while the transport is stopped parks playback on it, so
+/// the header's position and the playhead show where the next `Space` plays
+/// from, as a stopped play position follows the cursor in Bitwig. A stop
+/// itself leaves playback where it stopped; the next cursor move brings it
+/// over.
+///
+/// Only the position is stored: no [`TransportEvent`], so nothing re-seeks,
+/// releases notes or realigns the free-running clock, which live capture and
+/// the metronome count in while stopped (see
+/// [`Transport::align_clock_with_playback_if_running`]). The next start
+/// re-anchors from the cursor anyway. Running, a cursor move leaves playback
+/// alone.
+pub(crate) fn park_stopped_playback(running: &AtomicBool, playback_tick: &AtomicI32, cursor: i32) {
+    if !running.load(Ordering::Relaxed) {
+        playback_tick.store(cursor, Ordering::Relaxed);
+    }
+}
+
 /// Something the transport did that the `"sequencer"` tick pump must react to.
 /// Sent on `transport_event_rx`; handled a wakeup later, which is why a loop
 /// wrap uses [`TickOutcome::Wrapped`] instead (synchronous).
@@ -152,7 +170,9 @@ pub(crate) struct Transport {
     // --- Playback and cursor state ---
     /// Playback position, shared with the rest of the app. Written only here,
     /// except by `Sequencer::retime_clip_events`, which moves it with a
-    /// retimed clip's notes (`150-clock-position-sync.md`).
+    /// retimed clip's notes (`150-clock-position-sync.md`), and by
+    /// `Sequencer::set_cursor_tick`, which parks it at a cursor placed while
+    /// stopped ([`park_stopped_playback`]).
     playback_tick: Arc<AtomicI32>,
     /// Edit-cursor / play-from position, shared.
     cursor_tick: Arc<AtomicI32>,
@@ -316,9 +336,12 @@ impl Transport {
         }
     }
 
-    /// Sets the cursor to an absolute tick, clamped to `>= 0`.
+    /// Sets the cursor to an absolute tick, clamped to `>= 0`; stopped,
+    /// playback is parked there too ([`park_stopped_playback`]).
     pub(crate) fn set_cursor_tick(&mut self, value: i32) {
-        self.cursor_tick.store(value.max(0), Ordering::Relaxed);
+        let tick = value.max(0);
+        self.cursor_tick.store(tick, Ordering::Relaxed);
+        park_stopped_playback(&self.running, &self.playback_tick, tick);
     }
 
     /// Moves the cursor by `ticks` (a signed amount), landing on the next grid
@@ -548,6 +571,71 @@ mod tests {
         transport.move_cursor(-100);
         transport.move_cursor(-100); // clamped at the start
         assert_eq!(cursor(&transport), 0);
+    }
+
+    /// A transport stopped (or `running`) at playback 3840 with the cursor at
+    /// 0, with its event and clock channels to check nothing was sent.
+    fn make_transport_with_channels(
+        running: bool,
+    ) -> (
+        Transport,
+        Arc<AtomicI32>,
+        Receiver<TransportEvent>,
+        Receiver<ClockCommand>,
+    ) {
+        let (transport_event_tx, transport_event_rx) = unbounded();
+        let (clock_command_tx, clock_command_rx) = unbounded();
+        let playback_tick = Arc::new(AtomicI32::new(3840));
+        let transport = Transport::new(
+            transport_event_tx,
+            clock_command_tx,
+            playback_tick.clone(),
+            Arc::new(AtomicI32::new(0)),
+            Arc::new(AtomicBool::new(running)),
+            Arc::new(AtomicI32::new(0)),
+            Arc::new(AtomicI32::new(7680)),
+            Arc::new(AtomicBool::new(true)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        (
+            transport,
+            playback_tick,
+            transport_event_rx,
+            clock_command_rx,
+        )
+    }
+
+    #[test]
+    fn a_stopped_cursor_move_parks_playback_there_and_sends_nothing() {
+        // The header's position and the playhead follow a click or an arrow
+        // while stopped; nothing re-anchors, so the clock live capture counts
+        // in is never moved.
+        let (mut transport, playback_tick, events, clock) = make_transport_with_channels(false);
+
+        transport.set_cursor_tick(960);
+        assert_eq!(playback_tick.load(Ordering::Relaxed), 960);
+        transport.move_cursor(480);
+        assert_eq!(playback_tick.load(Ordering::Relaxed), 1440);
+        transport.set_cursor_tick(-5);
+        assert_eq!(
+            playback_tick.load(Ordering::Relaxed),
+            0,
+            "clamped like the cursor"
+        );
+
+        assert!(events.try_recv().is_err());
+        assert!(clock.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_running_cursor_move_leaves_playback_alone() {
+        let (mut transport, playback_tick, events, _clock) = make_transport_with_channels(true);
+
+        transport.set_cursor_tick(960);
+        transport.move_cursor(480);
+
+        assert_eq!(playback_tick.load(Ordering::Relaxed), 3840);
+        assert!(events.try_recv().is_err());
     }
 
     #[test]
