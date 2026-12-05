@@ -28,13 +28,13 @@ use crate::core::midi::{
     out_queue::MidiOutMessage,
 };
 use crate::core::project::FingerprintCache;
-use crate::core::transport::place_cursor;
 use crate::{
     core::{
         config,
         input_event::TimeSelectionRect,
         shared_atomics::{AudioExportAtomics, TrackMixAtomics},
         time::Meter,
+        transport::place_cursor,
     },
     models::selection::Selection,
     models::{

@@ -309,7 +309,9 @@ impl EventHandlers {
     /// changed, then the marquee, sent last so the view re-latches the
     /// cursor and track it is anchored to (`020-views-and-state.md`). The
     /// focus, the layout, the loop and playback are untouched
-    /// (`archive/440-undo-view-state.md` decision 6); the performance lane is left
+    /// (`archive/440-undo-view-state.md` decision 6), except that stopped,
+    /// the restored cursor parks playback as any cursor move does
+    /// (`place_cursor`); the performance lane is left
     /// by a track put back and never armed
     /// (`archive/450-performance-lane-selection.md` decision 4).
     pub(super) fn restore_view_workflow(&self, sequencer: &mut Sequencer, view: ViewSnapshot) {
