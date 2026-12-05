@@ -28,7 +28,7 @@ use crate::core::midi::{
     out_queue::MidiOutMessage,
 };
 use crate::core::project::FingerprintCache;
-use crate::core::transport::park_stopped_playback;
+use crate::core::transport::place_cursor;
 use crate::{
     core::{
         config,
@@ -324,16 +324,11 @@ impl Sequencer {
         self.cursor_tick.load(Ordering::Relaxed)
     }
 
-    /// Places the cursor (clamped to `>= 0`) — the same shared atomic, the
-    /// same clamp and the same stopped-playback parking as
-    /// `Transport::set_cursor_tick`, for the sequencer-side
-    /// workflows that position the cursor themselves (the band-press
-    /// `select_clip_span_workflow`; the capture paths store
-    /// to it directly).
+    /// Places the cursor ([`place_cursor`], as `Transport::set_cursor_tick`
+    /// does), for the sequencer-side workflows that position it themselves
+    /// (the band-press `select_clip_span_workflow`, the marquee, undo).
     pub(crate) fn set_cursor_tick(&mut self, tick: i32) {
-        let tick = tick.max(0);
-        self.cursor_tick.store(tick, Ordering::Relaxed);
-        park_stopped_playback(&self.running, &self.playback_tick, tick);
+        place_cursor(&self.cursor_tick, &self.running, &self.playback_tick, tick);
         self.place_performance_lane_hand();
     }
 

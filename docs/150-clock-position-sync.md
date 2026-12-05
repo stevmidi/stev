@@ -14,7 +14,7 @@ in a defined relationship:
 | | Owner | Advances | Repositioned by |
 |---|---|---|---|
 | `SharedAtomics.clock_tick` | `Clock.ticks` (`src/core/clock.rs`), `"clock"` thread | **always**, credited from real elapsed nanos, running or not | `ClockCommand::AlignToPlayback` |
-| `SharedAtomics.playback_tick` | `Transport.playback_tick` (`src/core/transport.rs`), `"sequencer"` thread | **only while running**, +1 per received `ClockTick` (`src/core/threads/sequencer_pump.rs`) | seeks, loop wrap (`Transport::tick`); a cursor placed while stopped parks it there with no event, so nothing re-anchors (`park_stopped_playback`) |
+| `SharedAtomics.playback_tick` | `Transport.playback_tick` (`src/core/transport.rs`), `"sequencer"` thread | **only while running**, +1 per received `ClockTick` (`src/core/threads/sequencer_pump.rs`) | seeks, loop wrap (`Transport::tick`); a cursor placed while stopped parks it there with no event, so nothing re-anchors (`place_cursor`) |
 
 ### Why two counters, not one
 
