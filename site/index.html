@@ -6,10 +6,12 @@
   <title>Stev: a capture-first MIDI sequencer</title>
   <meta name="description" content="Stev is a capture-first MIDI sequencer for macOS. It is always listening: play freely, and one key keeps what you just played as a clip, framed and in time.">
   <meta name="theme-color" content="#0a0a0a">
+  <meta property="og:type" content="website">
   <meta property="og:title" content="Stev">
   <meta property="og:description" content="Play freely, and keep what you just played. A capture-first MIDI sequencer.">
   <meta property="og:image" content="https://stevmidi.com/images/arranger.png">
   <meta property="og:url" content="https://stevmidi.com/">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon-32.png?v=2" sizes="32x32">
   <link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
@@ -37,9 +39,8 @@
     <p class="lede">
       Stev is a capture-first MIDI sequencer. It is always listening: you never
       press record before you play. When something is worth keeping, one key
-      turns it into a clip, framed and in time, whether the transport was
-      running or not. Then you loop it, arrange it across tracks, and play the
-      next part on top.
+      turns it into a clip, trimmed to the phrase and in time, whether or not
+      the transport was running.
     </p>
     <div class="actions">
       <a class="button primary" href="https://github.com/stevmidi/stev/releases/latest">Download for macOS</a>
@@ -47,9 +48,9 @@
     </div>
     <p class="status">
       Version 0.20.1 · free and open source · macOS 11 or later. The app
-      isn't signed by Apple yet, so its first launch, and the first after
-      each update, needs
-      <a href="https://github.com/stevmidi/stev#download">Open Anyway</a>.
+      isn't signed by Apple yet, so macOS asks you to allow it the first time
+      you open it, and after each update
+      (<a href="https://github.com/stevmidi/stev#download">how</a>).
     </p>
   </div>
 </section>
@@ -64,7 +65,9 @@
   <ol class="clips">
     <li class="clip" style="--track: #ff3daa">
       <h3>Play</h3>
-      <p>Noodle until something sounds right. Nothing needs to be armed.</p>
+      <p>Noodle until something sounds right. Nothing needs to be armed.
+        For a pulse, <kbd>K</kbd> turns on the click, which keeps time with
+        the transport stopped too.</p>
     </li>
     <li class="clip" style="--track: #ffb300">
       <h3><kbd>\</kbd> Keep it</h3>
@@ -74,7 +77,7 @@
     </li>
     <li class="clip" style="--track: #00e5ff">
       <h3><kbd>Enter</kbd> Set the tempo</h3>
-      <p>The tempo fits that first clip, so it is a whole number of bars.
+      <p>Stev sets the tempo so that first clip is a whole number of bars.
         There is no tempo to set up front: your first phrase is the tempo.</p>
     </li>
     <li class="clip" style="--track: #76ff03">
@@ -84,7 +87,7 @@
     </li>
     <li class="clip" style="--track: #7c4dff">
       <h3><kbd>⌘Z</kbd> Change your mind</h3>
-      <p>Anything can be undone, a capture included.</p>
+      <p>Every edit can be undone, captures included.</p>
     </li>
   </ol>
 </section>
@@ -92,8 +95,8 @@
 <section class="wrap" id="capture">
   <h2>Capture</h2>
   <p>
-    Stev keeps everything you play on the MIDI input, and <kbd>\</kbd> keeps
-    your latest take. It works the same in the arranger and in the clip view.
+    Stev holds on to everything you play on the MIDI input, and <kbd>\</kbd>
+    keeps your latest take. It works the same in the arranger and in the clip view.
     Where the take goes depends on what is under the cursor:
   </p>
   <ul class="captures">
@@ -107,7 +110,7 @@
         <ol class="keys">
           <li>Play a phrase.</li>
           <li><kbd>\</kbd> makes it a clip.</li>
-          <li>Listen as it loops, and nudge the start and end until it comes round naturally.</li>
+          <li>Listen as it loops, and move its start and end with <kbd>[</kbd> and <kbd>]</kbd> until it comes round naturally.</li>
           <li>If it's the first clip, <kbd>Enter</kbd> sets the tempo from it.</li>
         </ol>
       </div>
@@ -158,8 +161,7 @@
   <p>
     So you can noodle with the transport stopped and keep the phrase you liked,
     or play over a running loop and keep the pass that worked, and either way
-    start a new clip or add to one you already have. The metronome clicks with
-    the transport stopped too, so you can play to a pulse before anything runs.
+    start a new clip or add to one you already have.
   </p>
 </section>
 
@@ -171,7 +173,7 @@
     <div class="panel">
       <h3>An instrument plugin</h3>
       <p>CLAP and VST® 3 instruments, one per track, dragged from the browser
-        onto a track. macOS only.</p>
+        onto a track.</p>
       <img class="vst" src="images/vst-compatible.svg" width="116" height="75" alt="VST Compatible">
     </div>
     <div class="panel">
@@ -188,11 +190,11 @@
   <h2>What it is, and isn't</h2>
   <p>
     Stev is an opinionated app built around one workflow, not a general-purpose
-    DAW. It is developed and tested on macOS. Linux and Windows builds compile
-    and pass the tests, but are untested and have no plugin host. Supporting
-    them is not planned, but ports are welcome.
+    DAW. It is developed and tested on macOS. Linux and Windows builds exist
+    but aren't tried by hand, and have no plugin host. Supporting them is not
+    planned, but ports are welcome.
   </p>
-  <p>Not planned:</p>
+  <p>Left out on purpose:</p>
   <ul class="not-planned">
     <li>tempo or meter changes along the timeline</li>
     <li>audio tracks and audio recording</li>
@@ -244,8 +246,7 @@
   <p>
     Running it on Apple Silicon? Only the Intel build has been tested, so
     <a href="https://github.com/stevmidi/stev/issues/new">an issue saying whether it works</a>
-    helps too. It's a one-person project, so replies can take a while. A
-    security problem goes through a
+    helps too. Replies can take a while. A security problem goes through a
     <a href="https://github.com/stevmidi/stev/blob/main/SECURITY.md">private report</a>
     instead.
   </p>

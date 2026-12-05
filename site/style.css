@@ -18,6 +18,7 @@
   --bg-timeline: #242424;
   --separator: #3a3a3a;
   --grid-major: #4a4a4a;
+  --groove: 2 2 2;             /* bg - 8: the grid's recessed groove (RGB) */
   --fg: #efefef;
   --fg-dim: #a8a8a8;
   --accent: #ff3daa;
@@ -40,6 +41,8 @@ body {
 
 a { color: var(--fg); text-decoration-color: var(--grid-major); text-underline-offset: 0.2em; }
 a:hover { color: var(--accent); text-decoration-color: var(--accent); }
+/* The app is driven from the keyboard, so the page shows where the focus is. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 h1, h2, h3 { font-weight: 400; line-height: 1.2; margin: 0; }
 
@@ -49,10 +52,10 @@ h1, h2, h3 { font-weight: 400; line-height: 1.2; margin: 0; }
   padding: 0 var(--gutter);
 }
 
-/* Frame chrome: the header bar, as the app's. */
+/* Frame chrome: the header bar, as the app's, edged with a groove. */
 .top {
   background: var(--bg-panel);
-  border-bottom: 1px solid var(--accent);
+  border-bottom: 1px solid rgb(var(--groove));
   position: sticky;
   top: 0;
   z-index: 1;
@@ -78,15 +81,18 @@ h1, h2, h3 { font-weight: 400; line-height: 1.2; margin: 0; }
 .nav .wordmark img { display: block; }
 .nav .nav-repo { color: var(--fg); }
 
-/* The hero sits on a bar-and-beat grid, like an empty arranger lane. */
+/* The hero sits on a bar-and-beat grid, like an empty arranger lane: the
+   lines are grooves, darker than the lane, at the app's strengths (030
+   § Grid Hierarchy: bars 0.8 in the arranger, beats 0.28 as the finest
+   tier), so they sit under the text rather than crossing it. */
 .hero {
   background:
     repeating-linear-gradient(90deg,
-      var(--separator) 0 1px, transparent 1px 48px),
+      rgb(var(--groove) / 0.8) 0 1px, transparent 1px 48px),
     repeating-linear-gradient(90deg,
-      #161616 0 1px, transparent 1px 12px),
+      rgb(var(--groove) / 0.28) 0 1px, transparent 1px 12px),
     var(--bg-lane);
-  border-bottom: 1px solid var(--separator);
+  border-bottom: 1px solid rgb(var(--groove));
   padding: 5rem 0 4rem;
 }
 
@@ -101,8 +107,6 @@ h1, h2, h3 { font-weight: 400; line-height: 1.2; margin: 0; }
   font-size: 1.1875rem;
   color: var(--fg);
   margin: 1.5rem 0 2rem;
-  /* Lift the text off the grid lines. */
-  text-shadow: 0 0 12px var(--bg), 0 0 4px var(--bg);
 }
 
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
@@ -124,7 +128,6 @@ h1, h2, h3 { font-weight: 400; line-height: 1.2; margin: 0; }
   color: var(--fg-dim);
   font-size: 0.9375rem;
   margin: 1.5rem 0 0;
-  text-shadow: 0 0 8px var(--bg);
 }
 
 .shot { margin-top: 3rem; margin-bottom: 0; }
@@ -137,6 +140,8 @@ h1, h2, h3 { font-weight: 400; line-height: 1.2; margin: 0; }
 }
 
 section.wrap { margin-top: 5rem; }
+/* A nav jump lands the heading below the sticky header, not under it. */
+section[id] { scroll-margin-top: 4.5rem; }
 section.wrap > p { max-width: 42rem; color: var(--fg-dim); }
 
 h2 {
