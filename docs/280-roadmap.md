@@ -48,7 +48,7 @@ The stem export is built (`⌘/Ctrl+⇧+R`, as built in `130` § Audio export, p
 
 ### Website extras
 
-The site is live at stevmidi.com (2026-10-22), with a four-step guide in stills since 2026-12-05 (four silent capture loops before it, from 2026-10-24); as built in `000` § Website. One option remains, not promised: a video of the guide's flow with sound on YouTube, linked from the guide, which needs a loopback driver to record the app's output.
+The site is live at stevmidi.com (2026-10-22), with a five-step guide in stills since 2026-12-05 (four silent capture loops before it, from 2026-10-24); as built in `000` § Website. One option remains, not promised: a video of the guide's flow with sound on YouTube, linked from the guide, which needs a loopback driver to record the app's output.
 
 **GitHub Discussions.** The site's *Take part* section sends bugs to the issue form and feature ideas to an issue after `CONTRIBUTING.md` § What fits. Discussions, with an Ideas and a Q&A category, would keep ideas and questions out of the issue list, which would then hold only bugs and agreed work, and an idea is easier to decline there. Decided 2026-10-28: not yet. An empty Discussions tab makes a new one-person project look quieter than it is, and a few users split across two places make both look emptier. Turning it on takes a minute, and GitHub converts an issue to a discussion, so nothing filed before then is lost. Turn it on when either of these happens:
 

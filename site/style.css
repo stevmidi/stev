@@ -217,7 +217,7 @@ kbd {
 }
 .clip p { margin: 0; color: var(--fg-dim); font-size: 0.9375rem; }
 
-/* The guide: one project growing in four steps, a still beside each step's
+/* The guide: one project growing in five steps, a still beside each step's
    text. The stills are 1100 px wide (the 1100×700 window, title bar off),
    shown at up to 550 CSS px, so they are sharp on a 2x screen. */
 .guide {
