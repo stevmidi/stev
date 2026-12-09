@@ -77,12 +77,15 @@ only when its step changes.
 
 ### Step 4: Find new ideas with the performance lane
 
-- **Project**: `step-4.stev`: the step-3 arrangement, longer, with some
-  clips inserted by a performance capture.
-- **Set up**: click the performance lane to select it (it arms), the cursor
-  where the hand should light; press and hold a key on the MIDI keyboard if
-  the still should show a held key lit.
-- **Crop**: the arranger, the lane and the tracks under it.
+- **Project**: `step-4.stev`: the step-3 arrangement with a fourth track,
+  longer (to bar 8), the clips after bar 5 inserted by a performance capture.
+- **Set up**: the clip view hidden (`Shift+Tab`): with the cursor on the
+  lane there is no clip to show, and the tracks fill the window. Click the
+  performance lane to select it (it arms), the cursor at bar 5. Press and
+  hold a key on the MIDI keyboard while shooting, so the key shows lit and
+  the arrangement plays from it: the faint lit hand alone hardly shows at
+  page size.
+- **Crop**: none.
 - **Must show**: the lane selected above the tracks with the hand lit, and
   the arrangement it plays.
 
