@@ -51,11 +51,14 @@ only when its step changes.
 
 ### Step 2: Expand a clip with new notes
 
-- **Project**: `step-2.stev`: the step-1 project, or one a little further on.
+- **Project**: `step-2.stev`: the step-1 project with its clip and the loop
+  stretched to two bars, so bar 2 is empty for the new part.
 - **Set up**: the clip view docked, the zoom and rows as in step 1. Put the
-  clip cursor in the clip where the new part goes, play a short phrase, then
-  `\` with the transport stopped. Shoot while the take is open. A take is never saved, so
-  this step needs playing each time.
+  cursor at bar 2 in the clip, play a short phrase, then `\` with the
+  transport stopped. Shoot while the take is open. A take is never saved, so
+  this step needs playing each time. While the take is open the clip view
+  counts bars from the captured playing, not the arranger's, so its ruler
+  and the arranger's disagree: that is expected.
 - **Crop**: none.
 - **Must show**: the take opened trimmed to the phrase, at the cursor inside
   the clip, playing in place.

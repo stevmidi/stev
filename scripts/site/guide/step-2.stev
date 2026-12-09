@@ -1,0 +1,1210 @@
+{
+  "format": 1,
+  "saved_by": "0.20.1",
+  "tempo_us": 958313,
+  "meter": [
+    {
+      "bar_index": 0,
+      "numerator": 4,
+      "denominator": 4
+    }
+  ],
+  "performance_lane_key_length": "Bar",
+  "performance_lane_launch_quantize": true,
+  "region_start": 0,
+  "region_end": 7680,
+  "tracks": [
+    {
+      "output": {
+        "type": "MidiOut",
+        "channel": 0
+      },
+      "volume_db": -15.2,
+      "pan": 0.0,
+      "muted": false,
+      "color": 0,
+      "clips": [
+        {
+          "start_tick": 0,
+          "region_start": 211200,
+          "region_end": 218880,
+          "muted": false,
+          "swing_pct": 52,
+          "events": [
+            {
+              "tick": 193058,
+              "length": 350,
+              "midi_message": [
+                144,
+                55,
+                92
+              ],
+              "muted": false
+            },
+            {
+              "tick": 193370,
+              "length": 346,
+              "midi_message": [
+                144,
+                60,
+                83
+              ],
+              "muted": false
+            },
+            {
+              "tick": 193408,
+              "length": 0,
+              "midi_message": [
+                128,
+                55,
+                43
+              ],
+              "muted": false
+            },
+            {
+              "tick": 193673,
+              "length": 289,
+              "midi_message": [
+                144,
+                62,
+                90
+              ],
+              "muted": false
+            },
+            {
+              "tick": 193716,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 193962,
+              "length": 0,
+              "midi_message": [
+                128,
+                62,
+                34
+              ],
+              "muted": false
+            },
+            {
+              "tick": 193973,
+              "length": 175,
+              "midi_message": [
+                144,
+                65,
+                55
+              ],
+              "muted": false
+            },
+            {
+              "tick": 194148,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                74
+              ],
+              "muted": false
+            },
+            {
+              "tick": 194287,
+              "length": 340,
+              "midi_message": [
+                144,
+                67,
+                50
+              ],
+              "muted": false
+            },
+            {
+              "tick": 194627,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                55
+              ],
+              "muted": false
+            },
+            {
+              "tick": 194915,
+              "length": 329,
+              "midi_message": [
+                144,
+                57,
+                65
+              ],
+              "muted": false
+            },
+            {
+              "tick": 195225,
+              "length": 312,
+              "midi_message": [
+                144,
+                62,
+                74
+              ],
+              "muted": false
+            },
+            {
+              "tick": 195244,
+              "length": 0,
+              "midi_message": [
+                128,
+                57,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 195528,
+              "length": 157,
+              "midi_message": [
+                144,
+                70,
+                67
+              ],
+              "muted": false
+            },
+            {
+              "tick": 195537,
+              "length": 0,
+              "midi_message": [
+                128,
+                62,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 195685,
+              "length": 0,
+              "midi_message": [
+                128,
+                70,
+                54
+              ],
+              "muted": false
+            },
+            {
+              "tick": 195856,
+              "length": 124,
+              "midi_message": [
+                144,
+                69,
+                52
+              ],
+              "muted": false
+            },
+            {
+              "tick": 195980,
+              "length": 0,
+              "midi_message": [
+                128,
+                69,
+                38
+              ],
+              "muted": false
+            },
+            {
+              "tick": 196313,
+              "length": 333,
+              "midi_message": [
+                144,
+                57,
+                90
+              ],
+              "muted": false
+            },
+            {
+              "tick": 196570,
+              "length": 273,
+              "midi_message": [
+                144,
+                62,
+                67
+              ],
+              "muted": false
+            },
+            {
+              "tick": 196646,
+              "length": 0,
+              "midi_message": [
+                128,
+                57,
+                23
+              ],
+              "muted": false
+            },
+            {
+              "tick": 196843,
+              "length": 0,
+              "midi_message": [
+                128,
+                62,
+                64
+              ],
+              "muted": false
+            },
+            {
+              "tick": 196866,
+              "length": 291,
+              "midi_message": [
+                144,
+                67,
+                73
+              ],
+              "muted": false
+            },
+            {
+              "tick": 197157,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                55
+              ],
+              "muted": false
+            },
+            {
+              "tick": 197182,
+              "length": 169,
+              "midi_message": [
+                144,
+                65,
+                66
+              ],
+              "muted": false
+            },
+            {
+              "tick": 197351,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                64
+              ],
+              "muted": false
+            },
+            {
+              "tick": 197734,
+              "length": 285,
+              "midi_message": [
+                144,
+                55,
+                75
+              ],
+              "muted": false
+            },
+            {
+              "tick": 198003,
+              "length": 288,
+              "midi_message": [
+                144,
+                60,
+                83
+              ],
+              "muted": false
+            },
+            {
+              "tick": 198019,
+              "length": 0,
+              "midi_message": [
+                128,
+                55,
+                41
+              ],
+              "muted": false
+            },
+            {
+              "tick": 198291,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                35
+              ],
+              "muted": false
+            },
+            {
+              "tick": 198318,
+              "length": 333,
+              "midi_message": [
+                144,
+                63,
+                57
+              ],
+              "muted": false
+            },
+            {
+              "tick": 198632,
+              "length": 286,
+              "midi_message": [
+                144,
+                65,
+                59
+              ],
+              "muted": false
+            },
+            {
+              "tick": 198651,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 198918,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                85
+              ],
+              "muted": false
+            },
+            {
+              "tick": 198924,
+              "length": 418,
+              "midi_message": [
+                144,
+                67,
+                91
+              ],
+              "muted": false
+            },
+            {
+              "tick": 199342,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                42
+              ],
+              "muted": false
+            },
+            {
+              "tick": 199512,
+              "length": 303,
+              "midi_message": [
+                144,
+                57,
+                76
+              ],
+              "muted": false
+            },
+            {
+              "tick": 199815,
+              "length": 0,
+              "midi_message": [
+                128,
+                57,
+                39
+              ],
+              "muted": false
+            },
+            {
+              "tick": 199816,
+              "length": 123,
+              "midi_message": [
+                144,
+                62,
+                63
+              ],
+              "muted": false
+            },
+            {
+              "tick": 199939,
+              "length": 0,
+              "midi_message": [
+                128,
+                62,
+                52
+              ],
+              "muted": false
+            },
+            {
+              "tick": 200121,
+              "length": 305,
+              "midi_message": [
+                144,
+                55,
+                75
+              ],
+              "muted": false
+            },
+            {
+              "tick": 200423,
+              "length": 326,
+              "midi_message": [
+                144,
+                60,
+                79
+              ],
+              "muted": false
+            },
+            {
+              "tick": 200426,
+              "length": 0,
+              "midi_message": [
+                128,
+                55,
+                41
+              ],
+              "muted": false
+            },
+            {
+              "tick": 200729,
+              "length": 338,
+              "midi_message": [
+                144,
+                63,
+                75
+              ],
+              "muted": false
+            },
+            {
+              "tick": 200749,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 201050,
+              "length": 318,
+              "midi_message": [
+                144,
+                65,
+                50
+              ],
+              "muted": false
+            },
+            {
+              "tick": 201067,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 201368,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                70
+              ],
+              "muted": false
+            },
+            {
+              "tick": 201375,
+              "length": 246,
+              "midi_message": [
+                144,
+                67,
+                78
+              ],
+              "muted": false
+            },
+            {
+              "tick": 201621,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                55
+              ],
+              "muted": false
+            },
+            {
+              "tick": 201637,
+              "length": 391,
+              "midi_message": [
+                144,
+                56,
+                92
+              ],
+              "muted": false
+            },
+            {
+              "tick": 201926,
+              "length": 329,
+              "midi_message": [
+                144,
+                63,
+                64
+              ],
+              "muted": false
+            },
+            {
+              "tick": 202028,
+              "length": 0,
+              "midi_message": [
+                128,
+                56,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 202242,
+              "length": 286,
+              "midi_message": [
+                144,
+                65,
+                95
+              ],
+              "muted": false
+            },
+            {
+              "tick": 202255,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 202528,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                35
+              ],
+              "muted": false
+            },
+            {
+              "tick": 202576,
+              "length": 109,
+              "midi_message": [
+                144,
+                67,
+                67
+              ],
+              "muted": false
+            },
+            {
+              "tick": 202685,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                75
+              ],
+              "muted": false
+            },
+            {
+              "tick": 203425,
+              "length": 281,
+              "midi_message": [
+                144,
+                55,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 203706,
+              "length": 0,
+              "midi_message": [
+                128,
+                55,
+                45
+              ],
+              "muted": false
+            },
+            {
+              "tick": 203733,
+              "length": 182,
+              "midi_message": [
+                144,
+                60,
+                66
+              ],
+              "muted": false
+            },
+            {
+              "tick": 203915,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                48
+              ],
+              "muted": false
+            },
+            {
+              "tick": 204018,
+              "length": 249,
+              "midi_message": [
+                144,
+                67,
+                62
+              ],
+              "muted": false
+            },
+            {
+              "tick": 204267,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 204340,
+              "length": 251,
+              "midi_message": [
+                144,
+                60,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 204591,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                38
+              ],
+              "muted": false
+            },
+            {
+              "tick": 204635,
+              "length": 297,
+              "midi_message": [
+                144,
+                63,
+                51
+              ],
+              "muted": false
+            },
+            {
+              "tick": 204931,
+              "length": 276,
+              "midi_message": [
+                144,
+                65,
+                76
+              ],
+              "muted": false
+            },
+            {
+              "tick": 204932,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 205207,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                57
+              ],
+              "muted": false
+            },
+            {
+              "tick": 205260,
+              "length": 391,
+              "midi_message": [
+                144,
+                56,
+                71
+              ],
+              "muted": false
+            },
+            {
+              "tick": 205588,
+              "length": 309,
+              "midi_message": [
+                144,
+                63,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 205651,
+              "length": 0,
+              "midi_message": [
+                128,
+                56,
+                30
+              ],
+              "muted": false
+            },
+            {
+              "tick": 205879,
+              "length": 316,
+              "midi_message": [
+                144,
+                65,
+                71
+              ],
+              "muted": false
+            },
+            {
+              "tick": 205897,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                35
+              ],
+              "muted": false
+            },
+            {
+              "tick": 206195,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                57
+              ],
+              "muted": false
+            },
+            {
+              "tick": 206213,
+              "length": 158,
+              "midi_message": [
+                144,
+                67,
+                69
+              ],
+              "muted": false
+            },
+            {
+              "tick": 206371,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                70
+              ],
+              "muted": false
+            },
+            {
+              "tick": 206536,
+              "length": 350,
+              "midi_message": [
+                144,
+                70,
+                81
+              ],
+              "muted": false
+            },
+            {
+              "tick": 206886,
+              "length": 0,
+              "midi_message": [
+                128,
+                70,
+                51
+              ],
+              "muted": false
+            },
+            {
+              "tick": 207435,
+              "length": 364,
+              "midi_message": [
+                144,
+                55,
+                99
+              ],
+              "muted": false
+            },
+            {
+              "tick": 207746,
+              "length": 311,
+              "midi_message": [
+                144,
+                60,
+                80
+              ],
+              "muted": false
+            },
+            {
+              "tick": 207799,
+              "length": 0,
+              "midi_message": [
+                128,
+                55,
+                55
+              ],
+              "muted": false
+            },
+            {
+              "tick": 208057,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                41
+              ],
+              "muted": false
+            },
+            {
+              "tick": 208064,
+              "length": 239,
+              "midi_message": [
+                144,
+                63,
+                68
+              ],
+              "muted": false
+            },
+            {
+              "tick": 208303,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 208365,
+              "length": 281,
+              "midi_message": [
+                144,
+                65,
+                88
+              ],
+              "muted": false
+            },
+            {
+              "tick": 208646,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 208683,
+              "length": 145,
+              "midi_message": [
+                144,
+                67,
+                80
+              ],
+              "muted": false
+            },
+            {
+              "tick": 208828,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                65
+              ],
+              "muted": false
+            },
+            {
+              "tick": 209000,
+              "length": 218,
+              "midi_message": [
+                144,
+                70,
+                72
+              ],
+              "muted": false
+            },
+            {
+              "tick": 209218,
+              "length": 0,
+              "midi_message": [
+                128,
+                70,
+                34
+              ],
+              "muted": false
+            },
+            {
+              "tick": 209294,
+              "length": 275,
+              "midi_message": [
+                144,
+                56,
+                91
+              ],
+              "muted": false
+            },
+            {
+              "tick": 209569,
+              "length": 0,
+              "midi_message": [
+                128,
+                56,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 209618,
+              "length": 321,
+              "midi_message": [
+                144,
+                63,
+                65
+              ],
+              "muted": false
+            },
+            {
+              "tick": 209907,
+              "length": 298,
+              "midi_message": [
+                144,
+                65,
+                80
+              ],
+              "muted": false
+            },
+            {
+              "tick": 209939,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                35
+              ],
+              "muted": false
+            },
+            {
+              "tick": 210205,
+              "length": 0,
+              "midi_message": [
+                128,
+                65,
+                73
+              ],
+              "muted": false
+            },
+            {
+              "tick": 210229,
+              "length": 209,
+              "midi_message": [
+                144,
+                67,
+                65
+              ],
+              "muted": false
+            },
+            {
+              "tick": 210438,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                53
+              ],
+              "muted": false
+            },
+            {
+              "tick": 211526,
+              "length": 294,
+              "midi_message": [
+                144,
+                60,
+                86
+              ],
+              "muted": false
+            },
+            {
+              "tick": 211820,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                39
+              ],
+              "muted": false
+            },
+            {
+              "tick": 211849,
+              "length": 241,
+              "midi_message": [
+                144,
+                63,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 212090,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                37
+              ],
+              "muted": false
+            },
+            {
+              "tick": 212153,
+              "length": 145,
+              "midi_message": [
+                144,
+                67,
+                63
+              ],
+              "muted": false
+            },
+            {
+              "tick": 212298,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                87
+              ],
+              "muted": false
+            },
+            {
+              "tick": 212450,
+              "length": 240,
+              "midi_message": [
+                144,
+                68,
+                100
+              ],
+              "muted": false
+            },
+            {
+              "tick": 212690,
+              "length": 0,
+              "midi_message": [
+                128,
+                68,
+                0
+              ],
+              "muted": false
+            },
+            {
+              "tick": 212805,
+              "length": 150,
+              "midi_message": [
+                144,
+                63,
+                71
+              ],
+              "muted": false
+            },
+            {
+              "tick": 212955,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                46
+              ],
+              "muted": false
+            },
+            {
+              "tick": 213438,
+              "length": 319,
+              "midi_message": [
+                144,
+                60,
+                79
+              ],
+              "muted": false
+            },
+            {
+              "tick": 213746,
+              "length": 286,
+              "midi_message": [
+                144,
+                63,
+                58
+              ],
+              "muted": false
+            },
+            {
+              "tick": 213757,
+              "length": 0,
+              "midi_message": [
+                128,
+                60,
+                36
+              ],
+              "muted": false
+            },
+            {
+              "tick": 214032,
+              "length": 0,
+              "midi_message": [
+                128,
+                63,
+                58
+              ],
+              "muted": false
+            },
+            {
+              "tick": 214039,
+              "length": 266,
+              "midi_message": [
+                144,
+                67,
+                88
+              ],
+              "muted": false
+            },
+            {
+              "tick": 214305,
+              "length": 0,
+              "midi_message": [
+                128,
+                67,
+                37
+              ],
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "output": {
+        "type": "MidiOut",
+        "channel": 1
+      },
+      "volume_db": -12.0,
+      "pan": 0.0,
+      "muted": false,
+      "color": 1,
+      "clips": []
+    }
+  ]
+}
