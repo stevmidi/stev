@@ -16,7 +16,10 @@ open pane, `docs/060-persistence.md`), so each step says how to set it up.
    `osascript scripts/site/guide-shot.applescript step-N [crop]`
    (or the *Stev Guide Still* Raycast command). It places the window at
    100,100 at 1100×700 and saves `site/images/guide/step-N.png`; the crop is
-   `x,y,w,h` in points inside the window below its title bar.
+   `x,y,w,h` in points inside the window below its title bar. A still with
+   no crop leaves off the window's hairline edge too (1098×670 points) and
+   fills its bottom corners with the footer colour, with `ffmpeg`
+   (`brew install ffmpeg`), so it is a clean rectangle the page rounds.
 4. In `site/index.html`, the step's `<img>` points at `images/guide/step-N.png`
    with `width`/`height` the PNG's pixel size (twice the points on a 2× screen).
 

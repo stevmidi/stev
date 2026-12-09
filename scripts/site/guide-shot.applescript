@@ -36,6 +36,11 @@ property winW : 1100
 property winH : 700
 # The macOS title bar, left off every still.
 property titleH : 28
+# The window's corner radius in points: a whole-window still is inset a
+# point to drop the macOS hairline edge, and its bottom corners, where the
+# desktop shows through, are filled with the app's footer colour, so the
+# still is a clean rectangle the page rounds itself (site/style.css).
+property cornerR : 14
 
 on run argv
 	set step to item 1 of argv
@@ -60,7 +65,7 @@ on run argv
 	delay 1
 
 	if crop is "" then
-		set rect to (winX as text) & "," & ((winY + titleH) as text) & "," & (winW as text) & "," & ((winH - titleH) as text)
+		set rect to ((winX + 1) as text) & "," & ((winY + titleH + 1) as text) & "," & ((winW - 2) as text) & "," & ((winH - titleH - 2) as text)
 	else
 		set AppleScript's text item delimiters to ","
 		set {cx, cy, cw, ch} to text items of crop
@@ -70,5 +75,15 @@ on run argv
 
 	do shell script "mkdir -p " & quoted form of outDir
 	do shell script "screencapture -x -R" & rect & " " & quoted form of outFile
+	if crop is "" then
+		# Pixels per point: 2 on a Retina screen. ffmpeg from Homebrew.
+		set f to quoted form of outFile
+		set r to do shell script "echo $(( " & cornerR & " * $(sips -g pixelWidth " & f & " | awk '/pixelWidth/{print $2}') / " & (winW - 2) & " ))"
+		set dx to "(max(0\\," & r & "-X)+max(0\\,X-(W-1-" & r & ")))"
+		set dy to "max(0\\,Y-(H-1-" & r & "))"
+		set c to "gt(" & dx & "\\,0)*gt(" & dy & "\\,0)*gt(hypot(" & dx & "\\," & dy & ")\\," & r & "-3)"
+		set vf to "format=rgba,geq=r='if(" & c & ",24,r(X,Y))':g='if(" & c & ",24,g(X,Y))':b='if(" & c & ",24,b(X,Y))':a=255"
+		do shell script "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; ffmpeg -loglevel error -y -i " & f & " -vf \"" & vf & "\" " & f & ".tmp.png && mv " & f & ".tmp.png " & f
+	end if
 	return "Saved " & step & ".png"
 end run
