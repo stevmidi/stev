@@ -217,10 +217,10 @@ kbd {
 }
 .clip p { margin: 0; color: var(--fg-dim); font-size: 0.9375rem; }
 
-/* The guide: one project growing in five steps, a still beside each step's
-   text. A still is the 1100×700 window without its title bar and its macOS
-   edge, shown at up to 600 px, so a step stays a compact card; the still
-   links to itself, for the app at its own size. It sits in the card as a
+/* The guide: one project growing in five steps, each step's text above its
+   still. A still is the 1100×700 window without its title bar and its macOS
+   edge, shown across the column, near its own size, so its lines and small
+   text stay sharp. It sits in the card as a
    pane sits in the app: recessed by one dark groove, no light frame. */
 .guide {
   list-style: none;
@@ -232,16 +232,13 @@ kbd {
 }
 .guide > li {
   display: grid;
-  grid-template-columns: minmax(0, 600px) 1fr;
-  gap: 1.5rem;
-  align-items: center;
+  gap: 1rem;
   background: var(--bg-panel);
   border: 1px solid var(--separator);
   border-radius: 4px;
   padding: 1rem;
   counter-increment: step;
 }
-.guide > li > a { display: block; cursor: zoom-in; }
 .guide img {
   display: block;
   width: 100%;
@@ -249,20 +246,19 @@ kbd {
   border: 1px solid rgb(var(--groove));
   border-radius: 4px;
 }
-.guide > li > a:hover img { border-color: var(--accent); }
 .guide h3::before {
   content: counter(step);
   color: var(--accent);
   margin-right: 0.6em;
 }
-.guide p { margin: 0; max-width: 28rem; color: var(--fg); font-size: 1rem; }
+.guide p { margin: 0; max-width: 42rem; color: var(--fg); font-size: 1rem; }
 /* What to press, in order, in the smaller type; the order is in the text,
    so no numbers beside the step's own. */
 .guide .keys {
   margin: 0.75rem 0 0;
   padding: 0;
   list-style: none;
-  max-width: 28rem;
+  max-width: 42rem;
   color: var(--fg-dim);
   font-size: 0.9375rem;
 }
@@ -349,11 +345,6 @@ section.wrap > p.aside {
   .nav a:not(.wordmark):not(.nav-repo) { display: none; }
   .hero { padding: 3rem 0 2.5rem; }
   section.wrap { margin-top: 3.5rem; }
-}
-
-/* Too narrow for a still and its text side by side: the text goes under. */
-@media (max-width: 56rem) {
-  .guide > li { grid-template-columns: 1fr; gap: 0.75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
