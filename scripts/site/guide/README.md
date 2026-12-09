@@ -65,11 +65,13 @@ only when its step changes.
 
 ### Step 3: Build the arrangement with new clips
 
-- **Project**: `step-3.stev`: three or four tracks with clips captured along
-  the timeline, some later in the song than the first.
-- **Set up**: the clip panel hidden (`Shift+Tab`) or docked small, the cursor
-  on a track with room after its last clip.
-- **Crop**: the arranger.
+- **Project**: `step-3.stev`: three tracks with clips captured along the
+  timeline to bar 5, some later in the song than the first.
+- **Set up**: the clip view docked as in steps 1 and 2, the arranger
+  scrolled to the top so track 1 is whole, the zoom showing the whole song.
+  The cursor on one of the later clips, so the clip view shows part of the
+  arrangement.
+- **Crop**: none.
 - **Must show**: an arrangement growing across tracks and along time, made
   of captured clips.
 
