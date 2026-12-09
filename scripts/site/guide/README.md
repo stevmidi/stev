@@ -92,8 +92,10 @@ only when its step changes.
 ### Step 5: Export stems and mix in your DAW
 
 - **Project**: `step-4.stev` again: the finished arrangement.
-- **Set up**: the arranger focused, `⌘A` so the marquee covers the whole
-  song. Don't start the export: a MIDI Out project has no plugin track to
-  render, and the still only needs the selection.
-- **Crop**: the arranger.
+- **Set up**: the clip view hidden as in step 4, the arranger focused (no
+  lane selected), `⌘A` so the marquee covers the whole song. Zoom out one
+  step from step 4 so bar 8 and the marquee's end are in view. Don't start
+  the export: a MIDI Out project has no plugin track to render, and the
+  still only needs the selection.
+- **Crop**: none.
 - **Must show**: the whole song inside the marquee, ready for `⌘⇧R`.
