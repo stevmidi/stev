@@ -76,21 +76,14 @@ fn note_ons(bytes: &[u8], note: u8) -> Result<NoteOns, SmfError> {
         }
         ns + f64::from(tick - from) * ns_per_tick(us)
     };
+    // A track's ticks come out ascending, and `to_ns` never goes back.
     let tracks = ticks
         .into_iter()
-        .map(|track| {
-            let mut times: Vec<f64> = track.into_iter().map(to_ns).collect();
-            times.sort_by(f64::total_cmp);
-            times
-        })
+        .map(|track| track.into_iter().map(to_ns).collect())
         .collect();
-    let first_tempo = tempos
-        .first()
-        .filter(|&&(at, _)| at == 0)
-        .map_or(DEFAULT_TEMPO_US, |&(_, us)| us);
     Ok(NoteOns {
         tracks,
-        tick_ns: ns_per_tick(first_tempo),
+        tick_ns: to_ns(1),
     })
 }
 
@@ -98,11 +91,10 @@ fn note_ons(bytes: &[u8], note: u8) -> Result<NoteOns, SmfError> {
 /// times): `wanted` (counted from 1) when given, else the only track holding
 /// the note. Otherwise why not, naming each track that holds it.
 fn pick_track(tracks: &[Vec<f64>], wanted: Option<usize>) -> Result<usize, String> {
-    let holding: Vec<(usize, usize)> = tracks
+    let holding: Vec<usize> = tracks
         .iter()
         .enumerate()
-        .filter(|(_, times)| !times.is_empty())
-        .map(|(index, times)| (index, times.len()))
+        .filter_map(|(index, times)| (!times.is_empty()).then_some(index))
         .collect();
     match (wanted, holding.as_slice()) {
         (Some(number), _) if (1..=tracks.len()).contains(&number) => Ok(number - 1),
@@ -111,11 +103,11 @@ fn pick_track(tracks: &[Vec<f64>], wanted: Option<usize>) -> Result<usize, Strin
             tracks.len()
         )),
         (None, []) => Err("no track holds the note".to_string()),
-        (None, [(index, _)]) => Ok(*index),
+        (None, &[index]) => Ok(index),
         (None, many) => {
             let list: Vec<String> = many
                 .iter()
-                .map(|(index, count)| format!("track {} ({count})", index + 1))
+                .map(|&index| format!("track {} ({})", index + 1, tracks[index].len()))
                 .collect();
             Err(format!(
                 "more than one track holds the note: {}; set {TRACK_VAR} to one",
@@ -225,21 +217,10 @@ fn midi_timing() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::project::smf::tests::smf;
 
     /// A 16th at 120 BPM, in nanoseconds.
     const SIXTEENTH_NS: f64 = 125_000_000.0;
-
-    /// An SMF of `division` ticks per beat with one track of `body`.
-    fn smf(division: u16, body: &[u8]) -> Vec<u8> {
-        let mut file = b"MThd".to_vec();
-        file.extend_from_slice(&6_u32.to_be_bytes());
-        file.extend_from_slice(&[0, 0, 0, 1]);
-        file.extend_from_slice(&division.to_be_bytes());
-        file.extend_from_slice(b"MTrk");
-        file.extend_from_slice(&(body.len() as u32).to_be_bytes());
-        file.extend_from_slice(body);
-        file
-    }
 
     #[test]
     fn note_ons_follow_the_tempo_map_and_skip_other_notes() {
@@ -249,8 +230,9 @@ mod tests {
             0x00, 0x99, 42, 100, 0x30, 0x99, 36, 100, 0x30, 0x99, 42, 100, 0x00, 0xFF, 0x51, 0x03,
             0x03, 0xD0, 0x90, 0x60, 0x99, 42, 100, 0x00, 0xFF, 0x2F, 0x00,
         ];
-        let ons = note_ons(&smf(96, &body), 42).unwrap();
-        assert_eq!(ons.tracks, vec![vec![0.0, 500e6, 750e6]]);
+        let empty = [0x00, 0xFF, 0x2F, 0x00];
+        let ons = note_ons(&smf(1, 96, &[&body, &empty]), 42).unwrap();
+        assert_eq!(ons.tracks, vec![vec![0.0, 500e6, 750e6], vec![]]);
         assert!((ons.tick_ns - 500e6 / 96.0).abs() < 1e-6);
     }
 

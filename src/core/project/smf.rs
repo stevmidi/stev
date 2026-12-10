@@ -323,7 +323,7 @@ fn write_vlq(out: &mut Vec<u8>, value: i32) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::models::event::ParamMove;
     use crate::models::knobs::test_param;
@@ -453,7 +453,7 @@ mod tests {
 
     /// A file with `division` ticks per beat holding `tracks` (each a raw
     /// `MTrk` body).
-    fn smf(format: u16, division: u16, tracks: &[&[u8]]) -> Vec<u8> {
+    pub(in crate::core::project) fn smf(format: u16, division: u16, tracks: &[&[u8]]) -> Vec<u8> {
         let mut file = b"MThd".to_vec();
         file.extend_from_slice(&6_u32.to_be_bytes());
         file.extend_from_slice(&format.to_be_bytes());
