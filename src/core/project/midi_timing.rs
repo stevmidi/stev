@@ -20,6 +20,7 @@
 
 use std::env;
 use std::fs;
+use std::str::FromStr;
 
 use crate::core::timing_probe::{ONE_MS_NANOS, header, row, summarize};
 
@@ -127,14 +128,22 @@ struct Grid {
 
 /// Fits a steady grid to `times`: each one's step number counted at the
 /// median gap (so a missed note skips a step), then a least-squares line
-/// through `(step number, time)`. `None` with fewer than three times.
-fn fit_grid(times: &[f64]) -> Option<Grid> {
+/// through `(step number, time)`. Refused, saying why, with fewer than three
+/// times, or with at least half of them on the same instant as the one
+/// before (a recording quantized or stacked on the way in): there is no
+/// pulse to fit, and the fit would divide by zero into a report of zeros.
+fn fit_grid(times: &[f64]) -> Result<Grid, &'static str> {
     if times.len() < 3 {
-        return None;
+        return Err("need three or more note-ons");
     }
     let mut gaps: Vec<f64> = times.windows(2).map(|w| w[1] - w[0]).collect();
     gaps.sort_by(f64::total_cmp);
     let median_gap = gaps[gaps.len() / 2];
+    if median_gap <= 0.0 {
+        return Err(
+            "at least half the note-ons land on the same instant as the one before: was the take quantized?",
+        );
+    }
     let steps: Vec<f64> = times
         .iter()
         .map(|&t| ((t - times[0]) / median_gap).round())
@@ -156,7 +165,19 @@ fn fit_grid(times: &[f64]) -> Option<Grid> {
         .zip(times)
         .map(|(&s, &t)| (t - (origin + step * s)).round() as i64)
         .collect();
-    Some(Grid { step, errors })
+    Ok(Grid { step, errors })
+}
+
+/// The number in the variable `var`, or `None` when it is unset. Set to
+/// anything else, it stops the run rather than fall back to a default, so a
+/// typo never measures the wrong note or track.
+fn number<T: FromStr>(var: &str) -> Option<T> {
+    let value = env::var(var).ok()?;
+    Some(
+        value
+            .parse()
+            .unwrap_or_else(|_| panic!("{var}={value:?} is not a number")),
+    )
 }
 
 /// Dev tool, not a test: see the module docs.
@@ -164,23 +185,20 @@ fn fit_grid(times: &[f64]) -> Option<Grid> {
 #[ignore = "dev tool: run in release with --ignored --nocapture"]
 fn midi_timing() {
     let path = env::var(FILE_VAR).unwrap_or_else(|_| panic!("set {FILE_VAR} to a .mid file"));
-    let note = env::var(NOTE_VAR)
-        .ok()
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(DEFAULT_NOTE);
-    let wanted = env::var(TRACK_VAR).ok().and_then(|n| n.parse().ok());
+    let note = number(NOTE_VAR).unwrap_or(DEFAULT_NOTE);
+    let wanted = number(TRACK_VAR);
     let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let ons = note_ons(&bytes, note).unwrap_or_else(|e| panic!("{path}: {e}"));
     let track =
         pick_track(&ons.tracks, wanted).unwrap_or_else(|e| panic!("{path}, note {note}: {e}"));
     let times = &ons.tracks[track];
-    let Some(grid) = fit_grid(times) else {
+    let grid = fit_grid(times).unwrap_or_else(|e| {
         panic!(
-            "{path}: track {} has {} note-ons of note {note}, need three or more",
+            "{path}: track {}, {} note-ons of note {note}: {e}",
             track + 1,
             times.len()
-        );
-    };
+        )
+    });
     let mut early_or_late: Vec<i64> = grid.errors.iter().map(|e| e.abs()).collect();
     let mut gap_errors: Vec<i64> = grid
         .errors
@@ -297,6 +315,13 @@ mod tests {
 
     #[test]
     fn fewer_than_three_notes_fit_nothing() {
-        assert!(fit_grid(&[0.0, SIXTEENTH_NS]).is_none());
+        assert!(fit_grid(&[0.0, SIXTEENTH_NS]).is_err());
+    }
+
+    #[test]
+    fn a_take_mostly_on_one_instant_is_refused_not_reported_perfect() {
+        // Stacked in pairs: every other gap is zero, so the median is.
+        let times: Vec<f64> = (0..100).map(|i| f64::from(i / 2) * SIXTEENTH_NS).collect();
+        assert!(fit_grid(&times).is_err());
     }
 }
