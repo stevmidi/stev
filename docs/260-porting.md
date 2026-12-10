@@ -13,8 +13,8 @@ macOS is the supported platform (`280` § Platforms). Linux and Windows build an
 | **Virtual MIDI port** (`Virtual: Stev`) | yes | Linux yes (`cfg(unix)`), Windows none: midir can't create one there | `core/midi/port.rs`, `output.rs`, `input.rs` |
 | **MIDI hot-plug** | CoreMIDI client anchored to the main thread so new devices appear; an unplugged port is closed and reopened on its return | the same close and reopen, which Windows needs (its connection dies with the device); Windows 11 checked by hand 2026-12-10. The watcher sees an unplug only on its 2 s poll, so on Windows a device out and back within one poll stays dead until a relaunch: a fix would notice the dead connection itself (failed sends, the OS's device-change notifications). Linux never checked | `core/midi/port.rs`, `core/threads/midi_watcher.rs`, `000` § Threading Model |
 | **Audio worker pool** | per-plugin render across cores | empty: nothing to render without the plugin host | `core/audio/engine.rs`, `170` |
-| **Quit with unsaved changes** | ⌘Q rerouted through the window's close request, so the prompt runs | the window's close request; check that the platform's quit reaches the prompt too | `view/appkit.rs`, `060` § Unsaved changes |
-| **Dragging a `.mid` in from the file manager** | the pointer is read from AppKit during the OS drag, so the ghost clip follows it | winit reports no pointer during a file drag: the ghost probably stays put; check the drop still lands | `view/display/input/midi_drag.rs` |
+| **Quit with unsaved changes** | ⌘Q rerouted through the window's close request, so the prompt runs | the window's close request; Windows 11 asks first (smoke test, 2026-12-10); Linux unchecked | `view/appkit.rs`, `060` § Unsaved changes |
+| **Dragging a `.mid` in from the file manager** | the pointer is read from AppKit during the OS drag, so the ghost clip follows it | winit reports no pointer during a file drag: on Windows 11 the ghost stays put until the drop, and the drop lands where it's released (smoke test, 2026-12-10); Linux unchecked | `view/display/input/midi_drag.rs` |
 | **Files** | library in `~/Documents/Stev`, overrun log in `~/Library/Logs/stev` | `dirs`' documents and local-data folders; check they're sensible | `core/paths.rs`, `core/audio/journal.rs` |
 
 Everything not in the table is shared code and behaves the same everywhere: the sequencer, capture, undo, persistence, the UI. The metronome click goes through `cpal`, which supports ALSA and WASAPI.
@@ -22,7 +22,7 @@ Everything not in the table is shared code and behaves the same everywhere: the 
 ## What matters most
 
 1. **MIDI Out timing.** Off macOS there is no plugin host, so MIDI Out is the only way Stev makes a sound, and its timing is the first thing a user judges. See § Timing; measure before fixing.
-2. **A smoke test** (§ Smoke test), to find out what else is broken. It has never been run.
+2. **A smoke test** (§ Smoke test), to find out what else is broken. Run on Windows 11 (2026-12-10), where only hot-plug was broken (now fixed); never run on Linux.
 3. **Plugin hosting.** The host's core is format-agnostic (`InstrumentMixer`, `InstrumentVoice`, the merged catalog; `130`). What's macOS-only is the platform glue: where plugins are found (CLAP's search paths differ per OS; VST3 bundles are macOS-shaped, `180`), how an editor window is parented (CLAP's GUI extension has X11 and Win32 APIs alongside Cocoa), and the audio-thread work (`170`). This is the large one: open an issue before starting.
 4. **The rest of the table**, as the smoke test finds them.
 
@@ -143,7 +143,7 @@ In this order, each measured with the probe:
 
 ## Smoke test
 
-What a port should check by hand, since CI has no screen, audio or MIDI:
+What a port should check by hand, since CI has no screen, audio or MIDI. Windows 11 passed every item on 2026-12-10, hot-plug after its fix (§ What differs off macOS today); Linux hasn't been run:
 
 - MIDI in: a keyboard plays through, and capture (`\`) makes a clip.
 - MIDI out: a track plays on an external synth or DAW, on its own channel, in time with the metronome click (`K`).
