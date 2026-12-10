@@ -180,7 +180,10 @@ pub(crate) fn request_fine_timer() {
     }
     let result = unsafe { timeBeginPeriod(1) };
     if result != TIMERR_NOERROR {
-        warn!("1 ms system timer refused: timeBeginPeriod returned {result}");
+        warn!(
+            "1 ms system timer refused (timeBeginPeriod returned {result}): \
+             MIDI Out may be up to ~15 ms late"
+        );
     }
 }
 
