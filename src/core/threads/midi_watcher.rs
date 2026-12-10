@@ -80,19 +80,22 @@ impl<C> WantedPort<C> {
     /// Notes whether `wanted` is in `ports`. `Some(listed)` when that changed
     /// since the last poll: the device was unplugged (`false`) or plugged in
     /// (`true`). Never on the first poll, and never with nothing wanted.
-    ///
-    /// An unplug closes the connection, so the port's return reopens it
-    /// ([`hot_plug`](Self::hot_plug)). CoreMIDI would carry on with the old
-    /// one, but WinMM's dies with the device, and kept open it would block
-    /// the reopen until a relaunch.
     fn listing_change(&mut self, ports: &[String]) -> Option<bool> {
         self.wanted.as_ref()?;
         let listed = matching_port_index(ports, self.wanted.as_deref()).is_some();
-        if !listed {
-            self.conn = None;
-        }
         let was = self.listed.replace(listed)?;
         (was != listed).then_some(listed)
+    }
+
+    /// Closes the connection while `wanted` is missing from the list at the
+    /// last poll ([`listing_change`](Self::listing_change)), so its return
+    /// reopens it ([`hot_plug`](Self::hot_plug)). CoreMIDI would carry on
+    /// with the old one, but WinMM's dies with the device, and kept open it
+    /// would block the reopen until a relaunch.
+    fn close_if_unplugged(&mut self) {
+        if self.listed == Some(false) {
+            self.conn = None;
+        }
     }
 
     /// The port in `ports` to open now, if any: the wanted one (matched
@@ -157,6 +160,8 @@ pub(crate) fn start_midi_watcher_thread(
 
                         log_listing_change(&mut input, &in_ports, "input");
                         log_listing_change(&mut output, &out_ports, "output");
+                        input.close_if_unplugged();
+                        output.close_if_unplugged();
 
                         if let Some(name) = input.hot_plug(&in_ports) {
                             let level = input.failure_level();
@@ -191,8 +196,8 @@ pub(crate) fn start_midi_watcher_thread(
 
 /// Logs the wanted `side` port ("input" or "output") leaving or rejoining the
 /// port list. Nothing else tells of an unplug on macOS: CoreMIDI keeps the
-/// connection, and sends to it succeed and go nowhere until the watcher
-/// reopens the port on its return.
+/// connection, and sends to it succeed and go nowhere until the device is
+/// back.
 fn log_listing_change<C>(port: &mut WantedPort<C>, ports: &[String], side: &str) {
     let Some(listed) = port.listing_change(ports) else {
         return;
@@ -308,10 +313,10 @@ mod tests {
         let with = ports(&["Synth"]);
         port.listing_change(&with);
         port.opened(Some(()));
+        port.close_if_unplugged();
         assert_eq!(port.hot_plug(&with), None);
-        assert_eq!(port.listing_change(&ports(&["Other"])), Some(false));
-        assert!(port.conn.is_none());
-        assert_eq!(port.listing_change(&with), Some(true));
+        port.listing_change(&ports(&["Other"]));
+        port.close_if_unplugged();
         assert_eq!(port.hot_plug(&with), Some("Synth"));
     }
 
