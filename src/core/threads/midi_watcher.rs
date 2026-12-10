@@ -87,15 +87,13 @@ impl<C> WantedPort<C> {
         (was != listed).then_some(listed)
     }
 
-    /// Closes the connection while `wanted` is missing from the list at the
+    /// Closes the connection if `wanted` was missing from the list at the
     /// last poll ([`listing_change`](Self::listing_change)), so its return
     /// reopens it ([`hot_plug`](Self::hot_plug)). CoreMIDI would carry on
     /// with the old one, but WinMM's dies with the device, and kept open it
-    /// would block the reopen until a relaunch.
-    fn close_if_unplugged(&mut self) {
-        if self.listed == Some(false) {
-            self.conn = None;
-        }
+    /// would block the reopen until a relaunch. `true` if it closed one.
+    fn close_if_unplugged(&mut self) -> bool {
+        self.listed == Some(false) && self.conn.take().is_some()
     }
 
     /// The port in `ports` to open now, if any: the wanted one (matched
@@ -158,19 +156,24 @@ pub(crate) fn start_midi_watcher_thread(
                         let in_ports = MidiInputForwarder::in_port_names();
                         let out_ports = MidiOutputConnection::out_port_names();
 
-                        log_listing_change(&mut input, &in_ports, "input");
-                        log_listing_change(&mut output, &out_ports, "output");
-                        input.close_if_unplugged();
-                        output.close_if_unplugged();
-
-                        if let Some(name) = input.hot_plug(&in_ports) {
-                            let level = input.failure_level();
-                            input.opened(connect_input(&midi_input_forwarder, name, level));
-                        }
-                        if let Some(name) = output.hot_plug(&out_ports) {
-                            let level = output.failure_level();
-                            output.opened(connect_output(name, &midi_out_connection_tx, level));
-                        }
+                        // Dropping the input connection closes it.
+                        poll_port(
+                            &mut input,
+                            &in_ports,
+                            "input",
+                            || {},
+                            |name, level| connect_input(&midi_input_forwarder, name, level),
+                        );
+                        // The output lives on `"midiout"`: hand it a closed one.
+                        poll_port(
+                            &mut output,
+                            &out_ports,
+                            "output",
+                            || {
+                                midi_out_connection_tx.send(MidiOutputConnection::new()).ok();
+                            },
+                            |name, level| connect_output(name, &midi_out_connection_tx, level),
+                        );
 
                         let ports = (in_ports, out_ports);
                         if last_ports.as_ref() != Some(&ports) {
@@ -192,6 +195,27 @@ pub(crate) fn start_midi_watcher_thread(
             }
         })
         .expect("Failed to spawn midiwatcher thread")
+}
+
+/// One side's hot-plug step on a poll of its port list `ports`: logs the
+/// wanted port leaving or rejoining it, closes the port once it has left
+/// (`close` closes what dropping `port.conn` doesn't), and opens it with
+/// `open` while it is listed and closed.
+fn poll_port<C>(
+    port: &mut WantedPort<C>,
+    ports: &[String],
+    side: &str,
+    close: impl FnOnce(),
+    open: impl FnOnce(&str, Level) -> Option<C>,
+) {
+    log_listing_change(port, ports, side);
+    if port.close_if_unplugged() {
+        close();
+    }
+    if let Some(name) = port.hot_plug(ports) {
+        let level = port.failure_level();
+        port.opened(open(name, level));
+    }
 }
 
 /// Logs the wanted `side` port ("input" or "output") leaving or rejoining the
@@ -240,7 +264,9 @@ fn connect_output(port_name: &str, tx: &Sender<MidiOutputConnection>, level: Lev
 mod tests {
     use log::Level;
 
-    use super::WantedPort;
+    use std::cell::Cell;
+
+    use super::{WantedPort, poll_port};
 
     fn ports(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
@@ -306,18 +332,31 @@ mod tests {
     }
 
     #[test]
-    fn an_unplugged_port_is_reopened_on_its_return() {
+    fn an_unplugged_port_is_closed_once_and_reopened_on_its_return() {
         // Regression: on Windows the connection dies with the device, but
-        // stayed `Some`, so the replugged port was never reopened.
+        // stayed open, so the replugged port was never reopened.
         let mut port: WantedPort<()> = WantedPort::new(Some("Synth".into()));
-        let with = ports(&["Synth"]);
-        port.listing_change(&with);
-        port.opened(Some(()));
-        port.close_if_unplugged();
-        assert_eq!(port.hot_plug(&with), None);
-        port.listing_change(&ports(&["Other"]));
-        port.close_if_unplugged();
-        assert_eq!(port.hot_plug(&with), Some("Synth"));
+        let closes = Cell::new(0);
+        let opens = Cell::new(0);
+        let mut poll = |list: &[&str]| {
+            poll_port(
+                &mut port,
+                &ports(list),
+                "test",
+                || closes.set(closes.get() + 1),
+                |name, _| {
+                    assert_eq!(name, "Synth");
+                    opens.set(opens.get() + 1);
+                    Some(())
+                },
+            );
+            (closes.get(), opens.get())
+        };
+        assert_eq!(poll(&["Synth"]), (0, 1));
+        assert_eq!(poll(&["Synth"]), (0, 1));
+        assert_eq!(poll(&["Other"]), (1, 1));
+        assert_eq!(poll(&["Other"]), (1, 1));
+        assert_eq!(poll(&["Synth"]), (1, 2));
     }
 
     #[test]
