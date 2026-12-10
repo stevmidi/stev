@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock, atomic::Ordering};
 
 use eframe::NativeOptions;
 use egui::{Context, IconData, ViewportBuilder};
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use log::error;
 use log::warn;
 
@@ -36,7 +36,7 @@ use crate::core::{
 
 #[cfg(target_os = "macos")]
 use crate::core::midi::port::anchor_coremidi_to_main_thread;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use crate::core::plugin_host::{
     install_editor_keys, run_if_scan_child, start_plugin_catalog_scan, start_plugin_host,
 };
@@ -83,7 +83,7 @@ mod core {
     pub mod midi;
     pub mod note_logger;
     pub mod paths;
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     pub mod plugin_host;
     pub mod project;
     pub mod sequencer;
@@ -137,7 +137,7 @@ fn main() {
     // having done nothing, on an ordinary launch; putting anything before it
     // would have every scan child open an audio device, MIDI ports and a
     // window of its own.
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     run_if_scan_child();
 
     // `stev --mcp`, launched by an AI client: the MCP server, which only
@@ -240,7 +240,7 @@ fn main() {
     // built-in metronome click. On macOS the plugin host mixer is added below as a
     // second source.
     let audio_prefs = settings.audio_prefs();
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    #[cfg_attr(not(plugin_host), allow(unused_mut))]
     let mut audio_engine = start_audio_engine(
         shared_channels.metronome_click_rx,
         audio_prefs.clone(),
@@ -254,9 +254,9 @@ fn main() {
     // are loaded per-track later, from the browser panel (see
     // `Display::load_slot_instrument`). Any failure disables the whole feature
     // and drops the MIDI receivers so sends fail fast.
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     let mut plugin_host_started = false;
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     match start_plugin_host(
         &mut audio_engine,
         shared_channels.clip_instrument_midi_rx,
@@ -279,7 +279,7 @@ fn main() {
     // No plugin host off macOS — drop the consumers so the taps fail fast
     // (fill the ring, then every push fails) instead of running forever
     // unread.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(plugin_host))]
     {
         drop(shared_channels.clip_instrument_midi_rx);
         drop(shared_channels.live_instrument_midi_rx);
@@ -390,7 +390,7 @@ fn main() {
             // Must run after AppKit/NSApplication is up, which this creation
             // closure guarantees — installing it any earlier is unsafe. See
             // `core::plugin_host::editor_keys`.
-            #[cfg(target_os = "macos")]
+            #[cfg(plugin_host)]
             install_editor_keys(repaint_ctx.clone());
             // ⌘Q closes the window rather than terminating, so quitting goes
             // through the unsaved-changes check, and About opens the About
@@ -407,7 +407,7 @@ fn main() {
             // is a light entry-point registration and never provoked this,
             // which is why the scan used to start earlier. See
             // `180-vst3-host.md`.
-            #[cfg(target_os = "macos")]
+            #[cfg(plugin_host)]
             if plugin_host_started {
                 display.attach_plugin_catalog_rx(start_plugin_catalog_scan());
             }
@@ -417,7 +417,7 @@ fn main() {
     .unwrap();
     // Fallback only: `App::on_exit` normally ends the process itself. Dropping
     // `main`'s locals would drop the plugin voices left to leak on purpose.
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     std::process::exit(0);
 }
 

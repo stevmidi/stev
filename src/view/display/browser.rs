@@ -319,7 +319,7 @@ impl PluginListing {
     /// `plugins` as listed — the catalog already sorts by name, ignoring
     /// case, then format, so the same plugin as CLAP and VST3 sits side by
     /// side (`plugin_host::catalog`).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(super) fn new(plugins: Vec<BrowserPlugin>, scanning: bool) -> Self {
         Self { plugins, scanning }
     }
@@ -1247,7 +1247,7 @@ impl Display {
     /// the panel and whenever the background scan reports. Off macOS there
     /// is no plugin host and no category.
     pub(super) fn sync_browser_plugins(&mut self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(plugin_host)]
         let listing = Some(PluginListing::new(
             self.plugin_catalog()
                 .iter()
@@ -1260,7 +1260,7 @@ impl Display {
                 .collect(),
             self.plugin_catalog_scanning(),
         ));
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(plugin_host))]
         let listing = None;
         self.browser.tree.set_plugins(listing);
     }
@@ -1671,7 +1671,7 @@ impl Display {
 
     /// Off macOS there is no plugin host, and no Plugins category to pick
     /// from.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(plugin_host))]
     pub(super) fn put_plugin_on_track(&mut self, _track_idx: usize, _plugin: &BrowserPlugin) {}
 
     /// Carries out what Enter asked for.

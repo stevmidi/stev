@@ -24,7 +24,7 @@ mod prefs;
 mod thread_role;
 mod topology;
 // Only the macOS plugin host's audio export writes WAV.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) mod wav;
 mod worker_pool;
 mod workgroup;
@@ -35,18 +35,18 @@ use std::time::Instant;
 pub(crate) use clock::AudioClock;
 pub(crate) use engine::{AudioControl, AudioEngine, EngineHandle};
 // The plugin host's offline export test (macOS).
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, plugin_host))]
 pub(crate) use engine::render_offline_for_test;
 pub(crate) use load::AudioLoad;
 pub(crate) use metronome_source::{ClickClass, ClickEvent, MetronomeSource};
 // Only the plugin host's export (macOS) renders offline.
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 pub(crate) use offline::OfflineRun;
 pub(crate) use prefs::{
     AudioDevice, AudioPrefs, EngineNews, RunningAudio, buffer_ms, khz, khz_number,
 };
 /// Only the CLAP host (macOS) asks which thread it is on.
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 pub(crate) use thread_role::is_audio_thread;
 pub(crate) use thread_role::{enter_render_thread, leave_render_thread};
 pub(crate) use topology::max_dsp_threads;
@@ -96,7 +96,7 @@ impl StreamStatus {
     }
 
     /// The running rate, Hz. Only the macOS plugin host reads it.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn sample_rate(&self) -> f64 {
         f64::from(self.sample_rate.load(Ordering::Relaxed))
     }
@@ -154,19 +154,19 @@ pub(crate) struct RenderCtx<'a> {
     /// The block is rendered offline (`archive/490-offline-export.md`): no device
     /// waits for it, so a source may wait itself (the export tap does, for
     /// its writer), and its frames are virtual time, heard by nobody.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) offline: bool,
     /// Maps an intended wall-clock [`Instant`] onto the `steady` timeline.
     pub(crate) clock: &'a AudioClock,
     /// Spreads an independent per-item workload across the calling thread and
     /// the engine's worker threads. A source whose work is *not* independent
     /// per item — or is too cheap to be worth a wakeup — simply doesn't use it.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) pool: &'a WorkerPool,
     /// The engine's deadline meter. A source with per-track work reports each
     /// track's render time through [`AudioLoad::record_track`] so an overrun
     /// can be attributed; the engine itself times each source as a whole.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) load: &'a AudioLoad,
 }
 

@@ -54,7 +54,7 @@ const CAPTURE_QUIET: Duration = Duration::from_secs(1);
 /// The macOS CLAP instrument host state, grouped out of [`Display`] — the
 /// running audio-thread handle, the per-track `!Send` editor instances, the
 /// pending-teardown queue and the background plugin-catalog scan. `Display` holds exactly one of these behind
-/// `#[cfg(target_os = "macos")]`; every method that drives it stays on
+/// `#[cfg(plugin_host)]`; every method that drives it stays on
 /// `Display` (in this module) and reaches in through `self.instruments`.
 pub(super) struct InstrumentHost {
     /// Handle to the running plugin host. `Some` once `main` has started it via

@@ -66,7 +66,7 @@
 //! See `020-views-and-state.md` for the state model and `030-ui-design.md` for
 //! the layout.
 
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 mod audio_restart;
 mod browser;
 mod clip_lane;
@@ -78,9 +78,9 @@ mod footer_hint;
 mod gesture_state;
 mod grid;
 mod input;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 mod instrument;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 mod instrument_restore;
 mod knob_panel;
 mod knob_params;
@@ -109,7 +109,7 @@ use self::fields::track_rename::TrackRename;
 use self::gesture_state::GestureState;
 use self::grid::{GridSurface, GridTiers, grid_tiers};
 use self::input::DragPointer;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use self::instrument::InstrumentHost;
 use self::knob_panel::KnobPanel;
 use self::output_menu::OutputMenuHit;
@@ -150,9 +150,9 @@ use crate::core::audio::{AudioLoad, AudioPrefs, EngineHandle};
 use crate::core::keymap::Keymap;
 use crate::core::midi::input_tick::InputClock;
 use crate::core::midi::message::Midi3;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use crate::core::plugin_host::PluginAudioHandle;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use crate::core::plugin_host::catalog::PluginCatalogEntry;
 use crate::core::time::{Meter, pixels_to_ticks, px_per_beat_to_ppt, snap_to_grid};
 use crate::models::clip::{clip_window_with_edge_at, min_window_length};
@@ -412,7 +412,7 @@ pub(crate) struct Display {
     /// See [`InstrumentHost`]. The methods that drive it live in the
     /// `instrument` submodule as `impl Display` and reach in through
     /// `self.instruments`.
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     instruments: InstrumentHost,
     /// eframe's GL context, restored every frame; see [`MainGlContext`].
     #[cfg(target_os = "macos")]
@@ -593,7 +593,7 @@ impl Display {
             computer_keyboard: ComputerKeyboard::default(),
             computer_keys_tx,
             input_clock,
-            #[cfg(target_os = "macos")]
+            #[cfg(plugin_host)]
             instruments: InstrumentHost::new(),
             #[cfg(target_os = "macos")]
             main_gl_context: None,
@@ -608,7 +608,7 @@ impl Display {
     /// Hands over the running plugin-host audio thread. Called once from `main`
     /// on the eframe main thread. Plugins are loaded per-track later, from the
     /// browser panel.
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     pub(crate) fn attach_instrument_audio(
         &mut self,
         handle: PluginAudioHandle,
@@ -639,7 +639,7 @@ impl Display {
 
     /// Hands over the receiving end of the background plugin-catalog scan.
     /// Called once from `main`, alongside `attach_instrument_audio`.
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     pub(crate) fn attach_plugin_catalog_rx(&mut self, rx: Receiver<Vec<PluginCatalogEntry>>) {
         self.instruments.plugin_catalog_rx = Some(rx);
     }
@@ -1267,11 +1267,11 @@ impl Display {
     /// True when `track_idx` currently hosts a plugin instrument, so its header
     /// shows volume/pan bars. Always `false` off macOS (no plugin host).
     fn track_has_instrument(&self, track_idx: usize) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(plugin_host)]
         {
             self.track_instrument(track_idx).is_some()
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(plugin_host))]
         {
             let _ = track_idx;
             false

@@ -63,7 +63,7 @@ pub(crate) fn fader_pos_from_db(db: f32) -> f32 {
 /// untouched (`1.0, 1.0`) and hard-one-side fully mutes the other. A sin/cos
 /// law would pull centre down 3 dB, which is wrong for an already-stereo
 /// source — this matches what Ableton's track pan does on a stereo track.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) fn gains_for(volume_db: f32, pan: f32) -> (f32, f32) {
     let amp = if volume_db <= MIN_DB {
         0.0

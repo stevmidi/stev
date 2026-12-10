@@ -65,7 +65,7 @@ pub(crate) use audio_export::{
     AudioExportJob, AudioExportOutcome, AudioExportRefusal, AudioExportRun, ExportMark, ExportStep,
 };
 // Only the plugin host's export tap (macOS) reads the slots from outside.
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 pub(crate) use audio_export::SlotMask;
 #[cfg(test)]
 pub(crate) use audio_export::{AudioExportPlan, StemPlan};
@@ -84,10 +84,10 @@ pub(crate) use edit::{
 };
 pub(crate) use export::ExportRefusal;
 pub(crate) use instrument_event::ClipInstrumentEvent;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 pub(crate) use instrument_event::{NoteSource, VoiceMessage};
 // Only the plugin host's mixer (macOS) reads the timing from outside.
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 pub(crate) use instrument_event::EventTime;
 pub(crate) use region::EdgeTarget;
 pub(crate) use state::Sequencer;

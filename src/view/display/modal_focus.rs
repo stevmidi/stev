@@ -18,7 +18,7 @@ pub(crate) enum Overlay {
     /// (`instrument_restore.rs`). Takes no input of its own: it swallows
     /// every event until the last plugin is in, then closes itself. Restore
     /// puts it up ahead of the staging, to hold that gap too.
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     RestoringInstruments,
 }
 

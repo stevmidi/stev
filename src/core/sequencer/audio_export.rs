@@ -41,7 +41,7 @@ const _: () = assert!(MAX_TRACKS <= SlotMask::BITS as usize);
 /// a note-on (`RenderCtx::scheduled_frame`), so the files start and end on
 /// the samples where those ticks sound.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) enum ExportMark {
     /// The selection's start tick: sample 0 of every file.
     Start {
@@ -63,7 +63,7 @@ pub(crate) enum ExportMark {
 /// The offline render asking the `"sequencer"` thread for the ticks due
 /// before `until`, a block's first instant, and waiting for the answer
 /// before it renders the block (`archive/490-offline-export.md` decision 3).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) struct ExportStep {
     /// Every tick of the run due before this is to be played.
     pub(crate) until: Instant,
@@ -75,7 +75,7 @@ pub(crate) struct ExportStep {
 
 /// The files one export writes, sent to the `"audio-export"` thread, which
 /// opens them and has the engine render the run. The folder already exists.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) struct AudioExportJob {
     /// The export's id, as its start mark carries it.
     pub(crate) id: u32,
@@ -91,7 +91,7 @@ pub(crate) struct AudioExportJob {
 /// How the `"audio-export"` thread's files came out, sent back once it is
 /// done with them (`SequencerCommand::AudioExportWritten`).
 #[derive(Debug, Default, PartialEq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) struct AudioExportOutcome {
     /// Why the writer stopped before the mixer ended the export, if it did:
     /// the render stopped coming, so the files are cut short.

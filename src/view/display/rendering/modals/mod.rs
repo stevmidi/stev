@@ -3,7 +3,7 @@
 //! underneath. One file per modal; this file holds the shared modal-frame
 //! chrome.
 
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 mod instrument_restore;
 mod project_dialog;
 mod settings;

@@ -836,7 +836,7 @@ impl Display {
         folder: Option<String>,
         then: Option<ProjectAction>,
     ) {
-        #[cfg(target_os = "macos")]
+        #[cfg(plugin_host)]
         self.capture_instrument_states();
         self.input_event_tx
             .send(InputEvent::ConfirmFilename {
@@ -853,7 +853,7 @@ impl Display {
     /// presets captured first, as [`save_project_as`](Self::save_project_as)
     /// does. The open project stays as it was.
     fn save_template(&mut self, name: String) {
-        #[cfg(target_os = "macos")]
+        #[cfg(plugin_host)]
         self.capture_instrument_states();
         self.input_event_tx
             .send(InputEvent::SaveTemplate { name })

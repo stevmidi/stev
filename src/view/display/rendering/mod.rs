@@ -26,7 +26,7 @@ mod wheel_lane;
 pub(in crate::view::display) use performance_lane::GutterControl;
 
 use std::f32::consts::{FRAC_PI_2, PI};
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -37,11 +37,11 @@ use egui::{
 
 use super::state::scrolled_offset;
 use super::*;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use crate::core::agent::remove_socket;
 use crate::core::audio::meter::{ChannelLevel, amplitude_db};
 use crate::core::config::MAX_TRACKS;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use crate::core::plugin_host::exit_without_destructors;
 use crate::core::time::monotonic_nanos;
 
@@ -1614,7 +1614,7 @@ impl eframe::App for Display {
     /// (`theme::pin_egui_theme`).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         theme::pin_egui_theme(ctx);
-        #[cfg(target_os = "macos")]
+        #[cfg(plugin_host)]
         {
             self.pump_instrument_editors(ctx);
             self.restore_next_instrument(ctx);
@@ -1669,13 +1669,13 @@ impl eframe::App for Display {
         {
             ctx.request_repaint();
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(plugin_host)]
         let was_staging = self.instrument_restore().is_some();
         self.handle_ui_events();
         // A project being opened just queued its plugins: one more frame, for
         // `logic` to load the first after this one has painted the panel.
         // `restore_next_instrument` asks for every frame after that.
-        #[cfg(target_os = "macos")]
+        #[cfg(plugin_host)]
         if !was_staging && self.instrument_restore().is_some() {
             ctx.request_repaint();
         }
@@ -1868,7 +1868,7 @@ impl eframe::App for Display {
 
                 match self.overlay {
                     Some(Overlay::Settings) => self.draw_settings_view(painter, rect),
-                    #[cfg(target_os = "macos")]
+                    #[cfg(plugin_host)]
                     Some(Overlay::RestoringInstruments) => {
                         self.draw_instrument_restore_view(painter, rect);
                     }
@@ -1876,7 +1876,7 @@ impl eframe::App for Display {
                 }
                 // Over any overlay: a rate picked in Settings restarts the
                 // audio with Settings still up.
-                #[cfg(target_os = "macos")]
+                #[cfg(plugin_host)]
                 self.draw_audio_restart_view(painter, rect);
                 self.show_keyboard_search(ui);
                 self.show_project_dialog(ui, rect);
@@ -1968,7 +1968,7 @@ impl eframe::App for Display {
     /// Ending without `exit()` matters because `exit()` runs every loaded
     /// module's static destructors, which tear down the leaked instances'
     /// runtimes still in use (Kontakt 8 and FM8 segfaulted on every quit).
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(handle) = &self.instruments.audio {
             handle.shutdown.request_and_wait();

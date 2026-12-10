@@ -1,6 +1,6 @@
 # The VST3 Host on Windows
 
-**Status: drafted and agreed 2026-12-10, not yet built. Four phases.** Stage 3 of `260` § A suggested path: VST3 instruments on Windows 11, with their editors, so Windows does what macOS does and isn't only a MIDI Out sequencer. CLAP follows once VST3 works (decision 2). The goal behind it (decided 2026-12-10): **Windows becomes a fully supported platform, like macOS, with a Windows release downloadable from the website.** This design is the plugin host's part of that; the release itself is stage 4 (§ What it does not do). Read `130` (the format-agnostic host) and `180` (the VST3 module) first. This file is only about what changes on Windows.
+**Status: drafted and agreed 2026-12-10; phase 1 in progress. Four phases. Issue: #52.** Stage 3 of `260` § A suggested path: VST3 instruments on Windows 11, with their editors, so Windows does what macOS does and isn't only a MIDI Out sequencer. CLAP follows once VST3 works (decision 2). The goal behind it (decided 2026-12-10): **Windows becomes a fully supported platform, like macOS, with a Windows release downloadable from the website.** This design is the plugin host's part of that; the release itself is stage 4 (§ What it does not do). Read `130` (the format-agnostic host) and `180` (the VST3 module) first. This file is only about what changes on Windows.
 
 ## Background
 

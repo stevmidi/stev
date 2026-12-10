@@ -40,7 +40,7 @@ pub(crate) const RECOVERY_LOCK_FILE_NAME: &str = "recovery.lock";
 pub(crate) const AGENT_SOCKET_FILE_NAME: &str = "agent.sock";
 
 /// File name of the VST3 catalog cache.
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 pub(crate) const VST3_CACHE_FILE_NAME: &str = "vst3-catalog-cache.json";
 
 /// A fresh folder for a test, emptied of anything an earlier run left. `tag`
@@ -103,7 +103,7 @@ pub(crate) fn config_dir() -> PathBuf {
 /// The app's cache directory (`~/Library/Caches/stev`). Only the VST3
 /// catalog cache lives there, so it exists on macOS alone, like the plugin
 /// host.
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 pub(crate) fn cache_dir() -> PathBuf {
     app_dir(dirs::cache_dir())
 }

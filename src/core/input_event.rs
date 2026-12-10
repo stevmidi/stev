@@ -933,7 +933,7 @@ pub(crate) enum InputEvent {
     /// handler, just before `ConfirmFilename`, and for the crash recovery copy
     /// when the plugin loads a preset or its editor closes
     /// (`archive/410-crash-recovery.md` decision 6).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     CaptureTrackInstrumentState {
         /// The plugin's engine slot (`Track::slot`).
         slot: usize,
@@ -1016,7 +1016,7 @@ pub(crate) enum InputEvent {
     /// The plugin on `track_idx` changed its state: a preset, its dirty
     /// flag, a turn in its editor of a parameter no knob holds
     /// (`060-persistence.md` § Unsaved changes). Not undoable.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     PluginStateChanged {
         /// The plugin's track.
         track_idx: usize,

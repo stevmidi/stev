@@ -137,7 +137,7 @@ impl AudioLoad {
     /// (audio thread) Attributes `elapsed` of this block's render to `track`
     /// — a voice that didn't render records `Duration::ZERO`, so every slot is
     /// fresh each block. Out-of-range tracks are ignored.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn record_track(&self, track: usize, elapsed: Duration) {
         if let Some(slot) = self.tracks_us.get(track) {
             slot.store(micros(elapsed), Ordering::Relaxed);
@@ -147,7 +147,7 @@ impl AudioLoad {
     /// (audio thread) Records this block's wait at the worker pool's barrier,
     /// as returned by [`WorkerPool::for_each`](super::WorkerPool::for_each);
     /// written every block, like the tracks.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn record_barrier(&self, waited: Duration) {
         self.barrier_us.store(micros(waited), Ordering::Relaxed);
     }

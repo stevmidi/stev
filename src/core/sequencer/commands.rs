@@ -711,7 +711,7 @@ pub(crate) enum SequencerCommand {
     /// From the `"audio-export"` thread: the export's files are finished, or
     /// removed. Ends the run (the transport stopped, the loop state put
     /// back) and says how it went in the footer.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     AudioExportWritten(AudioExportOutcome),
     /// Put an imported `.mid`'s clip on a track (`PasteClipsEdit::importing`,
     /// `InputEvent::ImportMidiClip`), one undoable step. Says how it went in

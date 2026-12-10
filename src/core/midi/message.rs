@@ -165,7 +165,7 @@ pub(crate) fn parse_resting(msg: &[u8]) -> Option<(Controller, u16)> {
 }
 
 /// A 7-bit MIDI data byte as `0.0..=1.0`, the form plugin formats take.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) fn unit_7bit(byte: u8) -> f64 {
     f64::from(byte & 0x7F) / 127.0
 }

@@ -27,7 +27,7 @@ impl Display {
                 UiEvent::TrackSelected { track_idx } => {
                     self.selected_track_idx = Some(track_idx);
                     self.in_pane(Pane::Arranger, Self::reveal_selected_track);
-                    #[cfg(target_os = "macos")]
+                    #[cfg(plugin_host)]
                     self.sync_live_instrument_target();
                 }
                 UiEvent::Status { message } => {
@@ -189,9 +189,9 @@ impl Display {
                     instruments,
                     origin,
                 } => {
-                    #[cfg(target_os = "macos")]
+                    #[cfg(plugin_host)]
                     self.sync_instruments_to_tracks(&instruments);
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(not(plugin_host))]
                     let _ = instruments;
                     // A new or loaded project is a fresh start: it lands in
                     // the arranger with no modal overlay up, and with the
@@ -253,7 +253,7 @@ impl Display {
                         self.follow_track_shift(shift);
                     }
                     // The selected track's slot may be new (a load).
-                    #[cfg(target_os = "macos")]
+                    #[cfg(plugin_host)]
                     self.sync_live_instrument_target();
                 }
                 UiEvent::SlotInstrument {
@@ -261,16 +261,16 @@ impl Display {
                     track_id,
                     instrument,
                 } => {
-                    #[cfg(target_os = "macos")]
+                    #[cfg(plugin_host)]
                     self.sync_slot_instrument(slot, track_id, instrument.as_ref());
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(not(plugin_host))]
                     let _ = (slot, track_id, instrument);
                 }
                 UiEvent::StageProject { name, specs } => {
-                    #[cfg(target_os = "macos")]
+                    #[cfg(plugin_host)]
                     self.stage_project(name, specs);
                     // No plugin host: nothing to load first.
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(not(plugin_host))]
                     {
                         let _ = (name, specs);
                         self.input_event_tx

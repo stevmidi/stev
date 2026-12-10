@@ -201,11 +201,11 @@ impl Display {
     /// menu's title, or `not loaded` when the project names a plugin this
     /// machine can't load.
     fn loaded_plugin_format(&self, track_idx: usize) -> &'static str {
-        #[cfg(target_os = "macos")]
+        #[cfg(plugin_host)]
         if let Some(loaded) = self.track_instrument(track_idx) {
             return loaded.entry.format.label();
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(plugin_host))]
         let _ = track_idx;
         "not loaded"
     }

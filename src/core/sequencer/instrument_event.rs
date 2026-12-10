@@ -22,7 +22,7 @@ pub(crate) enum EventTime {
     Immediate,
     /// Play at the sample matching this [`Instant`] — a scheduled clip event,
     /// timestamped with the tick's intended time back in `Clock`.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     At(Instant),
 }
 
@@ -31,7 +31,7 @@ pub(crate) enum EventTime {
 /// by its own off (`plugin_host::note_ids`; a CLAP plugin on raw MIDI ignores
 /// this).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) enum NoteSource {
     /// Clip playback, with its chases and the note-offs of a stop or a seek,
     /// and anything else no one played (a load's reset, a wheel's rest).
@@ -47,7 +47,7 @@ pub(crate) enum NoteSource {
 /// nothing crossing the `rtrb` ring to the audio thread carries a heap
 /// payload.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) enum VoiceMessage {
     /// A MIDI message, and who played it.
     Midi(Midi3, NoteSource),
@@ -68,7 +68,7 @@ impl VoiceMessage {
 
 /// A `TrackOutput::Instrument` track's clip event on its way to the hosted
 /// plugin: what it says, the target track, and when it should sound.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) struct ClipInstrumentEvent {
     /// Target instrument track's engine slot ([`Track::slot`]) — the
     /// mixer's voice index, which a track keeps however tracks above it are

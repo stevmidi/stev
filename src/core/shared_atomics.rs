@@ -105,7 +105,7 @@ pub(crate) struct LevelAtomics {
 
 impl LevelAtomics {
     /// Publishes `level`.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     fn store(&self, level: ChannelLevel) {
         self.peak.store(level.peak.to_bits(), Ordering::Relaxed);
         self.rms.store(level.rms.to_bits(), Ordering::Relaxed);
@@ -179,7 +179,7 @@ impl TrackMixAtomics {
 
     /// The value playback last sent knob `knob` of `slot`, if it hasn't been
     /// taken yet. Out-of-range indices have none.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn take_knob_played(&self, slot: usize, knob: usize) -> Option<f64> {
         let played = self.knob_played.get(slot)?.get(knob)?;
         let bits = played.swap(NO_KNOB_VALUE, Ordering::Relaxed);
@@ -207,7 +207,7 @@ impl TrackMixAtomics {
 
     /// Publishes `track_idx`'s audio level, left then right. Out-of-range
     /// indices are ignored.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn set_audio_level(&self, track_idx: usize, level: [ChannelLevel; 2]) {
         if let Some(channels) = self.audio_level.get(track_idx) {
             for (atomics, level) in channels.iter().zip(level) {
@@ -228,7 +228,7 @@ impl TrackMixAtomics {
 
     /// How many times `track_idx`'s meter has been reset (`0` for an
     /// out-of-range index).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn meter_resets(&self, track_idx: usize) -> u32 {
         self.meter_resets
             .get(track_idx)
@@ -269,7 +269,7 @@ pub(crate) struct AudioExportAtomics {
     /// mode (`archive/490-offline-export.md` decision 6). Written by the UI thread,
     /// which switches them, every frame; the `"audio-export"` thread waits
     /// for it before it has the run rendered.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) plugins_offline: AtomicBool,
     /// Esc has cancelled the run. Written by the `Sequencer`
     /// (`begin_audio_export` clears it, `cancel_audio_export` sets it); read

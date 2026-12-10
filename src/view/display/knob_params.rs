@@ -6,18 +6,18 @@
 //! and playback's moves, which the editor is told. Plugins are hosted on
 //! macOS only; elsewhere every track reads as having none.
 
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use crate::core::input_event::InputEvent;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use crate::core::plugin_host::editor::ParameterGesture;
 use crate::models::knobs::ParamId;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use crate::models::knobs::{knob_with_id, param_taken_by, param_taken_message};
 
 use super::Display;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use super::instrument::TrackInstrument;
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 use super::status_message::StatusMessage;
 
 /// The panel's hint on a track with no plugin (a MIDI Out track, or a plugin
@@ -25,10 +25,10 @@ use super::status_message::StatusMessage;
 pub(super) const NO_PLUGIN_HINT: &str = "No plugin on this track";
 
 /// The panel's hint on a plugin that gives the knobs nothing to drive.
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 const NO_PARAMETERS_HINT: &str = "This plugin has no parameters";
 
-#[cfg(target_os = "macos")]
+#[cfg(plugin_host)]
 impl Display {
     /// The plugin on the track at `track_idx`, when the knobs can drive it.
     fn knob_plugin(&self, track_idx: usize) -> Option<&TrackInstrument> {
@@ -206,7 +206,7 @@ impl Display {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(plugin_host))]
 impl Display {
     /// No plugins off macOS: every track's knobs show the no-plugin hint.
     pub(super) fn knob_panel_hint(&self, _track_idx: usize) -> Option<&'static str> {

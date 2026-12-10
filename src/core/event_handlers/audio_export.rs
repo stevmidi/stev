@@ -64,7 +64,7 @@ impl EventHandlers {
         time_bounds: Option<TimeSelectionRect>,
         name: &str,
     ) -> Result<(), String> {
-        if cfg!(not(target_os = "macos")) {
+        if cfg!(not(plugin_host)) {
             return Err(NEEDS_PLUGIN_HOST.to_owned());
         }
         let plan = sequencer
@@ -360,7 +360,7 @@ mod tests {
     use undo::Record;
 
     use crate::core::input_event::{InputEvent, KeyModifiers};
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     use crate::core::sequencer::test_support::clip_at;
     use crate::core::sequencer::test_support::rect;
     use crate::core::sequencer::{AudioExportPlan, StemPlan};
@@ -401,7 +401,7 @@ mod tests {
         h.sequencer.finish_audio_export().unwrap()
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     #[test]
     fn no_selection_says_where_to_make_one() {
         let mut h = harness();
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(h.transport_commands.try_iter().count(), 0);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(plugin_host)]
     #[test]
     fn nothing_to_hear_refuses_before_touching_the_transport() {
         let mut h = harness();
@@ -437,7 +437,7 @@ mod tests {
         assert_eq!(h.transport_commands.try_iter().count(), 0);
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(plugin_host))]
     #[test]
     fn off_macos_the_export_needs_the_plugin_host() {
         let mut h = harness();
