@@ -30,10 +30,16 @@ use mach2::thread_policy::{
 #[cfg(target_os = "linux")]
 use libc::{SCHED_FIFO, pthread_self, pthread_setschedparam, sched_param};
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use std::io::Error;
 #[cfg(target_os = "windows")]
 use std::iter::once;
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
+
+/// How a refusal's `warn!` line starts; the timing probe looks for it to
+/// report whether each thread got its priority.
+pub(crate) const PRIORITY_REFUSED: &str = "timing priority refused";
 
 /// A timing thread's time-constraint request, in nanoseconds. Each caller
 /// builds its own beside the constants it is derived from (`core/timer.rs`,
@@ -62,7 +68,7 @@ pub(crate) fn raise_timing_priority(wanted: TimeConstraint) {
         "time constraint out of range"
     );
     if let Err(e) = raise(wanted) {
-        warn!("timing priority refused: {e}");
+        warn!("{PRIORITY_REFUSED}: {e}");
     }
 }
 
@@ -103,7 +109,10 @@ fn raise(_wanted: TimeConstraint) -> Result<(), String> {
     if result == 0 {
         Ok(())
     } else {
-        Err(format!("pthread_setschedparam returned {result}"))
+        Err(format!(
+            "pthread_setschedparam: {}",
+            Error::from_raw_os_error(result)
+        ))
     }
 }
 
@@ -115,7 +124,10 @@ fn raise(_wanted: TimeConstraint) -> Result<(), String> {
     // The handle would revert the thread on exit; these threads never exit.
     let handle = unsafe { AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut task_index) };
     if handle.is_null() {
-        Err("AvSetMmThreadCharacteristicsW failed".to_string())
+        Err(format!(
+            "AvSetMmThreadCharacteristicsW failed: {}",
+            Error::last_os_error()
+        ))
     } else {
         Ok(())
     }

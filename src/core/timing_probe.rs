@@ -14,30 +14,42 @@
 //!   each matched as a case-insensitive substring of the port name. On Unix,
 //!   `STEV_PROBE_OUT=virtual` loops through the probe's own virtual input
 //!   instead, with no interface needed.
+//! - `STEV_PROBE_TIMER_RES=1`: on Windows, asks for a 1 ms system timer
+//!   resolution (`timeBeginPeriod(1)`) for the run, which the app never does,
+//!   so one sitting measures with and without it. Ignored elsewhere.
 //!
 //! The clock and the feeder share one real [`Timer`]: each firing records its
 //! gap and hands `"midiout"` every message whose intended instant has passed,
 //! as the sequencer does on a tick.
+//!
+//! The probe installs a logger of its own that keeps every `warn!` and
+//! `error!`, so the report can say whether each timing thread got its raised
+//! priority: a refusal is only ever a `warn!`, which a test would otherwise
+//! drop.
 
 use std::env;
 use std::env::consts::{ARCH, OS};
 use std::error::Error;
 use std::hint::black_box;
 use std::sync::{
-    Arc,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Sender, unbounded};
+use log::{Level, LevelFilter, Log, Metadata, Record, set_logger, set_max_level};
 #[cfg(unix)]
 use midir::os::unix::VirtualInput;
 use midir::{MidiIO, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
+#[cfg(windows)]
+use windows_sys::Win32::Media::{TIMERR_NOERROR, timeBeginPeriod};
 
 use crate::core::config::MIDI_OUT_OFFSET_DEFAULT_MS;
 use crate::core::midi::out_queue::MidiOutMessage;
 use crate::core::note_logger::NoteLogger;
+use crate::core::thread_priority::PRIORITY_REFUSED;
 use crate::core::threads::{MidiSink, run_midi_output_loop};
 use crate::core::timer::Timer;
 use crate::core::xorshift::XorShift;
@@ -50,6 +62,10 @@ const LOAD_VAR: &str = "STEV_PROBE_LOAD";
 const OUT_VAR: &str = "STEV_PROBE_OUT";
 /// Loopback input port variable.
 const IN_VAR: &str = "STEV_PROBE_IN";
+/// The 1 ms timer-resolution switch variable (Windows only).
+const TIMER_RES_VAR: &str = "STEV_PROBE_TIMER_RES";
+/// The threads that ask for a raised priority, by name.
+const TIMING_THREADS: [&str; 2] = ["clock", "midiout"];
 /// The name of the probe's own virtual input (Unix, `STEV_PROBE_OUT=virtual`).
 #[cfg(unix)]
 const VIRTUAL_LOOPBACK_NAME: &str = "Stev Probe Loopback";
@@ -111,6 +127,73 @@ impl ProbeMode {
     fn is_loopback(&self) -> bool {
         !matches!(self, ProbeMode::Recorder)
     }
+}
+
+/// Keeps every `warn!` and `error!` of the run with its thread's name, for
+/// the report.
+struct ProbeLogger {
+    /// `(thread name, message)`, in the order they were logged.
+    lines: Mutex<Vec<(String, String)>>,
+}
+
+/// The probe's logger: `log` takes a `'static` one.
+static PROBE_LOGGER: ProbeLogger = ProbeLogger {
+    lines: Mutex::new(Vec::new()),
+};
+
+impl Log for ProbeLogger {
+    fn enabled(&self, metadata: &Metadata) -> bool {
+        metadata.level() <= Level::Warn
+    }
+
+    fn log(&self, record: &Record) {
+        if self.enabled(record.metadata()) {
+            let thread = thread::current().name().unwrap_or("unnamed").to_string();
+            self.lines
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((thread, record.args().to_string()));
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+/// The report's priority line: each timing thread raised, or refused with
+/// its reason. A thread that logged no refusal got its priority, since a
+/// refusal is always logged.
+fn priority_line(lines: &[(String, String)]) -> String {
+    let outcomes: Vec<String> = TIMING_THREADS
+        .iter()
+        .map(|&name| {
+            let refusal = lines
+                .iter()
+                .find(|(thread, msg)| thread == name && msg.starts_with(PRIORITY_REFUSED));
+            match refusal {
+                Some((_, msg)) => format!("{name} refused ({msg})"),
+                None => format!("{name} raised"),
+            }
+        })
+        .collect();
+    format!("priority: {}", outcomes.join(", "))
+}
+
+/// Asks Windows for a 1 ms system timer resolution for the rest of the run.
+/// Never undone: the process ends with the run. With no window, the probe is
+/// spared Windows 11's rule of ignoring the request from hidden windows.
+#[cfg(windows)]
+fn request_timer_resolution() -> &'static str {
+    if unsafe { timeBeginPeriod(1) } == TIMERR_NOERROR {
+        "timer 1 ms"
+    } else {
+        "timer 1 ms refused"
+    }
+}
+
+/// Off Windows the switch does nothing.
+#[cfg(not(windows))]
+fn request_timer_resolution() -> &'static str {
+    "timer switch ignored off Windows"
 }
 
 /// Percentiles and counts over one set of nanosecond samples.
@@ -413,6 +496,16 @@ fn timing_probe() {
     let mode = ProbeMode::from_env();
     let offset_ms = MIDI_OUT_OFFSET_DEFAULT_MS;
     let cores = thread::available_parallelism().map_or(1, |n| n.get());
+    // Before any thread starts, so the timing threads' priority requests and
+    // the clock's first sleep are covered.
+    if set_logger(&PROBE_LOGGER).is_ok() {
+        set_max_level(LevelFilter::Warn);
+    }
+    let timer = if env::var(TIMER_RES_VAR).is_ok_and(|v| v == "1") {
+        request_timer_resolution()
+    } else {
+        "default timer"
+    };
 
     let stop_load = Arc::new(AtomicBool::new(false));
     if loaded {
@@ -469,10 +562,22 @@ fn timing_probe() {
     // logger, and the report on stdout is its whole point.
     println!();
     println!(
-        "timing probe: {OS} {ARCH}, {cores} cores, {secs} s, {}, {}, offset {offset_ms} ms",
+        "timing probe: {OS} {ARCH}, {cores} cores, {secs} s, {}, {}, {timer}, offset {offset_ms} ms",
         if loaded { "loaded" } else { "idle" },
         mode.label(),
     );
+    let lines = PROBE_LOGGER
+        .lines
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    println!("{}", priority_line(&lines));
+    for (thread, msg) in lines
+        .iter()
+        .filter(|(_, msg)| !msg.starts_with(PRIORITY_REFUSED))
+    {
+        println!("warning [{thread}]: {msg}");
+    }
     println!(
         "{}",
         cells(
@@ -559,6 +664,21 @@ mod tests {
         assert!(
             at.windows(2)
                 .all(|w| w[1] - w[0] >= Duration::from_millis(5))
+        );
+    }
+
+    #[test]
+    fn priority_line_reports_each_timing_thread_raised_or_refused() {
+        let line = |thread: &str, msg: &str| (thread.to_string(), msg.to_string());
+        assert_eq!(priority_line(&[]), "priority: clock raised, midiout raised");
+        let lines = [
+            line("clock", "Failed to send MIDI message: gone"),
+            line("midiout", &format!("{PRIORITY_REFUSED}: EPERM")),
+            line("main", &format!("{PRIORITY_REFUSED}: elsewhere")),
+        ];
+        assert_eq!(
+            priority_line(&lines),
+            format!("priority: clock raised, midiout refused ({PRIORITY_REFUSED}: EPERM)")
         );
     }
 

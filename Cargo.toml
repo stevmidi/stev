@@ -65,6 +65,11 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+# The timing probe's `STEV_PROBE_TIMER_RES=1` switch (`timeBeginPeriod`,
+# `core::timing_probe`); test builds only, so the app never asks for it.
+windows-sys = { version = "0.61", features = ["Win32_Media"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # The timing threads' time-constraint policy (`core::thread_priority`).
 mach2 = "0.7"

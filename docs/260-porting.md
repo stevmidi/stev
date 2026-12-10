@@ -41,7 +41,8 @@ Everything macOS has today, on Linux and Windows too, in stages that each stand 
 
 Measured on macOS with the probe below; Linux and Windows still traced from the code only:
 
-- **The `"midiout"` wait was the bigger gap, and is fixed** (the first fix below). Every clip message used to wait for its intended instant plus the MIDI-output offset (`160`) in crossbeam's `select! … default(timeout)`, a condvar timeout: on an idle Intel Mac it was late by p99 1.26 ms, with 15% of messages over 1 ms. On Windows that timeout follows the system timer tick (15.6 ms by default), but it no longer times the final approach. Rust's `thread::sleep`, which now does, uses a high-resolution waitable timer on Windows 10 1803 and later, so the sleeps should already be sub-millisecond there without `timeBeginPeriod(1)`. The probe on Windows decides whether `timeBeginPeriod(1)` is needed at all; the third fix left it out.
+- **The `"midiout"` wait was the bigger gap, and is fixed on macOS** (the first fix below). Every clip message used to wait for its intended instant plus the MIDI-output offset (`160`) in crossbeam's `select! … default(timeout)`, a condvar timeout: on an idle Intel Mac it was late by p99 1.26 ms, with 15% of messages over 1 ms. The fix sleeps the final 2 ms with Rust's `thread::sleep`, which on Windows 10 1803 and later uses a high-resolution waitable timer, so those sleeps should be sub-millisecond there without `timeBeginPeriod(1)`.
+- **On Windows the `select!` timeout probably still breaks it** (traced from Rust 1.98's standard library, not yet measured). The far-off part of the wait, up to 2 ms before the deadline, is still that timeout. On Windows it becomes a `WaitOnAddress` in whole milliseconds, which ends on the system timer tick: 15.6 ms by default, and per process since Windows 10 2004, so another app's `timeBeginPeriod` doesn't help. A wake-up up to ~15 ms late overshoots the 2 ms window entirely, so expect lateness of several milliseconds, up to ~15. The probe's `STEV_PROBE_TIMER_RES=1` measures the same run with `timeBeginPeriod(1)`, to choose between that and a longer polling window on Windows (§ What's left to measure).
 - **The `"clock"` thread** (`core/timer.rs`) is now one absolute-deadline loop on every platform (the second fix below). Linux and Windows used to sleep *relative* to the end of each callback, so periods drifted and jittered. Tempo was never affected, because `Clock` credits musical time from real elapsed nanoseconds; tick granularity and jitter were.
 - **Thread priority** is now requested for the two timing threads (the third fix below). Before it, no thread had real-time priority on any platform, and under load both timing threads were simply not scheduled for milliseconds at a time. The audio workers still take none: a time-constraint policy made their overruns several times worse (`170` § Audio workgroup).
 
@@ -50,7 +51,8 @@ Measured on macOS with the probe below; Linux and Windows still traced from the 
 Built 2026-10-14 (`src/core/timing_probe.rs`), to the design settled 2026-10-07. It gives each fix "before" numbers to beat, and the same run afterwards shows whether the fix worked.
 
 - **An ignored test, not a mode of the app**: `#[test] #[ignore] timing_probe` in a new `src/core/timing_probe.rs` (`#[cfg(test)]`), after the `extract_picked_starts` precedent. Run it with `cargo test --release timing_probe -- --ignored --nocapture`. It never ships and never runs in CI, but can't rot, because CI's `clippy --all-targets` compiles it. Stev is a binary crate with no library, so an `examples/` program couldn't reach the real clock or `"midiout"` code. It needs no window, audio device or MIDI port, so it also runs over SSH. Release builds, because that's what users run; the report therefore prints with `println!`, the one sanctioned exception to the logging rule (a test installs no logger; `080` § Logging), noted at the call site.
-- **Settings by environment variable** (the `STEV_CAPTURE_DIR` precedent): `STEV_PROBE_SECS` (default 60); `STEV_PROBE_LOAD=1` adds one busy thread per logical core at normal priority, standing in for a heavy session (raised priority only shows under contention, so every machine is measured idle and loaded); `STEV_PROBE_OUT` / `STEV_PROBE_IN` name the loopback ports. They match as a case-insensitive substring, unlike the app's exact-name selection, because the same interface has a different full name on each OS (ALSA appends client:port numbers). On macOS and Linux, `STEV_PROBE_OUT=virtual` loops through the probe's own virtual input instead, with no interface.
+- **Settings by environment variable** (the `STEV_CAPTURE_DIR` precedent): `STEV_PROBE_SECS` (default 60); `STEV_PROBE_LOAD=1` adds one busy thread per logical core at normal priority, standing in for a heavy session (raised priority only shows under contention, so every machine is measured idle and loaded); `STEV_PROBE_OUT` / `STEV_PROBE_IN` name the loopback ports. They match as a case-insensitive substring, unlike the app's exact-name selection, because the same interface has a different full name on each OS (ALSA appends client:port numbers). On macOS and Linux, `STEV_PROBE_OUT=virtual` loops through the probe's own virtual input instead, with no interface. `STEV_PROBE_TIMER_RES=1` asks Windows for a 1 ms system timer resolution (`timeBeginPeriod(1)`) for the run, which the app never does, and is ignored elsewhere. It comes from a Windows-only dev-dependency feature (`Win32_Media`), so the app's build never links it.
+- **Priority, reported**: the probe installs a logger of its own that keeps every `warn!`, and the report says for `"clock"` and `"midiout"` whether the raised priority was granted or refused, and why. Otherwise a refused request (likely on a Linux live stick without `RLIMIT_RTPRIO`) would look like an ordinary run. Any other warning is printed under it.
 - **Clock jitter**: the real platform `Timer` at 1 ms records the gap between firings. The same timer feeds `"midiout"`: each firing sends every message whose intended instant has passed, as the sequencer does on a tick. Report the **mean** as well as p50 / p99 / p99.9 / max, because a relative sleep loop drifts the mean itself above 1 ms, and the timer skips periods it missed under load rather than catching up, which also lifts the mean.
 - **`"midiout"` lateness, from the real loop**, not a copy. The thread's loop moves into a function generic over the port it writes to: the app passes `MidiOutputConnection`, unchanged in behaviour, and the probe passes a recorder or a real port, so the deadline-wait fix changes the very code the probe measures. The probe feeds it as the sequencer does: messages stamped with an intended instant, the default offset (`MIDI_OUT_OFFSET_DEFAULT_MS`), a sequence number carried in the data bytes so every arrival is matched to its own deadline. Report p50 / p99 / p99.9 / max of *arrival − deadline*, the count over 1 ms, and any messages lost.
   - **Recorder mode** (the default, no ports set): a recorder stamps each write. It measures Stev's scheduling alone, the thing the fixes below change. The pattern is a three-note chord every 16th at 120 BPM plus single notes at random sub-millisecond phases, so deadlines don't all fall on whole milliseconds.
@@ -88,14 +90,29 @@ In this order, each measured with the probe:
 
 - **The machines:** Windows 11 natively and Ubuntu 24.04 from a live USB stick on the same machine, so the two are compared on the same hardware. An old low-power laptop makes a good worst case: run it plugged in, on the *High performance* power plan, cooled between loaded runs; a first release build may need `-j 2` on 4 GB of RAM. On the live stick nothing persists across a reboot: `apt install build-essential pkg-config libasound2-dev git`, install rustup (the pinned toolchain installs itself), and clone the repo.
 - **Loopback hardware:** a USB MIDI interface with its Out plugged into its own In, on every machine.
+- **Running it on Windows 11:** install the Visual Studio Build Tools ("Desktop development with C++"), rustup and Git, then clone the repo; the pinned toolchain installs itself on the first build. Plug in, on the *Best performance* power mode, and close other apps. In PowerShell, from the repo:
+
+  ```powershell
+  $env:STEV_PROBE_SECS = "30"
+  cargo test --release timing_probe -- --ignored --nocapture          # idle, default timer
+  $env:STEV_PROBE_LOAD = "1"
+  cargo test --release timing_probe -- --ignored --nocapture          # loaded, default timer
+  $env:STEV_PROBE_TIMER_RES = "1"
+  cargo test --release timing_probe -- --ignored --nocapture          # loaded, 1 ms timer
+  Remove-Item Env:STEV_PROBE_LOAD
+  cargo test --release timing_probe -- --ignored --nocapture          # idle, 1 ms timer
+  ```
+
+  Then the same four with the interface looped back: `$env:STEV_PROBE_OUT = "UM-ONE"` and `$env:STEV_PROBE_IN = "UM-ONE"` (any substring of the port names; a missing port panics with the name it looked for). Check each report's `priority:` line says both threads were raised. `Remove-Item Env:NAME` clears a variable.
 - **The baseline**, filled in from the runs:
 
   | Machine | Load | Clock mean / p99 / max | `midiout` recorder p99 / max | Loopback p99 / max |
   |---|---|---|---|---|
   | Intel Mac (reference) | idle / loaded | measured, § The fixes | measured, § The fixes | virtual port only, § The fixes |
-  | Windows 11 | idle / loaded | | | |
+  | Windows 11, default timer | idle / loaded | | | |
+  | Windows 11, 1 ms timer | idle / loaded | | | |
   | Ubuntu 24.04 (same machine) | idle / loaded | | | |
-  | Old laptop, Windows | idle / loaded | | | |
+  | Old laptop, Windows (both timers) | idle / loaded | | | |
 
 ## Smoke test
 
