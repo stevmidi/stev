@@ -15,8 +15,26 @@
 # back.
 
 # recorder, idle
+timing probe: windows x86_64, 12 cores, 30 s, idle, recorder, timer 1 ms, offset 5 ms
+priority: clock raised, midiout raised
+µs                 count      mean       p50       p99     p99.9       max    >1ms   lost
+clock gap          30190    1000.1    1029.1    1482.3    1715.8    2399.3       3      -
+midiout late         960      18.5       2.7     252.1     510.0     510.0       0      0
+(clock >1ms counts gaps over 2 ms: one period plus 1 ms)
+test core::timing_probe::timing_probe ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2305 filtered out; finished in 30.30s
 
 # recorder, loaded
+timing probe: windows x86_64, 12 cores, 30 s, loaded, recorder, timer 1 ms, offset 5 ms
+priority: clock raised, midiout raised
+µs                 count      mean       p50       p99     p99.9       max    >1ms   lost
+clock gap          30174    1000.6    1003.9    1028.8    1436.4    9942.3       4      -
+midiout late         960       2.4       1.0      17.7     368.5     368.5       0      0
+(clock >1ms counts gaps over 2 ms: one period plus 1 ms)
+test core::timing_probe::timing_probe ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2305 filtered out; finished in 30.30s
 
 # loopback (no coupler), idle
 timing probe: windows x86_64, 12 cores, 30 s, idle, loopback UM-ONE -> UM-ONE, timer 1 ms, offset 5 ms
@@ -39,6 +57,3 @@ loopback late   no samples
 test core::timing_probe::timing_probe ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2305 filtered out; finished in 64.58s
-
-
-
