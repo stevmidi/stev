@@ -19,9 +19,10 @@ Website: [stevmidi.com](https://stevmidi.com)
 ![Stev: tracks of captured clips in the arranger, with the clip panel open on a synth part and its mod wheel curve](docs/images/arranger.png)
 
 > **Status:** 0.20.1. Developed and tested on macOS, with a prebuilt app from
-> 0.6.0 on ([Download](#download)). Linux and Windows build in CI and may work
-> (MIDI Out only, no plugin host), but are untested. Supporting them is not
-> planned, but [ports are welcome](CONTRIBUTING.md#linux-and-windows).
+> 0.6.0 on ([Download](#download)). Windows 11 passes a hand smoke test and
+> its MIDI Out timing is measured; Linux builds in CI but is untested. Both are
+> MIDI Out only, with no plugin host, and build from source. Supporting them is
+> not planned, but [ports are welcome](CONTRIBUTING.md#linux-and-windows).
 
 ## Download
 
@@ -132,7 +133,9 @@ its notes to one of two places:
 - **MIDI Out**, to a DAW or a hardware synth. Pick the output port under
   **Settings**; each track sends on its own channel, which the chip on its
   header changes. On macOS and Linux, Stev also offers a virtual port,
-  `Virtual: Stev`, for routing into other apps without any hardware.
+  `Virtual: Stev`, for routing into other apps without any hardware. Windows
+  can't create one, but [loopMIDI](docs/260-porting.md#windows-a-virtual-port-with-loopmidi)
+  provides the same.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/vst/VST_Compatible_Logo_Steinberg_negative.svg">
