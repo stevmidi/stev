@@ -1,4 +1,24 @@
-# idle
+# Recorder-mode re-run on windows-timer-res. In PowerShell, from the repo:
+#
+#   git pull
+#   Remove-Item Env:STEV_PROBE_OUT, Env:STEV_PROBE_IN, Env:STEV_PROBE_LOAD, Env:STEV_PROBE_TIMER_RES -ErrorAction SilentlyContinue
+#   $env:STEV_PROBE_SECS = "30"
+#   cargo test --release timing_probe -- --ignored --nocapture   # idle
+#   $env:STEV_PROBE_LOAD = "1"
+#   cargo test --release timing_probe -- --ignored --nocapture   # loaded
+#
+# Each header should say "recorder" and "timer 1 ms". Paste both reports
+# below, under "# recorder, idle" and "# recorder, loaded".
+#
+# The two runs below went through the UM-ONE by mistake (STEV_PROBE_OUT/IN
+# still set), so they have no midiout line: with no DIN coupler nothing loops
+# back.
+
+# recorder, idle
+
+# recorder, loaded
+
+# loopback (no coupler), idle
 timing probe: windows x86_64, 12 cores, 30 s, idle, loopback UM-ONE -> UM-ONE, timer 1 ms, offset 5 ms
 priority: clock raised, midiout raised
 µs                 count      mean       p50       p99     p99.9       max    >1ms   lost
@@ -9,7 +29,7 @@ test core::timing_probe::timing_probe ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2305 filtered out; finished in 30.37s
 
-# loaded
+# loopback (no coupler), loaded
 timing probe: windows x86_64, 12 cores, 30 s, loaded, loopback UM-ONE -> UM-ONE, timer 1 ms, offset 5 ms
 priority: clock raised, midiout raised
 µs                 count      mean       p50       p99     p99.9       max    >1ms   lost
