@@ -31,7 +31,9 @@ lateness is a rounding error beside it: the timing probe (`260` § Timing)
 measures p99 under 30 µs on an Intel Mac, idle or with every core busy, since
 the precise deadline wait below and the thread's real-time priority
 (`core/thread_priority.rs`); before them, `select!`'s timeout alone was late by
-up to ~1.3 ms idle and ~4.5 ms loaded.
+up to ~1.3 ms idle and ~4.5 ms loaded. On Windows 11 it was up to ~15 ms late
+on the default 15.6 ms timer tick and p99 under 0.5 ms with a 1 ms one, which
+Stev now asks for at start (`260` § The fixes).
 
 ## Why it cannot be auto-derived
 
@@ -102,12 +104,16 @@ pass:
    also records note on/off with the `NoteLogger`;
 2. plan the wait (`plan_wait`): with nothing queued, block up to
    `MIDI_OUT_IDLE_TIMEOUT` (1 s); with the next deadline more than
-   `PRECISE_WINDOW` (2 ms) away, block until that window opens; inside it,
+   `PRECISE_WINDOW` (2 ms; 3 ms on Windows) away, block until that window opens; inside it,
    poll the channels and sleep in `POLL_SLICE`s (250 µs) down to `SPIN_TAIL`
    (500 µs), then spin. `select!`'s timeout is a condvar wait that overshoots
    by up to ~1.3 ms, so it never times the final approach; the short slices
    keep live thru from waiting behind a near deadline. A 200 µs tail let
-   ~180 µs outliers through on an idle Mac, hence 500;
+   ~180 µs outliers through on an idle Mac, hence 500. On Windows the timeout
+   ends on the system timer tick, so Stev asks for a 1 ms tick at start
+   (`request_fine_timer`), and the window is a millisecond wider there
+   because the timeout is rounded up to a whole millisecond first
+   (`260-porting.md` § The fixes);
 3. `select!` over the three existing channels plus a `default(timeout)` arm
    (a zero timeout inside the window, followed by the sleep or spin).
 

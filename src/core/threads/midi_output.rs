@@ -35,7 +35,14 @@ const MIDI_OUT_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
 /// How close a deadline must be before the loop stops trusting `select!`'s
 /// timeout, a condvar wait that the timing probe saw overshoot by up to
 /// ~1.3 ms on an idle Mac (`260-porting.md` § Timing).
+#[cfg(not(target_os = "windows"))]
 const PRECISE_WINDOW: Duration = Duration::from_millis(2);
+
+/// On Windows the timeout is rounded up to a whole millisecond and then ends
+/// on the 1 ms system timer tick (`request_fine_timer`), so it can overshoot
+/// by up to ~2 ms: a millisecond wider keeps that inside the window.
+#[cfg(target_os = "windows")]
+const PRECISE_WINDOW: Duration = Duration::from_millis(3);
 
 /// The final stretch before a deadline that is spun rather than slept: a
 /// `thread::sleep` can itself overshoot by a few hundred µs. Longer than the

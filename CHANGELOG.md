@@ -29,6 +29,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
   marquee, a marker) moves the header's POSITION and TIME and the playhead
   with it, so they show where the next `Space` plays from. A stop still
   leaves them where playback stopped until the cursor moves.
+- On Windows, Stev asks for a 1 ms system timer at start, minimised too, so
+  MIDI Out no longer depends on another program having asked for one: on
+  Windows' default 15.6 ms timer, notes could leave up to ~15 ms late.
 
 ## [0.20.1] - 2026-12-04
 

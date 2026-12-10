@@ -14,9 +14,9 @@
 //!   each matched as a case-insensitive substring of the port name. On Unix,
 //!   `STEV_PROBE_OUT=virtual` loops through the probe's own virtual input
 //!   instead, with no interface needed.
-//! - `STEV_PROBE_TIMER_RES=1`: on Windows, asks for a 1 ms system timer
-//!   resolution (`timeBeginPeriod(1)`) for the run, which the app never does,
-//!   so one sitting measures with and without it. Ignored elsewhere.
+//!
+//! On Windows the probe asks for the 1 ms system timer at the start, as the
+//! app does (`thread_priority::request_fine_timer`).
 //!
 //! The clock and the feeder share one real [`Timer`]: each firing records its
 //! gap and hands `"midiout"` every message whose intended instant has passed,
@@ -43,13 +43,13 @@ use log::{Level, LevelFilter, Log, Metadata, Record, set_logger, set_max_level};
 #[cfg(unix)]
 use midir::os::unix::VirtualInput;
 use midir::{MidiIO, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
-#[cfg(windows)]
-use windows_sys::Win32::Media::{TIMERR_NOERROR, timeBeginPeriod};
 
 use crate::core::config::MIDI_OUT_OFFSET_DEFAULT_MS;
 use crate::core::midi::out_queue::MidiOutMessage;
 use crate::core::note_logger::NoteLogger;
 use crate::core::thread_priority::PRIORITY_REFUSED;
+#[cfg(windows)]
+use crate::core::thread_priority::request_fine_timer;
 use crate::core::threads::{MidiSink, run_midi_output_loop};
 use crate::core::timer::Timer;
 use crate::core::xorshift::XorShift;
@@ -62,8 +62,13 @@ const LOAD_VAR: &str = "STEV_PROBE_LOAD";
 const OUT_VAR: &str = "STEV_PROBE_OUT";
 /// Loopback input port variable.
 const IN_VAR: &str = "STEV_PROBE_IN";
-/// The 1 ms timer-resolution switch variable (Windows only).
-const TIMER_RES_VAR: &str = "STEV_PROBE_TIMER_RES";
+/// The system timer the run uses, for the report's header: on Windows the
+/// probe asks for 1 ms, as the app does.
+const TIMER: &str = if cfg!(windows) {
+    "timer 1 ms"
+} else {
+    "default timer"
+};
 /// The threads that ask for a raised priority, by name.
 const TIMING_THREADS: [&str; 2] = ["clock", "midiout"];
 /// The name of the probe's own virtual input (Unix, `STEV_PROBE_OUT=virtual`).
@@ -191,24 +196,6 @@ fn priority_line(lines: &[(String, String)], captured: bool) -> String {
         })
         .collect();
     format!("priority: {}", outcomes.join(", "))
-}
-
-/// Asks Windows for a 1 ms system timer resolution for the rest of the run.
-/// Never undone: the process ends with the run. With no window, the probe is
-/// spared Windows 11's rule of ignoring the request from hidden windows.
-#[cfg(windows)]
-fn request_timer_resolution() -> &'static str {
-    if unsafe { timeBeginPeriod(1) } == TIMERR_NOERROR {
-        "timer 1 ms"
-    } else {
-        "timer 1 ms refused"
-    }
-}
-
-/// Off Windows the switch does nothing.
-#[cfg(not(windows))]
-fn request_timer_resolution() -> &'static str {
-    "timer switch ignored off Windows"
 }
 
 /// Percentiles and counts over one set of nanosecond samples.
@@ -528,11 +515,8 @@ fn timing_probe() {
     if captured {
         set_max_level(LevelFilter::Warn);
     }
-    let timer = if flag(TIMER_RES_VAR) {
-        request_timer_resolution()
-    } else {
-        "default timer"
-    };
+    #[cfg(windows)]
+    request_fine_timer();
 
     let stop_load = Arc::new(AtomicBool::new(false));
     if loaded {
@@ -589,7 +573,7 @@ fn timing_probe() {
     // point, and its own logger only captures warnings for it.
     println!();
     println!(
-        "timing probe: {OS} {ARCH}, {cores} cores, {secs} s, {}, {}, {timer}, offset {offset_ms} ms",
+        "timing probe: {OS} {ARCH}, {cores} cores, {secs} s, {}, {}, {TIMER}, offset {offset_ms} ms",
         if loaded { "loaded" } else { "idle" },
         mode.label(),
     );

@@ -58,17 +58,14 @@ eframe = { version = "0.36", default-features = false, features = [
 libc = "0.2.189"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-# MMCSS for the timing threads (`core::thread_priority`). This version is
-# already in the tree via eframe and dirs, so this pulls no new crates.
+# MMCSS for the timing threads and the 1 ms system timer
+# (`core::thread_priority`). This version is already in the tree via eframe
+# and dirs, so this pulls no new crates.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Media",
     "Win32_System_Threading",
 ] }
-
-[target.'cfg(target_os = "windows")'.dev-dependencies]
-# The timing probe's `STEV_PROBE_TIMER_RES=1` switch (`timeBeginPeriod`,
-# `core::timing_probe`); test builds only, so the app never asks for it.
-windows-sys = { version = "0.61", features = ["Win32_Media"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The timing threads' time-constraint policy (`core::thread_priority`).

@@ -40,6 +40,8 @@ use crate::core::midi::port::anchor_coremidi_to_main_thread;
 use crate::core::plugin_host::{
     install_editor_keys, run_if_scan_child, start_plugin_catalog_scan, start_plugin_host,
 };
+#[cfg(target_os = "windows")]
+use crate::core::thread_priority::request_fine_timer;
 
 use crate::models::performance_lane::KeybedSize;
 #[cfg(target_os = "macos")]
@@ -149,6 +151,11 @@ fn main() {
 
     // Before anything else can log or panic (`080-conventions.md` § Logging).
     logging::init();
+
+    // Before the timing threads start: Windows' default 15.6 ms timer tick
+    // would make `"midiout"` many milliseconds late (`260-porting.md`).
+    #[cfg(target_os = "windows")]
+    request_fine_timer();
 
     // Before any MIDI thread starts, or hot-plugged devices never show up —
     // see `anchor_coremidi_to_main_thread`. Held until `main` returns.

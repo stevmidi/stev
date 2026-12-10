@@ -13,7 +13,13 @@
 //! Only the macOS path is measured. Each one is a request: a refusal is
 //! logged and the thread runs on at normal priority. The audio workers
 //! deliberately take no such policy (`170-multicore-scheduling.md`).
+//!
+//! On Windows the whole process also asks for a 1 ms system timer at start
+//! (`request_fine_timer`): without it a timed wait there ends on the
+//! 15.6 ms tick, which made `"midiout"` up to ~15 ms late in the probe.
 
+#[cfg(target_os = "windows")]
+use log::debug;
 use log::warn;
 #[cfg(target_os = "macos")]
 use mach2::kern_return::KERN_SUCCESS;
@@ -35,7 +41,13 @@ use std::io::Error;
 #[cfg(target_os = "windows")]
 use std::iter::once;
 #[cfg(target_os = "windows")]
-use windows_sys::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
+use windows_sys::Win32::Media::{TIMERR_NOERROR, timeBeginPeriod};
+#[cfg(target_os = "windows")]
+use windows_sys::Win32::System::Threading::{
+    AvSetMmThreadCharacteristicsW, GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
+    ProcessPowerThrottling, SetProcessInformation,
+};
 
 /// How a refusal's `warn!` line starts; the timing probe looks for it to
 /// report whether each thread got its priority.
@@ -130,6 +142,45 @@ fn raise(_wanted: TimeConstraint) -> Result<(), String> {
         ))
     } else {
         Ok(())
+    }
+}
+
+/// Windows: asks for a 1 ms system timer for the rest of the process, best
+/// effort, before any timing thread starts. Since Windows 10 2004 the
+/// resolution is per process, so another app's request doesn't help; and a
+/// timed wait (`select!`'s timeout, a condvar) ends on the timer tick, 15.6 ms
+/// by default (`260-porting.md` § What's left to measure). Never undone: it
+/// lasts until the process exits.
+///
+/// Windows 11 ignores the request while the process's window is minimised or
+/// hidden, unless the process opts out of that, which it does first. Windows
+/// 10 has no such rule and refuses the opt-out, so that refusal is only a
+/// `debug!`.
+#[cfg(target_os = "windows")]
+pub(crate) fn request_fine_timer() {
+    // The mask names the rule; a state of 0 turns it off.
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        StateMask: 0,
+    };
+    let opted_out = unsafe {
+        SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            (&state as *const PROCESS_POWER_THROTTLING_STATE).cast(),
+            size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        )
+    };
+    if opted_out == 0 {
+        debug!(
+            "hidden-window timer rule not opted out of: {}",
+            Error::last_os_error()
+        );
+    }
+    let result = unsafe { timeBeginPeriod(1) };
+    if result != TIMERR_NOERROR {
+        warn!("1 ms system timer refused: timeBeginPeriod returned {result}");
     }
 }
 
