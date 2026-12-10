@@ -15,8 +15,10 @@
 //! against its bar grid. The grid is fitted to the notes themselves: a
 //! straight line through each note's time against its step number, which
 //! also takes in the two machines' clocks running at slightly different
-//! rates. A missed note skips a step rather than shifting the rest. One
-//! continuous take is needed: a stop and a start moves the pulse's phase.
+//! rates. A missed note skips a step rather than shifting the rest, and a
+//! stray note far off the pulse (one caught already sounding as the take
+//! began) is counted in the report and left out of the fit. One continuous
+//! take is needed: a stop and a start moves the pulse's phase.
 
 use std::env;
 use std::fs;
@@ -118,20 +120,29 @@ fn pick_track(tracks: &[Vec<f64>], wanted: Option<usize>) -> Result<usize, Strin
     }
 }
 
+/// How far from a whole number of steps, as a fraction of one, a note may
+/// land and still count as on the pulse: a quarter step either way.
+const ON_PULSE: f64 = 0.25;
+
 /// The steady grid fitted to `times` (ascending, at least three).
 struct Grid {
     /// Its step, in nanoseconds.
     step: f64,
     /// Each time's distance from the grid, in nanoseconds: positive is late.
     errors: Vec<i64>,
+    /// How many times landed more than a quarter step off the grid: left
+    /// out of the fit, still in `errors`.
+    strays: usize,
 }
 
 /// Fits a steady grid to `times`: each one's step number counted at the
-/// median gap (so a missed note skips a step), then a least-squares line
-/// through `(step number, time)`. Refused, saying why, with fewer than three
-/// times, or with at least half of them on the same instant as the one
-/// before (a recording quantized or stacked on the way in): there is no
-/// pulse to fit, and the fit would divide by zero into a report of zeros.
+/// median gap (`number_steps`), then a least-squares line through
+/// `(step number, time)`, fitted again without the strays more than a
+/// quarter step off it, which would pull the line their way. Refused, saying
+/// why, with fewer than three times, with at least half of them on the same
+/// instant as the one before (a recording quantized or stacked on the way
+/// in: the fit would divide by zero into a report of zeros), or with no note
+/// on the pulse.
 fn fit_grid(times: &[f64]) -> Result<Grid, &'static str> {
     if times.len() < 3 {
         return Err("need three or more note-ons");
@@ -144,28 +155,80 @@ fn fit_grid(times: &[f64]) -> Result<Grid, &'static str> {
             "at least half the note-ons land on the same instant as the one before: was the take quantized?",
         );
     }
-    let steps: Vec<f64> = times
+    let steps = number_steps(times, median_gap).ok_or(
+        "no note-on is a whole number of steps from the notes either side: there is no steady pulse",
+    )?;
+    let points: Vec<(f64, f64)> = steps.into_iter().zip(times.iter().copied()).collect();
+    let first = fit_line(&points).ok_or("every note-on has the same step number")?;
+    let kept: Vec<(f64, f64)> = points
         .iter()
-        .map(|&t| ((t - times[0]) / median_gap).round())
+        .copied()
+        .filter(|&point| off_line(first, point).abs() <= first.1 * ON_PULSE)
         .collect();
-    let n = times.len() as f64;
-    let mean_step = steps.iter().sum::<f64>() / n;
-    let mean_time = times.iter().sum::<f64>() / n;
-    let (covariance, variance) = steps
-        .iter()
-        .zip(times)
-        .fold((0.0, 0.0), |(c, v), (&s, &t)| {
-            let ds = s - mean_step;
-            (c + ds * (t - mean_time), v + ds * ds)
-        });
+    let line = fit_line(&kept).unwrap_or(first);
+    Ok(Grid {
+        step: line.1,
+        strays: points.len() - kept.len(),
+        errors: points
+            .iter()
+            .map(|&point| off_line(line, point).round() as i64)
+            .collect(),
+    })
+}
+
+/// How far `(step number, time)` lies from the line `(origin, step)`, in
+/// nanoseconds: positive is late.
+fn off_line((origin, step): (f64, f64), (number, time): (f64, f64)) -> f64 {
+    time - (origin + step * number)
+}
+
+/// Each of `times`' step number at `gap` a step, so a missed note skips a
+/// step. A note is numbered from the latest note before it on the pulse (one
+/// a whole number of steps, give or take a quarter, from the notes either
+/// side); notes before the first such note, from it. So a stray (a hat the
+/// recording program caught already sounding as the take began, #51) never
+/// sets the phase every later note is counted at, and a median gap a hair off
+/// the true step never adds up to a whole one over a long take. `None` when
+/// no note is on the pulse.
+fn number_steps(times: &[f64], gap: f64) -> Option<Vec<f64>> {
+    // Whether each gap is a whole number of steps; the first and last notes,
+    // with a gap on one side only, are never on the pulse.
+    let whole: Vec<bool> = times
+        .windows(2)
+        .map(|w| {
+            let steps = (w[1] - w[0]) / gap;
+            (steps - steps.round()).abs() <= ON_PULSE
+        })
+        .collect();
+    let on_pulse = |i: usize| i > 0 && i < whole.len() && whole[i - 1] && whole[i];
+    let first = (0..times.len()).find(|&i| on_pulse(i))?;
+    let (mut at, mut from) = (times[first], 0.0);
+    let mut steps = Vec::with_capacity(times.len());
+    for (i, &time) in times.iter().enumerate() {
+        let step = from + ((time - at) / gap).round();
+        steps.push(step);
+        if on_pulse(i) {
+            (at, from) = (time, step);
+        }
+    }
+    Some(steps)
+}
+
+/// The least-squares line through `points` (step number, time), as
+/// `(origin, step)`; `None` when the step numbers don't vary.
+fn fit_line(points: &[(f64, f64)]) -> Option<(f64, f64)> {
+    let n = points.len() as f64;
+    let mean_step = points.iter().map(|p| p.0).sum::<f64>() / n;
+    let mean_time = points.iter().map(|p| p.1).sum::<f64>() / n;
+    let (covariance, variance) = points.iter().fold((0.0, 0.0), |(c, v), &(s, t)| {
+        let ds = s - mean_step;
+        (c + ds * (t - mean_time), v + ds * ds)
+    });
+    if variance <= 0.0 {
+        return None;
+    }
     let step = covariance / variance;
-    let origin = mean_time - step * mean_step;
-    let errors = steps
-        .iter()
-        .zip(times)
-        .map(|(&s, &t)| (t - (origin + step * s)).round() as i64)
-        .collect();
-    Ok(Grid { step, errors })
+    Some((mean_time - step * mean_step, step))
 }
 
 /// The number in the variable `var`, or `None` when it is unset. Set to
@@ -230,6 +293,13 @@ fn midi_timing() {
     );
     println!("(how far each note landed from the fitted grid, either way; and how far");
     println!(" each gap between notes was from the step: the jitter a listener hears)");
+    if grid.strays > 0 {
+        println!(
+            "{} of {} notes more than a quarter step off the grid, left out of the fit but counted above",
+            grid.strays,
+            times.len()
+        );
+    }
 }
 
 #[cfg(test)]
@@ -311,6 +381,54 @@ mod tests {
         let grid = fit_grid(&times).unwrap();
         assert!((grid.step - step).abs() < 1e-3);
         assert!(grid.errors.iter().all(|e| e.abs() <= 1));
+    }
+
+    /// A two-minute pulse of 16ths, each note up to a millisecond early or
+    /// late in a fixed scatter.
+    fn jittered_pulse(count: i32) -> Vec<f64> {
+        (0..count)
+            .map(|i| f64::from(i) * SIXTEENTH_NS + f64::from((i * 7919) % 2001 - 1000) * 1e3)
+            .collect()
+    }
+
+    #[test]
+    fn one_early_note_first_leaves_the_rest_on_the_grid() {
+        // #51: a hat caught sounding as the recording began, 62 ms before
+        // the second. Numbered from it, the rest sat half a step off and
+        // slid between slots with their jitter.
+        let mut times = jittered_pulse(974);
+        times.insert(0, -62e6);
+        let grid = fit_grid(&times).unwrap();
+        assert!((grid.step - SIXTEENTH_NS).abs() < 1_000.0, "{}", grid.step);
+        // The jitter, give or take the fitted line's wobble.
+        assert!(grid.errors[1..].iter().all(|e| e.abs() <= 1_100_000));
+        assert_eq!(grid.strays, 1);
+    }
+
+    #[test]
+    fn a_stray_note_splitting_a_gap_shifts_nothing_after_it() {
+        // A stray just short of halfway, and the next note a little early:
+        // each half of the gap rounds down to no step at all.
+        let mut times: Vec<f64> = (0..200).map(|i| f64::from(i) * SIXTEENTH_NS).collect();
+        times[101] -= 300e3;
+        times.insert(101, times[100] + 62.4e6);
+        let grid = fit_grid(&times).unwrap();
+        assert!((grid.step - SIXTEENTH_NS).abs() < 1_000.0, "{}", grid.step);
+        assert!(grid.errors[102..].iter().all(|e| e.abs() <= 400_000));
+        assert_eq!(grid.strays, 1);
+    }
+
+    #[test]
+    fn a_median_gap_off_the_step_never_adds_up_to_a_whole_one() {
+        // Gaps alternate 124.6 and 125.4 ms: the median is 125.4, and
+        // counted at it from one note, a long take drifts a step adrift.
+        let times: Vec<f64> = (0..2000)
+            .map(|i| f64::from(i) * SIXTEENTH_NS + if i % 2 == 1 { -0.4e6 } else { 0.0 })
+            .collect();
+        let grid = fit_grid(&times).unwrap();
+        assert!((grid.step - SIXTEENTH_NS).abs() < 1_000.0, "{}", grid.step);
+        assert!(grid.errors.iter().all(|e| e.abs() <= 400_000));
+        assert_eq!(grid.strays, 0);
     }
 
     #[test]

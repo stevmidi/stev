@@ -66,6 +66,9 @@ them and `STEV_MIDI_TRACK` picks one). It fits a steady grid to the hats
 (note 42; `STEV_MIDI_NOTE` picks another) and reports how far each landed from it and how far each gap was
 from the step, in the probe's table. The DAW's own tempo and the two
 machines' clocks don't matter: the grid's step is fitted from the notes.
+A note more than a quarter step off the grid (a hat the DAW caught already
+sounding as the recording began, say) is left out of the fit, still counted
+in the table, and the report says how many there were.
 It measures the whole path, Stev to the cable to the recording computer's
 input, so the recording computer's MIDI input is in the figures too.
 
