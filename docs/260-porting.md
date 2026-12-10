@@ -7,9 +7,9 @@ macOS is the supported platform (`280` § Platforms). Linux and Windows build an
 | Area | macOS | Linux / Windows | Where |
 |---|---|---|---|
 | **Sound** | a plugin host (CLAP, VST3) per track, plus MIDI Out | **MIDI Out only**: the whole `plugin_host` module is compiled out | `main.rs`, `core/plugin_host/`, `130` |
-| **The `"clock"` thread** | sleeps to an absolute `Instant` deadline one period after the last, spinning the last 100 µs | the same code, unmeasured | `core/timer.rs` |
-| **The `"midiout"` wait** | `select!` timeout until 2 ms before a deadline, then 250 µs sleeps and a 500 µs spin | the same code, unmeasured; see § Today for Windows | `core/threads/midi_output.rs` |
-| **Thread priority** (`"clock"`, `"midiout"`) | time-constraint policy | Linux `SCHED_FIFO` 10 when `RLIMIT_RTPRIO` allows (no rtkit), Windows MMCSS "Pro Audio"; both unmeasured | `core/thread_priority.rs` |
+| **The `"clock"` thread** | sleeps to an absolute `Instant` deadline one period after the last, spinning the last 100 µs | the same code; Windows 11 measured (§ What's left to measure): 1 ms on average, a few 3–9 ms stalls a run; Linux unmeasured | `core/timer.rs` |
+| **The `"midiout"` wait** | `select!` timeout until 2 ms before a deadline, then 250 µs sleeps and a 500 µs spin | the same code; on Windows up to ~15 ms late without a 1 ms timer (§ Today, § What's left to measure); Linux unmeasured | `core/threads/midi_output.rs` |
+| **Thread priority** (`"clock"`, `"midiout"`) | time-constraint policy | Linux `SCHED_FIFO` 10 when `RLIMIT_RTPRIO` allows (no rtkit), Windows MMCSS "Pro Audio" (granted in every Windows 11 run); Linux unmeasured | `core/thread_priority.rs` |
 | **Virtual MIDI port** (`Virtual: Stev`) | yes | Linux yes (`cfg(unix)`), Windows none: midir can't create one there | `core/midi/port.rs`, `output.rs`, `input.rs` |
 | **MIDI hot-plug** | CoreMIDI client anchored to the main thread so new devices appear | never checked | `core/midi/port.rs`, `000` § Threading Model |
 | **Audio worker pool** | per-plugin render across cores | empty: nothing to render without the plugin host | `core/audio/engine.rs`, `170` |
@@ -30,7 +30,7 @@ Everything not in the table is shared code and behaves the same everywhere: the 
 
 Everything macOS has today, on Linux and Windows too, in stages that each stand on their own. It's a second and third platform, not a feature, and the ongoing cost matters more than the code. So a stage is promised to users only once it's done, and stopping after any stage leaves an honest state.
 
-1. **Timing: measure the fixes.** The timing probe, the precise `"midiout"` deadline wait, the absolute-deadline clock timer and best-effort thread priority are built and were measured on macOS (2026-10-14). What's left is § What's left to measure, and fixing what it shows ([issue #6](https://github.com/stevmidi/stev/issues/6)).
+1. **Timing: measure the fixes.** The timing probe, the precise `"midiout"` deadline wait, the absolute-deadline clock timer and best-effort thread priority are built and were measured on macOS (2026-10-14). Windows 11 was measured on 2026-12-10, and its fix (asking for a 1 ms timer) is next. Linux is § What's left to measure, then fixing what it shows ([issue #6](https://github.com/stevmidi/stev/issues/6)).
 2. **MIDI Out parity on Windows 11 and Ubuntu 24.04.** Run the smoke test (§ Smoke test) and fix what it finds: no virtual MIDI port on Windows (midir can't create one; at least document loopMIDI or Windows MIDI Services), quit with unsaved changes, `.mid` file drag, MIDI hot-plug, and the library and log folders. When this lands, Stev is a MIDI Out sequencer on all three, with plugins on macOS only, and the README and `280` § Platforms and § Not planned say so.
 3. **The plugin host, Windows first.** Windows has far more musicians and VST3 plugins. The host core is format-agnostic (`130`); what's needed is the platform glue: plugin search paths per OS, VST3 bundle layout (`180`), editor windows parented to Win32 (and X11 later), MMCSS as the workgroup join's counterpart (`170`), and expect another round of the GL-context clash with plugins that bring their own GL (NI, Qt). Linux CLAP/VST3 follows Windows; its plugin ecosystem is thin.
 4. **Packaging per OS** (an installer or archive per platform, as `archive/330-macos-app.md` does for macOS), only once stage 3 is solid.
@@ -42,7 +42,7 @@ Everything macOS has today, on Linux and Windows too, in stages that each stand 
 Measured on macOS with the probe below; Linux and Windows still traced from the code only:
 
 - **The `"midiout"` wait was the bigger gap, and is fixed on macOS** (the first fix below). Every clip message used to wait for its intended instant plus the MIDI-output offset (`160`) in crossbeam's `select! … default(timeout)`, a condvar timeout: on an idle Intel Mac it was late by p99 1.26 ms, with 15% of messages over 1 ms. The fix sleeps the final 2 ms with Rust's `thread::sleep`, which on Windows 10 1803 and later uses a high-resolution waitable timer, so those sleeps should be sub-millisecond there without `timeBeginPeriod(1)`.
-- **On Windows the `select!` timeout probably still breaks it** (traced from Rust 1.98's standard library, not yet measured). The far-off part of the wait, up to 2 ms before the deadline, is still that timeout. On Windows it becomes a `WaitOnAddress` in whole milliseconds, which ends on the system timer tick: 15.6 ms by default, and per process since Windows 10 2004, so another app's `timeBeginPeriod` doesn't help. A wake-up up to ~15 ms late overshoots the 2 ms window entirely, so expect lateness of several milliseconds, up to ~15. The probe's `STEV_PROBE_TIMER_RES=1` measures the same run with `timeBeginPeriod(1)`, to choose between that and a longer polling window on Windows (§ What's left to measure).
+- **On Windows the `select!` timeout still breaks it** (traced from Rust 1.98's standard library, then measured 2026-12-10: up to 14.7 ms late in the probe, § What's left to measure, though not in the app). The far-off part of the wait, up to 2 ms before the deadline, is still that timeout. On Windows it becomes a `WaitOnAddress` in whole milliseconds, which ends on the system timer tick: 15.6 ms by default, and per process since Windows 10 2004, so another app's `timeBeginPeriod` doesn't help. A wake-up up to ~15 ms late overshoots the 2 ms window entirely, so expect lateness of several milliseconds, up to ~15. The probe's `STEV_PROBE_TIMER_RES=1` measures the same run with `timeBeginPeriod(1)`, to choose between that and a longer polling window on Windows (§ What's left to measure).
 - **The `"clock"` thread** (`core/timer.rs`) is now one absolute-deadline loop on every platform (the second fix below). Linux and Windows used to sleep *relative* to the end of each callback, so periods drifted and jittered. Tempo was never affected, because `Clock` credits musical time from real elapsed nanoseconds; tick granularity and jitter were.
 - **Thread priority** is now requested for the two timing threads (the third fix below). Before it, no thread had real-time priority on any platform, and under load both timing threads were simply not scheduled for milliseconds at a time. The audio workers still take none: a time-constraint policy made their overruns several times worse (`170` § Audio workgroup).
 
@@ -73,7 +73,7 @@ In this order, each measured with the probe:
   | virtual-port loopback, idle | 625 / 1315 / 1407 µs | 39 / 116 / 156 µs |
 
   Under load the remaining tail is the thread not being scheduled at all, which is what the priority fix is for.
-- **One absolute-deadline timer for every platform** (done 2026-10-14): an `Instant`-based sleep-to-target with a 100 µs spin tail replaced both `SleepTimer` and the macOS `mach_absolute_time` loop. Each target is one period after the last, so late wake-ups don't drift the period; a target already past (a stall of a whole period) re-anchors to now and fires at once, where the mach loop fired every missed period back to back. Ticks come out the same either way, since `Clock` credits real elapsed time and spreads a firing's ticks across it. On the Intel Mac it matches the mach loop: clock gap p99 / max 1197 / 1327 µs idle (mach 1186 / 1727), and 3.4–3.6 / 7.1–8.5 ms loaded across two runs each (mach 3.1–3.3 / 7.5–8.5 ms), with a mean of ~1.05 ms loaded because missed periods are skipped. The Linux/Windows gain is unmeasured.
+- **One absolute-deadline timer for every platform** (done 2026-10-14): an `Instant`-based sleep-to-target with a 100 µs spin tail replaced both `SleepTimer` and the macOS `mach_absolute_time` loop. Each target is one period after the last, so late wake-ups don't drift the period; a target already past (a stall of a whole period) re-anchors to now and fires at once, where the mach loop fired every missed period back to back. Ticks come out the same either way, since `Clock` credits real elapsed time and spreads a firing's ticks across it. On the Intel Mac it matches the mach loop: clock gap p99 / max 1197 / 1327 µs idle (mach 1186 / 1727), and 3.4–3.6 / 7.1–8.5 ms loaded across two runs each (mach 3.1–3.3 / 7.5–8.5 ms), with a mean of ~1.05 ms loaded because missed periods are skipped. The Linux gain is unmeasured; Windows 11's figures are in § What's left to measure.
 - **Raise the clock and `"midiout"` threads' priority** (done 2026-10-14), best effort and hand-rolled, with no new crate (`core/thread_priority.rs`; each thread builds its own request beside the constants it derives from): macOS's time-constraint policy (clock: period 1 ms, computation 300 µs, constraint 1 ms; `"midiout"`: no period, computation 1 ms, constraint 2 ms; preemptible, so a thread that overruns its computation is demoted until it blocks); Linux `SCHED_FIFO` at priority 10, which needs `RLIMIT_RTPRIO` (an `audio` group) and is otherwise refused; Windows MMCSS "Pro Audio" (`AvSetMmThreadCharacteristicsW`). A refusal is logged in debug builds and the thread runs on. rtkit (D-Bus) and `timeBeginPeriod(1)` were left out until a Linux or Windows probe run shows they're needed. A QoS class (user-interactive) was measured too and changed nothing on the Intel Mac. With every core busy, 30 s runs:
 
   | | Clock gap p99 / max | `midiout` lateness p99 / max | Loopback p99 / max |
@@ -82,7 +82,7 @@ In this order, each measured with the probe:
   | time-constraint | 1000.1 µs / 1.005–1.017 ms | 4–7 / 11–18 µs | 62 / 107 µs |
 
   Idle, the clock gap is now p99 / max 1014 / 1038 µs (from 1186 / 1727), and recorder lateness p99 / max 27 / 31 µs. The audio-overrun run that ruled the policy out for the workers (`170` § Audio workgroup, the Serum 2 reference project under twelve `yes` processes) was rerun with it on and came out the same, so two more real-time threads, one spinning 10% of a core, don't compete with the audio callback measurably.
-- **Same change**: `000` (the clock and `"midiout"` rows of the thread table), `160`'s jitter claim, and this file. All three fixes are in; what's left of stage 1 is measuring Linux and Windows (§ What's left to measure).
+- **Same change**: `000` (the clock and `"midiout"` rows of the thread table), `160`'s jitter claim, and this file. All three fixes are in. Windows 11 was measured 2026-12-10 and needs one more fix, the 1 ms timer (§ What's left to measure); Linux is still to measure.
 
 **Out of scope**: driver-timestamped MIDI output (CoreMIDI timestamps, Windows MIDI Services, ALSA sequencer queues). That's a per-platform rewrite of the output path, and belongs with external sync, which isn't planned (`280` § Not planned).
 
@@ -111,10 +111,28 @@ In this order, each measured with the probe:
   | Machine | Load | Clock mean / p99 / max | `midiout` recorder p99 / max | Loopback p99 / max |
   |---|---|---|---|---|
   | Intel Mac (reference) | idle / loaded | measured, § The fixes | measured, § The fixes | virtual port only, § The fixes |
-  | Windows 11, default timer | idle / loaded | | | |
-  | Windows 11, 1 ms timer | idle / loaded | | | |
+  | Windows 11, default timer | idle | 1000.5 µs / 1.27 / 8.72 ms | 14.0 / 14.7 ms | not run |
+  | Windows 11, default timer | loaded | 1001.0 µs / 1.04 / 9.01 ms | 13.3 / 13.5 ms | not run |
+  | Windows 11, 1 ms timer | idle | 1000.2 µs / 1.49 / 3.68 ms | 404 / 455 µs | not run |
+  | Windows 11, 1 ms timer | loaded | 1001.0 µs / 1.03 / 8.31 ms | 221 / 406 µs | not run |
   | Ubuntu 24.04 (same machine) | idle / loaded | | | |
   | Old laptop, Windows (both timers) | idle / loaded | | | |
+
+  Windows 11 measured 2026-12-10 on a 12-thread x86-64 laptop, 30 s runs, both timing threads' priority raised (MMCSS) in every run. The loopback wasn't run: the UM-ONE's fixed leads need a female-to-female DIN coupler to loop into themselves, and the in-app take below covers that ground.
+
+- **In the app, through a cable** (`midi_timing` on a minute's take of `1 Steady 16ths`, Stev on the Windows 11 laptop → UM-ONE → DIN → a Scarlett's MIDI In → Bitwig on the Intel Mac, file resolution 94 µs):
+
+  | Stev's window | Off the grid p50 / p99 / max | Gap error p50 / p99 / max | Over 1 ms |
+  |---|---|---|---|
+  | in front | 169 / 784 / 1814 µs | 98 / 942 / 1693 µs | 5 of 964 |
+  | minimised | 177 / 759 / 1022 µs | 181 / 851 / 1132 µs | 1 of 975 |
+
+  Heard as solid, both ways, and the take agrees. Much of the sub-millisecond tail is likely the path rather than Stev: a class-compliant USB MIDI interface moves data in 1 ms USB frames.
+- **What the Windows runs show:**
+  - **The default timer breaks `"midiout"`, as traced** (§ Today): the recorder had 771 of 960 messages over 1 ms late, up to 14.7 ms, the 15.6 ms tick showing through the `select!` timeout. A 1 ms timer (`STEV_PROBE_TIMER_RES=1`) brings it under 0.5 ms, about 35 times better, though still above the Mac's ~27 µs. The likely remainder: `dur2timeout` rounds the timeout up to a whole millisecond and the 1 ms tick can add up to another, so a wake-up can land a little past the 2 ms window.
+  - **The app doesn't show it.** Its take behaves like the 1 ms-timer probe runs, minimised too, so something loaded in the app but not in the probe (the graphics driver, the audio library or WinMM's MIDI are the suspects) already asks Windows for a finer timer, and Windows 11's rule for hidden windows didn't take it away. Unconfirmed; `powercfg /energy` while Stev plays would name the process and module.
+  - **The clock holds its 1 ms on average**, but idle cores wake later (median gaps 1.03–1.10 ms) and a few firings a run stall 3–9 ms. Tempo is unaffected, and the 5 ms MIDI-output offset absorbs any stall shorter than itself. In one loaded run the clock recorded only ~21 of its 30 s, as if the thread started ~9 s late under full load, before its priority was raised; the app starts its timing threads at launch, not under load.
+  - **The fix to make:** ask for the 1 ms timer in the app itself rather than rely on whatever happens to ask today: `timeBeginPeriod(1)` at start on Windows, opting out of Windows 11's hidden-window rule (`PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION`), and `PRECISE_WINDOW` widened to 3 ms for the rounding. Then the probe's default run should match its 1 ms-timer run.
 
 ## Smoke test
 
