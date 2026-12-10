@@ -2,10 +2,10 @@
 //! thread, summing every [`AudioSource`] into the device buffer.
 //!
 //! Sources are the always-present [`MetronomeSource`] (the built-in click, all
-//! platforms) and — on macOS — the plugin host's instrument mixer, handed in
-//! at runtime once it exists (see `core::plugin_host`). Everything shares one
-//! [`AudioClock`], so every source places its events on the same output-sample
-//! timeline.
+//! platforms) and, where it is built, the plugin host's instrument mixer,
+//! handed in at runtime once it exists (see `core::plugin_host`). Everything
+//! shares one [`AudioClock`], so every source places its events on the same
+//! output-sample timeline.
 //!
 //! `wav` is the audio export's file writer (`130-plugin-host.md` § Audio export): the
 //! engine's float samples, written as stereo 32-bit float WAV.
@@ -23,7 +23,7 @@ mod offline;
 mod prefs;
 mod thread_role;
 mod topology;
-// Only the macOS plugin host's audio export writes WAV.
+// Only the plugin host's audio export writes WAV.
 #[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) mod wav;
 mod worker_pool;
@@ -34,18 +34,18 @@ use std::time::Instant;
 
 pub(crate) use clock::AudioClock;
 pub(crate) use engine::{AudioControl, AudioEngine, EngineHandle};
-// The plugin host's offline export test (macOS).
+// The plugin host's offline export test.
 #[cfg(all(test, plugin_host))]
 pub(crate) use engine::render_offline_for_test;
 pub(crate) use load::AudioLoad;
 pub(crate) use metronome_source::{ClickClass, ClickEvent, MetronomeSource};
-// Only the plugin host's export (macOS) renders offline.
+// Only the plugin host's export renders offline.
 #[cfg(plugin_host)]
 pub(crate) use offline::OfflineRun;
 pub(crate) use prefs::{
     AudioDevice, AudioPrefs, EngineNews, RunningAudio, buffer_ms, khz, khz_number,
 };
-/// Only the CLAP host (macOS) asks which thread it is on.
+/// Only the CLAP host asks which thread it is on.
 #[cfg(plugin_host)]
 pub(crate) use thread_role::is_audio_thread;
 pub(crate) use thread_role::{enter_render_thread, leave_render_thread};
@@ -95,7 +95,7 @@ impl StreamStatus {
         }
     }
 
-    /// The running rate, Hz. Only the macOS plugin host reads it.
+    /// The running rate, Hz. Only the plugin host reads it.
     #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn sample_rate(&self) -> f64 {
         f64::from(self.sample_rate.load(Ordering::Relaxed))

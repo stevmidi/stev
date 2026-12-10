@@ -1287,7 +1287,7 @@ fn pick_buffer_size(supported: &SupportedBufferSize, desired: u32) -> BufferSize
 
 /// Renders `run` offline through a mixer of `sources`, as the engine thread
 /// does once it has its mixer back: for a test of a source's offline
-/// behaviour from outside this module (the plugin host's, macOS).
+/// behaviour from outside this module (the plugin host's).
 #[cfg(all(test, plugin_host))]
 pub(crate) fn render_offline_for_test(
     sources: Vec<Box<dyn AudioSource>>,

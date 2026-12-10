@@ -64,7 +64,7 @@ use capture::CaptureInsert;
 pub(crate) use audio_export::{
     AudioExportJob, AudioExportOutcome, AudioExportRefusal, AudioExportRun, ExportMark, ExportStep,
 };
-// Only the plugin host's export tap (macOS) reads the slots from outside.
+// Only the plugin host's export tap reads the slots from outside.
 #[cfg(plugin_host)]
 pub(crate) use audio_export::SlotMask;
 #[cfg(test)]
@@ -86,7 +86,7 @@ pub(crate) use export::ExportRefusal;
 pub(crate) use instrument_event::ClipInstrumentEvent;
 #[cfg(plugin_host)]
 pub(crate) use instrument_event::{NoteSource, VoiceMessage};
-// Only the plugin host's mixer (macOS) reads the timing from outside.
+// Only the plugin host's mixer reads the timing from outside.
 #[cfg(plugin_host)]
 pub(crate) use instrument_event::EventTime;
 pub(crate) use region::EdgeTarget;

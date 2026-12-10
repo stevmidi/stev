@@ -3,8 +3,8 @@
 //! can't drive anything, a parameter's name, default and value, setting it,
 //! what the plugin's own editor reports — a turn's start, which assigns an
 //! armed knob, and a turn of a knob's parameter, the hand's as a drag is —
-//! and playback's moves, which the editor is told. Plugins are hosted on
-//! macOS only; elsewhere every track reads as having none.
+//! and playback's moves, which the editor is told. Plugins are hosted only
+//! where the plugin host is built; without it every track reads as having none.
 
 #[cfg(plugin_host)]
 use crate::core::input_event::InputEvent;
@@ -208,37 +208,37 @@ impl Display {
 
 #[cfg(not(plugin_host))]
 impl Display {
-    /// No plugins off macOS: every track's knobs show the no-plugin hint.
+    /// No plugin host: every track's knobs show the no-plugin hint.
     pub(super) fn knob_panel_hint(&self, _track_idx: usize) -> Option<&'static str> {
         Some(NO_PLUGIN_HINT)
     }
 
-    /// No plugins off macOS: the knobs drive nothing.
+    /// No plugin host: the knobs drive nothing.
     pub(super) fn knobs_drive_plugin(&self, _track_idx: usize) -> bool {
         false
     }
 
-    /// No plugins off macOS, so no parameter names.
+    /// No plugin host, so no parameter names.
     pub(super) fn knob_param_name(&self, _track_idx: usize, _param: ParamId) -> Option<&str> {
         None
     }
 
-    /// No plugins off macOS, so no defaults.
+    /// No plugin host, so no defaults.
     pub(super) fn knob_param_default(&self, _track_idx: usize, _param: ParamId) -> Option<f64> {
         None
     }
 
-    /// No plugins off macOS, so nothing stepped.
+    /// No plugin host, so nothing stepped.
     pub(super) fn knob_param_steps(&self, _track_idx: usize, _param: ParamId) -> u32 {
         0
     }
 
-    /// No plugins off macOS, so no values.
+    /// No plugin host, so no values.
     pub(super) fn knob_param_value(&self, _track_idx: usize, _param: ParamId) -> Option<f64> {
         None
     }
 
-    /// No plugins off macOS: nothing to set.
+    /// No plugin host: nothing to set.
     pub(super) fn set_knob_param_value(&mut self, _track_idx: usize, _param: ParamId, _value: f64) {
     }
 }

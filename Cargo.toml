@@ -67,10 +67,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-# The timing threads' time-constraint policy (`core::thread_priority`).
-mach2 = "0.7"
-# macOS-only CLAP instrument hosting. See core::plugin_host::clap /
+# The plugin host's own crates, on the platforms that build it. Cargo's target
+# tables can't read the `plugin_host` cfg, so this OS list must match the one
+# in `build.rs` (`docs/630-windows-vst3-host.md` decision 3). Per-OS glue stays
+# in the `target_os` tables.
+[target.'cfg(any(target_os = "macos"))'.dependencies]
+# CLAP instrument hosting. See core::plugin_host::clap /
 # docs/130-plugin-host.md.
 clack-host = "0.2"
 clack-extensions = { version = "0.2", features = [
@@ -85,6 +87,15 @@ clack-extensions = { version = "0.2", features = [
     "thread-check",
     "render",
 ] }
+# VST3 instrument hosting: raw bindings to the VST 3 API, generated
+# from Steinberg's headers (MIT-licensed since SDK 3.8). This is the `clap-sys`
+# layer, not the `clack-host` layer — the host itself is `core::plugin_host::vst3`.
+# See `docs/180-vst3-host.md`.
+vst3 = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The timing threads' time-constraint policy (`core::thread_priority`).
+mach2 = "0.7"
 # Native NSWindow for the (embedded) plugin editor, the app menu's Quit
 # item and eframe's GL context (`view/appkit.rs`). Versions already in the tree via
 # eframe/arboard/clack-host, so this pulls no new crates.
@@ -124,11 +135,6 @@ raw-window-handle = "0.6"
 # transitively via objc2-app-kit's own "block2" feature; declared directly
 # since we construct one ourselves.
 block2 = "0.6"
-# macOS-only VST3 instrument hosting: raw bindings to the VST 3 API, generated
-# from Steinberg's headers (MIT-licensed since SDK 3.8). This is the `clap-sys`
-# layer, not the `clack-host` layer — the host itself is `core::plugin_host::vst3`.
-# See `docs/180-vst3-host.md`.
-vst3 = "0.3"
 # `CFBundle` for loading a `.vst3` bundle the way the VST3 spec wants on macOS —
 # `bundleEntry` is handed the `CFBundleRef` so the plugin can find its own
 # resources. Already in the tree transitively via objc2-foundation, so this

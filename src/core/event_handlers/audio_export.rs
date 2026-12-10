@@ -439,7 +439,7 @@ mod tests {
 
     #[cfg(not(plugin_host))]
     #[test]
-    fn off_macos_the_export_needs_the_plugin_host() {
+    fn without_the_plugin_host_the_export_is_refused() {
         let mut h = harness();
         h.handlers
             .export_audio_workflow(&mut h.sequencer, Some(rect(0, BAR, 0, 0)), "Sketch");
