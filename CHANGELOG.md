@@ -33,6 +33,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
   MIDI Out no longer depends on another program having asked for one: on
   Windows' default 15.6 ms timer, notes could leave up to ~15 ms late.
 
+### Fixed
+
+- On Windows, a MIDI keyboard or interface unplugged and plugged back in
+  while Stev runs plays again. Before, its input and output stayed dead
+  until a relaunch, though the MIDI tab listed it again.
+
 ## [0.20.1] - 2026-12-04
 
 ### Changed
