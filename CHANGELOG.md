@@ -23,6 +23,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Added
+
+- Windows (being ported, not yet supported): VST3 instruments load and play,
+  from `C:\Program Files\Common Files\VST3` and the per-user VST3 folder.
+  Their editors don't open yet (`docs/630-windows-vst3-host.md`).
+
 ### Changed
 
 - With the transport stopped, moving the cursor (a click, the arrows, a
@@ -32,6 +38,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - On Windows, Stev asks for a 1 ms system timer at start, minimised too, so
   MIDI Out no longer depends on another program having asked for one: on
   Windows' default 15.6 ms timer, notes could leave up to ~15 ms late.
+- The VST3 plugin list is rebuilt once on the first launch after updating, a
+  cold scan like a first install: the scan cache now notices a plugin
+  updated in place, keyed on the plugin's own file rather than its folder.
 
 ### Fixed
 

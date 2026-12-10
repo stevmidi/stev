@@ -1,10 +1,16 @@
-# Instrument Plugin Host (macOS)
+# Instrument Plugin Host
 
-`src/core/plugin_host/` is a **macOS-only** host for **instrument** plugins: one
+`src/core/plugin_host/` is the host for **instrument** plugins: one
 plugin per sequencer track, chosen from the browser panel's Plugins category, each with its own
-editor window. Everything in the module is behind
-`#[cfg(target_os = "macos")]`; other platforms compile with the MIDI-feed
-receivers dropped.
+editor window. It is built on macOS and Windows: everything in the module,
+and everything outside it that exists because of it, is behind
+`#[cfg(plugin_host)]`, which `build.rs` sets on those two (`080` § Platform
+guards); Linux compiles with the MIDI-feed receivers dropped. Windows is being
+ported (`630-windows-vst3-host.md`): VST3 instruments load and play there
+(phase 1, not yet hand-tested), editors and editor keys follow in phases 2
+and 3, CLAP in phase 4. The per-OS glue is in `window/`, `editor_keys/`,
+`vst3/module/` and `vst3/child/`; where this file says macOS, it describes
+macOS's glue.
 
 ## Format-agnostic core, one submodule per format
 
@@ -33,7 +39,7 @@ walk needs.
 
 Both `clap/` and `vst3/` are fully hosted; see `180-vst3-host.md` for what VST3
 does differently. Neither format required a change
-to the mixer, and the VST3 editor reuses `window.rs` and `editor_keys.rs`
+to the mixer, and the VST3 editor reuses `window/` and `editor_keys/`
 unchanged — everything in this file's layer has held across both formats.
 
 **Design note - one mixer, not one per format.** A second `AudioSource` per
@@ -367,8 +373,8 @@ methods take a track's position and look the slot up in its `tracks` mirror
 | `export_writer.rs` | The `"audio-export"` thread: `start_export_writer`, `ExportWriter::write` (one `WavWriter` per stem plus `Mix.wav`, the engine asked to render the run offline, the rings drained every 5 ms until the mixer has ended that export's id, then `SequencerCommand::AudioExportWritten`), progress into `AudioExportAtomics::written_ms`, `stop_reason` (3 s with nothing from the mixer once the render has begun, 20 s for it to begin, then `ExportShared::give_up`). `ExportRender` is the run as the engine renders it (`audio::OfflineRun`): `advance` sends the `"sequencer"` thread an `ExportStep` and waits for its answer, `is_done` reads the mixer's end. A failed file stops being written but its ring is still drained. It never removes files: a cancelled or stopped run's go in the handler (`event_handlers/audio_export.rs`). Unit-tested: draining across the ring's wrap, a failed write, a written export on disk, an abandoned export's leftovers, `stop_reason`, the render's steps. `offline_tests.rs` (tests only) runs a whole export on one thread, a real `Sequencer` through the engine's offline loop, this mixer and the tap: the length to the sample, Esc. |
 | `ui_wake.rs` | `UiWake` - wakes the reactive UI from the audio thread, which can't take `request_repaint`'s lock: a flag and an `unpark` of the `"plugin-host"` thread, which makes the call. Every CLAP host callback wakes the UI through it, since `request_callback`, `request_resize` and `closed` may come from any thread. Unit-tested. |
 | `shutdown.rs` | `HostShutdown` - app-exit coordination (`requested` + `in_process`), one instance shared by the mixer and the reclaim thread. Unit-tested. |
-| `window.rs` | `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. Format-agnostic. |
-| `editor_keys.rs` | How keys get from an embedded editor to Stev: `forward_unused_key` (from `window.rs`'s `keyDown:`) and an app-wide `NSEvent` local monitor for the project chords both queue a raw `KeyPressed`, read by `take_editor_keys`; `install_editor_keys`. See the module doc and the caveat below. Format-agnostic. |
+| `window/` | Shared: `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`; positions as `egui::Pos2` in logical points. Per-OS: `macos.rs` is `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. `windows.rs` has none yet (`630` phase 2): its `PluginWindow` can't be constructed, so no editor opens. Format-agnostic. |
+| `editor_keys/` | How keys get from an embedded editor to Stev. Shared: the queue, `take_editor_keys`, `install_editor_keys`, `wake_ui`. Per-OS: on macOS `forward_unused_key` (from `window/macos.rs`'s `keyDown:`) and an app-wide `NSEvent` local monitor for the project chords both queue a raw `KeyPressed`, read by `take_editor_keys`; on Windows nothing yet (`630` phase 3). See the module doc and the caveat below. Format-agnostic. |
 
 ### `clap/` - the CLAP format
 
@@ -592,7 +598,7 @@ haven't arrived. So every loaded plugin is told, for the run
   `SequencerCommand::AudioExportWritten` ends it: transport stopped (playback
   back at the cursor), loop state restored, the result in the footer. The
   export is a transport run, not an edit: no undo. Off macOS it refuses
-  ("Audio export needs the plugin host (macOS)"); the plan and `WavWriter`
+  ("Audio export needs the plugin host (macOS or Windows)"); the plan and `WavWriter`
   are cross-platform.
 - **Rendered offline, in virtual time** (`archive/490-offline-export.md`). Nothing
   plays the run in real time. The writer, its files open and the plugins

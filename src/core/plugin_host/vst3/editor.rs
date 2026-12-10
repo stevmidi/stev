@@ -28,8 +28,8 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use egui::Pos2;
 use log::{debug, warn};
-use objc2_foundation::NSPoint;
 use vst3::Steinberg::Vst::ViewType::kEditor;
 use vst3::Steinberg::Vst::{
     IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentTrait, IConnectionPoint,
@@ -37,14 +37,16 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::{
     IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewTrait, IPluginBaseTrait, ViewRect,
-    kInvalidArgument, kPlatformTypeNSView, kResultFalse, kResultOk, tresult,
+    kInvalidArgument, kResultFalse, kResultOk, tresult,
 };
 use vst3::{Class, ComPtr, ComRef, ComWrapper};
 
 use crate::core::audio::MAX_FRAMES;
 use crate::core::plugin_host::editor::{InstrumentEditor, ParameterGesture, ParameterInfo};
 use crate::core::plugin_host::voice::{Activation, InstrumentVoice};
-use crate::core::plugin_host::window::{FALLBACK_SIZE, PluginWindow, editor_level, editor_title};
+use crate::core::plugin_host::window::{
+    FALLBACK_SIZE, NATIVE_VIEW, PluginWindow, editor_level, editor_title,
+};
 use crate::models::knobs::ParamId;
 
 use super::component::{MainThreadHalf, reactivate};
@@ -127,7 +129,7 @@ pub(super) struct Vst3Editor {
     frame: ComWrapper<HostPlugFrame>,
     /// Where the window's title bar was when it was last closed, so the next
     /// open lands in the same place instead of re-centering.
-    window_top_left: Option<NSPoint>,
+    window_top_left: Option<Pos2>,
     /// Set once the plugin has been terminated, so `deactivate` and `Drop`
     /// don't do it twice.
     finished: bool,
@@ -179,8 +181,8 @@ impl Vst3Editor {
                 warn!("vst3: plugin exposes no editor view");
                 return;
             };
-            if view.isPlatformTypeSupported(kPlatformTypeNSView) != kResultOk {
-                warn!("vst3: plugin's editor does not support NSView");
+            if view.isPlatformTypeSupported(NATIVE_VIEW.as_ptr()) != kResultOk {
+                warn!("vst3: plugin's editor does not support {NATIVE_VIEW:?}");
                 return;
             }
 
@@ -202,10 +204,10 @@ impl Vst3Editor {
                 view.setFrame(frame.as_ptr());
             }
 
-            // SAFETY: `view_ptr` is `window`'s content `NSView`, and `window`
+            // SAFETY: `view_ptr` is `window`'s content view, and `window`
             // is moved into `self.window` below and kept alive until
             // `view.removed()` runs in `teardown_gui`.
-            if view.attached(view_ptr, kPlatformTypeNSView) != kResultOk {
+            if view.attached(view_ptr, NATIVE_VIEW.as_ptr()) != kResultOk {
                 warn!("vst3: the plugin's editor refused to attach");
                 view.setFrame(std::ptr::null_mut());
                 return;

@@ -1,33 +1,6 @@
-//! A minimal native `NSWindow` to host an **embedded** plugin editor, whatever
-//! the format.
-//!
-//! Most plugins (u-he, JUCE-based, ...) only support embedded GUIs, not floating
-//! ones, so the host has to provide a parent view. This is the smallest thing
-//! that works: a plain titled window whose `contentView` is handed to the
-//! plugin (CLAP `gui.set_parent`, VST3 `IPlugView::attached`). Plugin-initiated
-//! resizes (e.g. zooming the editor) are forwarded here via `set_content_size`
-//! when the plugin asks for one — from the CLAP editor's `pump` after
-//! `request_resize`, from inside VST3's `IPlugFrame::resizeView`. The other
-//! direction is left out by decision (issue #8): the window has no `Resizable`
-//! style mask, so its edge can't be dragged. A plugin that resizes offers its
-//! own grip or zoom setting, which comes through the path above, and a
-//! fixed-size one couldn't follow a drag anyway.
-//!
-//! The window floats above the main app window ([`PluginWindow::set_level`],
-//! driven from each editor's `pump` through [`editor_level`]) while Stev
-//! is the active application, so adjusting the main window doesn't bury the
-//! editor; it drops back to a normal level when the user switches to another
-//! app, and behind the main window while that shows a dialog the user must
-//! answer, so the dialog isn't hidden behind it.
-//!
-//! The window is destroyed together with the plugin's view when the editor is
-//! closed (see [`InstrumentEditor::close`](super::editor::InstrumentEditor::close)), so its
-//! on-screen position is not preserved by the window itself: the editor
-//! remembers [`PluginWindow::frame_top_left`] before tearing it down and hands
-//! it back to [`PluginWindow::new`] on the next open.
-//!
-//! [`FALLBACK_SIZE`] and [`editor_title`] are the rest of the window policy the
-//! formats share.
+//! The editor window on macOS: a plain titled `NSWindow` whose `contentView`
+//! is handed to the plugin (CLAP `gui.set_parent`, VST3 `IPlugView::attached`).
+//! The policy it carries out is in the parent module.
 //!
 //! Must be constructed and used on the main thread (`NSWindow` is
 //! `MainThreadOnly`); [`PluginWindow::new`] returns `None` off the main thread.
@@ -44,34 +17,10 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-use super::editor_keys;
+use egui::{Pos2, pos2};
 
-/// Editor content size for a plugin that does not report one — the same for
-/// every format, so an unreporting plugin opens the same size whichever it is.
-pub(super) const FALLBACK_SIZE: (f64, f64) = (900.0, 600.0);
-
-/// Editor window title: `"<plugin> — Track N"`, one-based.
-pub(super) fn editor_title(plugin_name: &str, track: usize) -> String {
-    format!("{plugin_name} — Track {}", track + 1)
-}
-
-/// Where an editor window sits against the main window — set each frame by
-/// the editor's `pump` ([`editor_level`]), applied by
-/// [`PluginWindow::set_level`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum EditorLevel {
-    /// Above every normal window (`NSFloatingWindowLevel`): shown while the
-    /// user works in Stev, so adjusting the main window doesn't bury it.
-    Float,
-    /// An ordinary window (`NSNormalWindowLevel`): Stev isn't the
-    /// frontmost app, so it doesn't hover over unrelated windows — or it
-    /// isn't shown.
-    Normal,
-    /// An ordinary window sent to the back: the main window shows a dialog
-    /// the user must answer (the unsaved-changes prompt, Save As), which the
-    /// editor would otherwise cover.
-    Behind,
-}
+use super::EditorLevel;
+use crate::core::plugin_host::editor_keys;
 
 /// Whether Stev is hidden (⌘H): its windows are all off screen then, though
 /// none of them was closed.
@@ -79,21 +28,10 @@ fn app_hidden(mtm: MainThreadMarker) -> bool {
     NSApplication::sharedApplication(mtm).isHidden()
 }
 
-/// The level for an editor window — `shown` (a hidden CLAP editor never
-/// floats), and `yield_to_main` while the main window shows a dialog.
-/// Floating needs Stev to be the frontmost (active) application; `false`
-/// off the main thread (never expected — the editor pump is main-thread
-/// only).
-pub(super) fn editor_level(shown: bool, yield_to_main: bool) -> EditorLevel {
-    let active =
-        MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive());
-    if yield_to_main {
-        EditorLevel::Behind
-    } else if shown && active {
-        EditorLevel::Float
-    } else {
-        EditorLevel::Normal
-    }
+/// Whether Stev is the frontmost (active) application; `false` off the main
+/// thread (never expected — the editor pump is main-thread only).
+pub(super) fn app_active() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
 }
 
 define_class!(
@@ -148,7 +86,7 @@ define_class!(
     #[unsafe(super(NSWindow))]
     #[thread_kind = MainThreadOnly]
     #[name = "StevPluginEditorWindow"]
-    pub(super) struct EditorWindow;
+    pub(in crate::core::plugin_host) struct EditorWindow;
 
     impl EditorWindow {
         /// Hands on a key no view in the window consumed.
@@ -164,7 +102,7 @@ define_class!(
 );
 
 /// Owns a native window for the plugin's embedded editor view.
-pub(super) struct PluginWindow {
+pub(in crate::core::plugin_host) struct PluginWindow {
     /// The native window the plugin view is parented into.
     window: Retained<NSWindow>,
     /// The window's delegate. `NSWindow` holds its delegate weakly, so this is
@@ -182,11 +120,11 @@ impl PluginWindow {
     /// `top_left` reopens the window where the user last left it (from
     /// [`frame_top_left`](Self::frame_top_left) before the previous teardown);
     /// `None` — the first open of a plugin — centers it.
-    pub(super) fn new(
+    pub(in crate::core::plugin_host) fn new(
         title: &str,
         width: f64,
         height: f64,
-        top_left: Option<NSPoint>,
+        top_left: Option<Pos2>,
     ) -> Option<Self> {
         let mtm = MainThreadMarker::new()?;
 
@@ -210,7 +148,9 @@ impl PluginWindow {
 
         window.setTitle(&NSString::from_str(title));
         match top_left {
-            Some(origin) => window.setFrameTopLeftPoint(origin),
+            Some(origin) => {
+                window.setFrameTopLeftPoint(NSPoint::new(f64::from(origin.x), f64::from(origin.y)))
+            }
             None => window.center(),
         }
         // The plugin owns the view lifecycle via `gui.destroy`; keep the Rust
@@ -231,7 +171,13 @@ impl PluginWindow {
     /// Top-left rather than the frame's (bottom-left) origin because the plugin
     /// may come back at a different size, and it is the title bar the user
     /// positioned.
-    pub(super) fn frame_top_left(&self) -> NSPoint {
+    pub(in crate::core::plugin_host) fn frame_top_left(&self) -> Pos2 {
+        let top_left = self.frame_top_left_point();
+        pos2(top_left.x as f32, top_left.y as f32)
+    }
+
+    /// [`frame_top_left`](Self::frame_top_left) as AppKit reads it.
+    fn frame_top_left_point(&self) -> NSPoint {
         let frame = self.window.frame();
         NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height)
     }
@@ -239,7 +185,7 @@ impl PluginWindow {
     /// Raw `NSView*` of the window's content view, to parent the plugin's view
     /// into (CLAP `gui.set_parent`, VST3 `IPlugView::attached`). The window keeps
     /// the view alive; the pointer is valid until this `PluginWindow` drops.
-    pub(super) fn content_view_ptr(&self) -> Option<*mut c_void> {
+    pub(in crate::core::plugin_host) fn content_view_ptr(&self) -> Option<*mut c_void> {
         let view = self.window.contentView()?;
         Some(Retained::as_ptr(&view) as *mut c_void)
     }
@@ -252,8 +198,8 @@ impl PluginWindow {
     /// zooming editor grows downward from where the user put it instead of
     /// walking up the screen — and so restoring a remembered position before
     /// the plugin's post-parent size arrives stays exact.
-    pub(super) fn set_content_size(&self, width: f64, height: f64) {
-        let top_left = self.frame_top_left();
+    pub(in crate::core::plugin_host) fn set_content_size(&self, width: f64, height: f64) {
+        let top_left = self.frame_top_left_point();
         self.window.setContentSize(NSSize::new(width, height));
         self.window.setFrameTopLeftPoint(top_left);
     }
@@ -265,7 +211,7 @@ impl PluginWindow {
     /// again brings it back above them).
     ///
     /// [`Behind`]: EditorLevel::Behind
-    pub(super) fn set_level(&self, level: EditorLevel) {
+    pub(in crate::core::plugin_host) fn set_level(&self, level: EditorLevel) {
         if self.level.replace(level) == level {
             return;
         }
@@ -282,13 +228,13 @@ impl PluginWindow {
     /// Brings the window to the front **without taking keyboard focus** — the
     /// main app window keeps key focus so the `v` toggle keeps working. The user
     /// clicks the plugin window when they want to interact with it.
-    pub(super) fn show(&self) {
+    pub(in crate::core::plugin_host) fn show(&self) {
         self.window.orderFront(None);
     }
 
     /// Whether the window is currently on screen. The title-bar close button
     /// doesn't take it off — see [`take_closed`](Self::take_closed).
-    pub(super) fn is_visible(&self) -> bool {
+    pub(in crate::core::plugin_host) fn is_visible(&self) -> bool {
         self.window.isVisible()
     }
 
@@ -300,7 +246,7 @@ impl PluginWindow {
     /// takes every window off screen too, so while the app is hidden only the
     /// close button counts: `logic` keeps running then, and would otherwise
     /// destroy every open editor behind the user's back.
-    pub(super) fn take_closed(&self) -> bool {
+    pub(in crate::core::plugin_host) fn take_closed(&self) -> bool {
         self.close_interceptor.ivars().replace(false)
             || (!self.is_visible() && !app_hidden(self.window.mtm()))
     }

@@ -344,10 +344,10 @@ mod tests {
     #[test]
     fn the_description_names_channel_one_controllers_in_order() {
         // Channel 2 maps CC 7 too; only channel 1 is described, but counted.
-        let map = MidiMap::build(|channel, c| match (channel, c as u32) {
+        let map = MidiMap::build(|channel, c| match (channel, c as usize) {
             (0, 1) => Some(10),
             (0, 15) => Some(20),
-            (0, c) if c == kPitchBend => Some(30),
+            (0, c) if c == kPitchBend as usize => Some(30),
             (1, 7) => Some(40),
             _ => None,
         });

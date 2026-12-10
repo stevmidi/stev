@@ -1,37 +1,10 @@
-//! How keys get from a hosted plugin's **embedded** editor window to Stev.
-//!
-//! Once the user clicks into an embedded plugin editor, AppKit gives that
-//! window key focus and the eframe window stops receiving keyboard events
-//! entirely, so `egui`'s input polling (`InputPoller`) can't see them. Two
-//! routes bring them back, the same split a DAW has:
-//!
-//! - **The plugin goes first for typed keys.** AppKit hands a key to the
-//!   plugin's view, and what the plugin doesn't use passes up the responder
-//!   chain to the editor window, whose `keyDown:` lands in
-//!   [`forward_unused_key`] (`window::EditorWindow`). A plugin's text field
-//!   keeps what is typed into it and the host never sees it, so the host needs
-//!   no list of keys and no knowledge of the plugin's focused control. Checked
-//!   by hand in Serum 2, Spire, Omnisphere, FM8 and Kontakt 8 (`130-plugin-host.md`).
-//! - **The project chords don't wait for the plugin.** `⌘S`, `⇧⌘S` and `⌘N`
-//!   are Stev's whatever has focus, as a DAW's menu shortcuts are. Stev has no
-//!   File menu, so a local [`NSEvent`] monitor takes them before AppKit routes
-//!   them ([`handle_key_event`]), and only while the key window is an
-//!   [`EditorWindow`] — never the main window, which reads them through egui
-//!   as usual.
-//!
-//! Either way the key is queued here as a raw `KeyPressed` with its real
-//! modifiers, and `Display::handle_input_events` adds [`take_editor_keys`] to
-//! the frame's events, so a key from an editor goes through the same chain as
-//! one typed in the main window: dialogs and text fields first, then the
-//! project chords, the overlays and the keymap.
-//!
-//! **Only covers embedded editors.** A floating CLAP GUI (rare — see
-//! `130-plugin-host.md`; most plugins don't support it) owns its own native
-//! window, not an [`EditorWindow`], so neither route reaches it.
+//! The editor keys on macOS: the responder chain up to [`EditorWindow`]'s
+//! `keyDown:` ([`forward_unused_key`]), and a local [`NSEvent`] monitor for
+//! the project chords ([`handle_key_event`]). See the parent module for the
+//! two routes.
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
-use std::sync::{Arc, OnceLock};
 
 use block2::RcBlock;
 use egui::Key;
@@ -41,18 +14,13 @@ use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{ClassType, MainThreadMarker};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags};
 
-use crate::core::input_event::{InputEvent, KeyModifiers};
+use crate::core::input_event::KeyModifiers;
 use crate::core::keymap::{Chord, PROJECT_CHORDS};
+use crate::core::plugin_host::window::EditorWindow;
 
-use super::window::EditorWindow;
+use super::queue_key;
 
 thread_local! {
-    /// Key presses from editor windows, waiting for [`take_editor_keys`].
-    static EDITOR_KEYS: RefCell<Vec<InputEvent>> = const { RefCell::new(Vec::new()) };
-    /// Wakes the eframe render loop after a key is queued — see the note in
-    /// [`queue_key`] on why this is required, not optional.
-    static REPAINT_CTX: RefCell<Option<Arc<OnceLock<egui::Context>>>> =
-        const { RefCell::new(None) };
     /// Keeps the block and the monitor token alive for the app's lifetime —
     /// dropping either would tear the monitor down.
     static MONITOR: RefCell<Option<MonitorHandle>> = const { RefCell::new(None) };
@@ -65,27 +33,6 @@ struct MonitorHandle {
     _token: Retained<AnyObject>,
     /// The monitor's handler block.
     _block: RcBlock<dyn Fn(NonNull<NSEvent>) -> *mut NSEvent>,
-}
-
-/// Queues a key press for the next frame's input events.
-fn queue_key(key: Key, modifiers: KeyModifiers) {
-    EDITOR_KEYS.with(|keys| {
-        keys.borrow_mut()
-            .push(InputEvent::KeyPressed { key, modifiers });
-    });
-    // Queueing only stores the key: it's read on `Display`'s next frame, which
-    // eframe only runs in response to a window or repaint event. Unlike a
-    // normal keypress (which arrives *as* such an event), ours came from
-    // outside eframe's own input pipeline, so nothing wakes it: with the app
-    // idle, the key would sit untouched until something else, a stray mouse
-    // move over the main window, say, happened to trigger a frame.
-    wake_ui();
-}
-
-/// The key presses queued since the last call, for the frame's input events.
-/// Main thread only, like the queue.
-pub(crate) fn take_editor_keys() -> Vec<InputEvent> {
-    EDITOR_KEYS.with(|keys| std::mem::take(&mut *keys.borrow_mut()))
 }
 
 /// The key a keyboard's named key is, by `NSEvent` key code: the ones whose
@@ -156,7 +103,7 @@ fn press_of(event: &NSEvent) -> Option<(Key, KeyModifiers)> {
 /// window's `keyDown:`. Returns `false` for a key Stev can't name, to go on
 /// to `NSWindow`. An OS repeat is taken and dropped: nothing in an editor
 /// window auto-repeats, as the poller's arrows do from the main window.
-pub(super) fn forward_unused_key(event: &NSEvent) -> bool {
+pub(in crate::core::plugin_host) fn forward_unused_key(event: &NSEvent) -> bool {
     let Some((key, modifiers)) = press_of(event) else {
         return false;
     };
@@ -166,11 +113,9 @@ pub(super) fn forward_unused_key(event: &NSEvent) -> bool {
     true
 }
 
-/// Installs the app-wide project-chord monitor. Call once, from the `eframe::run_native`
-/// creation closure (after AppKit/`NSApplication` is up) — never before.
-pub(crate) fn install_editor_keys(repaint_ctx: Arc<OnceLock<egui::Context>>) {
-    REPAINT_CTX.with(|ctx| *ctx.borrow_mut() = Some(repaint_ctx));
-
+/// Installs the app-wide project-chord monitor. After AppKit/`NSApplication`
+/// is up — never before.
+pub(super) fn install() {
     let block = RcBlock::new(handle_key_event);
 
     // SAFETY: the block's return is always either the untouched event
@@ -219,18 +164,6 @@ fn handle_key_event(event: NonNull<NSEvent>) -> *mut NSEvent {
         }
         None => raw,
     }
-}
-
-/// Requests a frame from the eframe render loop, for work queued from outside
-/// its own input pipeline — an intercepted key here, a close-button click on
-/// an editor window (`window::CloseInterceptor`). A no-op until
-/// [`install_editor_keys`] runs.
-pub(super) fn wake_ui() {
-    REPAINT_CTX.with(|ctx| {
-        if let Some(ctx) = ctx.borrow().as_ref().and_then(|c| c.get()) {
-            ctx.request_repaint();
-        }
-    });
 }
 
 #[cfg(test)]

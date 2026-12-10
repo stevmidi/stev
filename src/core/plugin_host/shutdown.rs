@@ -17,6 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "windows")]
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+
 /// How long [`HostShutdown::request_and_wait`] will block for an in-flight
 /// process call to return before giving up and letting teardown proceed. A
 /// hard cap: a wedged audio callback must not hang app exit.
@@ -79,11 +82,26 @@ impl HostShutdown {
 /// leaked: Native Instruments' Qt plugins segfault in
 /// `QApplication::~QApplication`. Used by the app on quit (`on_exit`) and by a
 /// VST3 scan child (`vst3::child`).
+///
+/// On Windows that is `TerminateProcess` on ourselves, not `_exit`: there
+/// `_exit` still runs `ExitProcess`, which calls every loaded DLL's detach
+/// routine and so each plugin's static destructors (`630` decision 14).
 pub(crate) fn exit_without_destructors(code: i32) -> ! {
+    #[cfg(target_os = "macos")]
     // SAFETY: `_exit` is async-signal-safe and always valid to call. It ends
     // the process without unwinding, running `atexit` handlers, or invoking
     // static destructors — which is precisely why it is used here.
-    unsafe { libc::_exit(code) }
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(target_os = "windows")]
+    // SAFETY: the pseudo-handle for this process is always valid, and
+    // terminating ourselves does not return. The exit code is the bits of
+    // `code`, as `_exit` would report it.
+    unsafe {
+        TerminateProcess(GetCurrentProcess(), code as u32);
+        unreachable!("TerminateProcess on this process returned")
+    }
 }
 
 #[cfg(test)]

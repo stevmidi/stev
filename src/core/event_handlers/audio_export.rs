@@ -33,7 +33,7 @@ use super::performance_lane_handler::{KEPT_ON_LANE, performance_kept_status};
 use super::*;
 
 /// The footer's answer where the plugin host, and so the writer, is missing.
-const NEEDS_PLUGIN_HOST: &str = "Audio export needs the plugin host (macOS)";
+const NEEDS_PLUGIN_HOST: &str = "Audio export needs the plugin host (macOS or Windows)";
 
 /// The footer's answer to a command the run blocks.
 const FINISH_EXPORT_FIRST: &str = "Finish or cancel the export first";

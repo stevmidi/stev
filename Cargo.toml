@@ -58,20 +58,26 @@ eframe = { version = "0.36", default-features = false, features = [
 libc = "0.2.189"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-# MMCSS for the timing threads and the 1 ms system timer
+# MMCSS for the timing threads and the 1 ms system timer, and the plugin host
 # (`core::thread_priority`). This version is already in the tree via eframe
 # and dirs, so this pulls no new crates.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Media",
     "Win32_System_Threading",
+    # The plugin host (`docs/630-windows-vst3-host.md` decision 5): loading a
+    # module, COM, and the scan child's crash dialogs.
+    "Win32_System_LibraryLoader",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Diagnostics_Debug",
 ] }
 
 # The plugin host's own crates, on the platforms that build it. Cargo's target
 # tables can't read the `plugin_host` cfg, so this OS list must match the one
 # in `build.rs` (`docs/630-windows-vst3-host.md` decision 3). Per-OS glue stays
 # in the `target_os` tables.
-[target.'cfg(any(target_os = "macos"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 # CLAP instrument hosting. See core::plugin_host::clap /
 # docs/130-plugin-host.md.
 clack-host = "0.2"

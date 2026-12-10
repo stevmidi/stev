@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use clack_extensions::gui::{GuiApiType, GuiConfiguration, PluginGui, Window as ClapWindow};
 use clack_host::prelude::*;
 use clack_host::utils::ClapId;
+use egui::Pos2;
 use log::{debug, error, warn};
-use objc2_foundation::NSPoint;
 
 use super::ClapVoice;
 use super::host::StevClapHost;
@@ -58,7 +58,7 @@ pub(crate) struct ClapEditor {
     /// Screen position of the embedded editor window at its last teardown, so
     /// the next open reopens it in place instead of re-centering. `None` until
     /// the window has been opened and closed once.
-    window_top_left: Option<NSPoint>,
+    window_top_left: Option<Pos2>,
     /// The editor's end of the parameter bridge. See [`params`](super::params).
     params: EditorParams,
     /// Whether the plugin said, as it loaded, that it can only render in

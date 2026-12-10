@@ -6,8 +6,9 @@
 //! seconds for the heavyweights, for ~60 bundles. That cost is unavoidable the
 //! first time and pure waste every time after, since a plugin's class list only
 //! changes when the plugin itself does. Each entry is therefore keyed by the
-//! bundle's **modification time**: an unchanged bundle is never rescanned, and
-//! reinstalling or updating one invalidates just that entry.
+//! **modification time and size of the bundle's code** (its macOS executable,
+//! its Windows DLL): an unchanged bundle is never rescanned, and reinstalling
+//! or updating one invalidates just that entry.
 //!
 //! Effects are cached too, as an entry with no classes. Most installed bundles
 //! are effects, so *not* remembering them would leave most of the scan cost in
@@ -23,10 +24,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::paths::{VST3_CACHE_FILE_NAME, cache_dir};
 
+use super::module::module_file;
+
 /// Bumped whenever the meaning of a cached field changes, so an old cache is
 /// discarded rather than misread. The scan is expensive but reproducible, so
 /// throwing the file away is always safe.
-const CACHE_VERSION: u32 = 1;
+///
+/// 2: keyed on the module file's mtime and size, not the bundle folder's
+/// mtime (`630-windows-vst3-host.md` decision 12).
+const CACHE_VERSION: u32 = 2;
 
 /// One plugin class remembered from a scan.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -40,10 +46,10 @@ pub(super) struct CachedClass {
 /// What one scanned bundle yielded.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(super) struct CachedBundle {
-    /// The bundle's modification time when it was scanned, in nanoseconds since
-    /// the Unix epoch. The cache key proper — a bundle whose mtime still
-    /// matches is not rescanned.
-    pub(super) mtime_ns: u128,
+    /// The bundle's [`Stamp`] when it was scanned: the cache key proper — a
+    /// bundle whose stamp still matches is not rescanned.
+    #[serde(flatten)]
+    pub(super) stamp: Stamp,
     /// The instrument classes the bundle exposes. Empty for an effect-only
     /// bundle, which is a perfectly good thing to remember: most installed
     /// bundles are effects, and rescanning them every launch is most of the
@@ -53,9 +59,20 @@ pub(super) struct CachedBundle {
     /// crashed, hung past its timeout, or reported an error. Such a bundle is
     /// **skipped on later runs** rather than retried, because retrying means
     /// paying its full cost (and possibly its crash) on every single app start.
-    /// Updating or reinstalling the plugin changes its mtime and clears this.
+    /// Updating or reinstalling the plugin changes its stamp and clears this.
     #[serde(default)]
     pub(super) failed: bool,
+}
+
+/// When and how big the file holding a bundle's code was, which is what says
+/// the plugin changed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Stamp {
+    /// Modification time, in nanoseconds since the Unix epoch.
+    pub(super) mtime_ns: u128,
+    /// Size in bytes. Caught when an update lands within the file system's
+    /// time resolution, or a copy keeps the old time.
+    pub(super) size: u64,
 }
 
 /// The whole cache file.
@@ -95,25 +112,25 @@ impl ScanCache {
     }
 
     /// The cached result for `bundle`, if one was stored against its current
-    /// modification time. `None` means "needs scanning" — including the case
-    /// where the bundle's mtime cannot be read at all, since then we cannot
-    /// prove a cached entry still applies.
+    /// stamp. `None` means "needs scanning" — including the case where the
+    /// stamp cannot be read at all, since then we cannot prove a cached entry
+    /// still applies.
     pub(super) fn get(&self, bundle: &Path) -> Option<&CachedBundle> {
-        let mtime = bundle_mtime_ns(bundle)?;
+        let stamp = stamp(bundle)?;
         self.bundles
             .get(&bundle.to_string_lossy().into_owned())
-            .filter(|cached| cached.mtime_ns == mtime)
+            .filter(|cached| cached.stamp == stamp)
     }
 
-    /// Records a scan result against the bundle's current modification time.
+    /// Records a scan result against the bundle's current stamp.
     pub(super) fn insert(&mut self, bundle: &Path, classes: Vec<CachedClass>, failed: bool) {
-        let Some(mtime_ns) = bundle_mtime_ns(bundle) else {
+        let Some(stamp) = stamp(bundle) else {
             return;
         };
         self.bundles.insert(
             bundle.to_string_lossy().into_owned(),
             CachedBundle {
-                mtime_ns,
+                stamp,
                 classes,
                 failed,
             },
@@ -157,14 +174,27 @@ fn cache_path() -> PathBuf {
     cache_dir().join(VST3_CACHE_FILE_NAME)
 }
 
-/// A bundle's modification time in nanoseconds since the Unix epoch, or `None`
-/// if it cannot be read.
+/// `bundle`'s [`Stamp`], taken from the file holding its code
+/// ([`module_file`]), or `None` if it cannot be read.
 ///
-/// This is the directory's own mtime, not the executable's: replacing a plugin
-/// touches the bundle directory, and it is one `stat` rather than a walk.
-fn bundle_mtime_ns(bundle: &Path) -> Option<u128> {
-    let modified = fs::metadata(bundle).ok()?.modified().ok()?;
-    Some(modified.duration_since(UNIX_EPOCH).ok()?.as_nanos())
+/// The file, not the bundle folder: on NTFS a folder's time changes only when
+/// an entry directly in it is added, removed or renamed, so an installer that
+/// overwrites `Contents\x86_64-win\Name.vst3` in place would leave the folder
+/// key stale. A bundle whose code can't be found falls back to the folder, so
+/// its failed scan is still remembered.
+fn stamp(bundle: &Path) -> Option<Stamp> {
+    let file = module_file(bundle).unwrap_or_else(|| bundle.to_path_buf());
+    let metadata = fs::metadata(file).ok()?;
+    let mtime_ns = metadata
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some(Stamp {
+        mtime_ns,
+        size: metadata.len(),
+    })
 }
 
 #[cfg(test)]
@@ -210,7 +240,7 @@ mod tests {
         // Rewrite the stored mtime to something the bundle no longer has —
         // exactly what reinstalling the plugin does.
         let key = bundle.to_string_lossy().into_owned();
-        cache.bundles.get_mut(&key).unwrap().mtime_ns = 1;
+        cache.bundles.get_mut(&key).unwrap().stamp.mtime_ns = 1;
         assert!(cache.get(&bundle).is_none());
         fs::remove_dir_all(&bundle).ok();
     }
@@ -227,6 +257,38 @@ mod tests {
         cache.insert(&bundle, Vec::new(), false);
         let hit = cache.get(&bundle).expect("effects are cached too");
         assert!(hit.classes.is_empty());
+        fs::remove_dir_all(&bundle).ok();
+    }
+
+    /// The module file inside `bundle`, where this OS's layout puts it.
+    fn module_path(bundle: &Path) -> PathBuf {
+        let name = bundle.file_name().unwrap();
+        if cfg!(target_os = "windows") {
+            bundle.join("Contents").join("x86_64-win").join(name)
+        } else {
+            bundle
+                .join("Contents")
+                .join("MacOS")
+                .join(bundle.file_stem().unwrap())
+        }
+    }
+
+    #[test]
+    fn a_changed_module_under_an_unchanged_folder_rescans() {
+        // An installer that overwrites the DLL in place leaves the bundle
+        // folder's time alone on NTFS (`630` decision 12).
+        let bundle = temp_bundle("in-place");
+        let module = module_path(&bundle);
+        fs::create_dir_all(module.parent().unwrap()).unwrap();
+        fs::write(&module, b"v1").unwrap();
+        let mut cache = ScanCache {
+            bundles: HashMap::new(),
+            dirty: false,
+        };
+        cache.insert(&bundle, vec![class("Synth")], false);
+        assert!(cache.get(&bundle).is_some());
+        fs::write(&module, b"version 2").unwrap();
+        assert!(cache.get(&bundle).is_none());
         fs::remove_dir_all(&bundle).ok();
     }
 

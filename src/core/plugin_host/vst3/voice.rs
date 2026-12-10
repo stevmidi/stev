@@ -44,6 +44,7 @@ use super::component::process_mode;
 use super::events::{MidiMap, Translated, displaced_note_off, translate};
 use super::host::HostEventList;
 use super::params::ParamReceiver;
+use state_flags::{CYCLE_ACTIVE, PLAYING, PROJECT_TIME_MUSIC_VALID, TEMPO_VALID, TIME_SIG_VALID};
 
 /// Most audio buses a voice can hand `process` in one direction. Generous for
 /// an instrument: multi-out samplers top out around 16 stereo buses.
@@ -380,6 +381,25 @@ fn fill_buses(
     bufs.len().min(buses.len())
 }
 
+/// The `ProcessContext::state` flags as the field holds them, `u32`. The
+/// bindings type the enum `u32` on macOS and `i32` on Windows (MSVC makes a C
+/// enum an `int`); every flag is a small positive bit, so the cast is exact.
+#[allow(clippy::unnecessary_cast)]
+mod state_flags {
+    use super::{kCycleActive, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid};
+
+    /// `kPlaying`: the transport is running.
+    pub(super) const PLAYING: u32 = kPlaying as u32;
+    /// `kCycleActive`: the loop is on.
+    pub(super) const CYCLE_ACTIVE: u32 = kCycleActive as u32;
+    /// `kTempoValid`: `tempo` is filled in.
+    pub(super) const TEMPO_VALID: u32 = kTempoValid as u32;
+    /// `kTimeSigValid`: the time signature is filled in.
+    pub(super) const TIME_SIG_VALID: u32 = kTimeSigValid as u32;
+    /// `kProjectTimeMusicValid`: `projectTimeMusic` is filled in.
+    pub(super) const PROJECT_TIME_MUSIC_VALID: u32 = kProjectTimeMusicValid as u32;
+}
+
 /// Builds the VST3 transport context for a block, from the format-neutral
 /// snapshot the mixer took. 4/4 is assumed, matching the rest of the app.
 ///
@@ -390,12 +410,12 @@ fn fill_buses(
 /// hit: a plugin computing samples from musical time via the sample rate it
 /// was just handed.
 fn process_context(t: &BlockTransport, sample_rate: f64) -> ProcessContext {
-    let mut state = kTempoValid | kTimeSigValid | kProjectTimeMusicValid;
+    let mut state = TEMPO_VALID | TIME_SIG_VALID | PROJECT_TIME_MUSIC_VALID;
     if t.running {
-        state |= kPlaying;
+        state |= PLAYING;
     }
     if t.looping {
-        state |= kCycleActive;
+        state |= CYCLE_ACTIVE;
     }
     // SAFETY: `ProcessContext` is a plain `repr(C)` struct of scalars; zeroing
     // it is the documented way to start from "nothing valid" before setting the
@@ -746,12 +766,12 @@ mod tests {
     fn process_context_state_flags_follow_running_and_looping() {
         let base = stopped_transport();
         let stopped = process_context(&base, 48_000.0);
-        assert_eq!(stopped.state & kPlaying, 0);
-        assert_eq!(stopped.state & kCycleActive, 0);
+        assert_eq!(stopped.state & PLAYING, 0);
+        assert_eq!(stopped.state & CYCLE_ACTIVE, 0);
         // The validity flags are unconditional — they say which fields we filled
         // in, not what the transport is doing.
-        assert_ne!(stopped.state & kTempoValid, 0);
-        assert_ne!(stopped.state & kProjectTimeMusicValid, 0);
+        assert_ne!(stopped.state & TEMPO_VALID, 0);
+        assert_ne!(stopped.state & PROJECT_TIME_MUSIC_VALID, 0);
 
         let rolling = process_context(
             &BlockTransport {
@@ -761,7 +781,7 @@ mod tests {
             },
             48_000.0,
         );
-        assert_ne!(rolling.state & kPlaying, 0);
-        assert_ne!(rolling.state & kCycleActive, 0);
+        assert_ne!(rolling.state & PLAYING, 0);
+        assert_ne!(rolling.state & CYCLE_ACTIVE, 0);
     }
 }

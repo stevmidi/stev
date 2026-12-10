@@ -1,4 +1,4 @@
-# VST3 Instrument Host (macOS)
+# VST3 Instrument Host
 
 `src/core/plugin_host/vst3/` is the VST3 format module of the plugin host —
 one of the two formats behind the shared `InstrumentVoice` / `InstrumentEditor`
@@ -20,6 +20,38 @@ reserved for it: `sync_instruments_to_tracks` matches a persisted
 `InstrumentRef` against the catalog by bundle path plus class id, and a `.vst3`
 path can only match a VST3 entry. The field is still worth adding for
 robustness, but it is not what makes the round-trip work.
+
+## On Windows
+
+Phase 1 of `630-windows-vst3-host.md` is built, not yet hand-tested: the host
+compiles and runs on Windows 11 (x86-64) through the per-OS files above, and
+a track can load and play a VST3 there. What differs from macOS:
+
+- **A module is a DLL** (`module/windows.rs`), found from either layout
+  (`windows_dll`): a bundle folder's `Contents\x86_64-win\Name.vst3`, or a
+  single `Name.vst3` file that is the DLL itself. It is loaded with
+  `LoadLibraryExW` and `LOAD_WITH_ALTERED_SEARCH_PATH`, so DLLs a plugin keeps
+  beside its own are found; `InitDll` / `ExitDll` are optional, as the spec
+  has them. The load logs once if the thread is not a single-threaded COM
+  apartment (winit's `OleInitialize` makes the main thread one).
+- **Where plugins are**: `%COMMONPROGRAMFILES%\VST3` and
+  `%LOCALAPPDATA%\Programs\Common\VST3`, from the environment
+  (`catalog::windows_install_roots`). CLAP's roots join in phase 4, so a
+  Windows build lists no CLAP plugin yet.
+- **The scan child** (`child/windows.rs`) is spawned with `CREATE_NO_WINDOW`,
+  sets `SetErrorMode` so a crashing plugin brings up no dialog, calls
+  `OleInitialize`, and ends with `TerminateProcess`: on Windows `_exit` still
+  runs every DLL's detach routine, and so each plugin's static destructors.
+  The app's quit ends the same way (`exit_without_destructors`).
+- **The enum constants are `i32`**, where macOS's are `u32` (MSVC makes a C
+  enum an `int`). The casts that fit them to the API are needed on one OS and
+  no-ops on the other, so `vst3/` allows `clippy::unnecessary_cast` on
+  Windows, and the `ProcessContext` flags have typed `u32` copies
+  (`voice.rs`, `state_flags`).
+- **No editor yet**: `PluginWindow` on Windows can't be constructed until
+  phase 2, so `v` logs and opens nothing, and the plugin keeps playing. The
+  VST3 view asks for `"HWND"` where macOS asks for `"NSView"`
+  (`window::NATIVE_VIEW`).
 
 ## Why raw bindings, and why not `vst3-host`
 
@@ -49,9 +81,9 @@ obligation. Most advice online predates this and should be disregarded.
 | File | Responsibility |
 |---|---|
 | `mod.rs` | `scan_catalog()` — VST3's single entry point into the shared catalog. |
-| `module.rs` | `Vst3Module` (a loaded bundle + its `IPluginFactory`), `with_module` (load, use, unload), `load_module`. Only ever runs in a scan child. |
-| `child.rs` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. |
-| `cache.rs` | `ScanCache` — the on-disk, mtime-keyed record of what each bundle yielded, so a cold scan happens once per plugin install rather than once per launch. |
+| `module/` | `Vst3Module` (a loaded module + its `IPluginFactory`), `with_module` (load, use, unload; the scan), `cached_module` (load and keep; instantiation), `module_file` (the file holding a bundle's code, the cache's key), `windows_dll` (both Windows layouts). The loading itself is per-OS: `macos.rs` (`CFBundle`, `bundleEntry`/`bundleExit`), `windows.rs` (`LoadLibraryExW`, `InitDll`/`ExitDll`). |
+| `child/` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup is per-OS: `macos.rs` (out of the Dock), `windows.rs` (no console, no crash dialog, OLE). |
+| `cache.rs` | `ScanCache` — the on-disk record of what each bundle yielded, keyed by its code's mtime and size, so a cold scan happens once per plugin install rather than once per launch. |
 | `discovery.rs` | `scan_catalog()` (cache-or-spawn per bundle), `classes_in_bundle` (the child's actual work), the three-tier `getClassInfo*` fallback, the instrument filter, `uid_to_hex` / `uid_from_hex`. |
 | `component.rs` | `load()` — the COM lifecycle from a class id to an activated plugin — plus `LoadedPlugin`/`MainThreadHalf`, controller acquisition, connection-point wiring, and bus configuration. |
 | `host.rs` | The COM objects handed *to* a plugin: `Vst3Host` (`IHostApplication`, including `createInstance`), `ComponentHandler`, `HostEventList` (`IEventList`). |
@@ -228,9 +260,15 @@ thread — which is free — writes the class list as JSON, and exits.
 ### The cache
 
 `ScanCache` (`vst3-catalog-cache.json` in the platform cache directory,
-`paths::cache_dir()`, e.g. `~/Library/Caches/stev/`) records what each bundle yielded, keyed by the bundle
-directory's **modification time**. An unchanged bundle is never rescanned;
-updating or reinstalling one invalidates just that entry. Measured on a
+`paths::cache_dir()`, e.g. `~/Library/Caches/stev/`) records what each bundle yielded, keyed by the
+**modification time and size of the file holding its code** (`module_file`: the
+macOS executable in `Contents/MacOS`, the Windows DLL). An unchanged bundle is
+never rescanned; updating or reinstalling one invalidates just that entry. Not
+the bundle folder's time, which it once was: on NTFS a folder's time changes
+only when an entry directly in it does, so an installer overwriting the DLL in
+place would leave a folder key stale (`630` decision 12). A bundle whose code
+can't be found falls back to the folder, so its failed scan is still
+remembered. Measured on a
 20-bundle collection: **cold 3.5 s, warm 60 ms.**
 
 Three things are deliberately cached that might look like they need not be:

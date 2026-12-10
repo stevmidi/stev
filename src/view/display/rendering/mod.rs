@@ -37,7 +37,7 @@ use egui::{
 
 use super::state::scrolled_offset;
 use super::*;
-#[cfg(plugin_host)]
+#[cfg(all(plugin_host, unix))]
 use crate::core::agent::remove_socket;
 use crate::core::audio::meter::{ChannelLevel, amplitude_db};
 use crate::core::config::MAX_TRACKS;
@@ -1987,7 +1987,8 @@ impl eframe::App for Display {
             staging.leak();
         }
         // Nothing listens once the process is gone (`360-mcp-server.md`
-        // decision 5).
+        // decision 5). The agent bridge is Unix-only.
+        #[cfg(unix)]
         remove_socket();
         // `_exit` flushes nothing, so anything still buffered goes now.
         let _ = std::io::stdout().flush();

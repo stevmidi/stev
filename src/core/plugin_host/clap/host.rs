@@ -40,6 +40,7 @@ use clack_extensions::thread_check::{HostThreadCheck, HostThreadCheckImpl};
 use clack_extensions::timer::{HostTimer, HostTimerImpl, PluginTimer, TimerId};
 use clack_host::prelude::*;
 use log::debug;
+#[cfg(target_os = "macos")]
 use objc2::MainThreadMarker;
 
 use crate::core::audio::is_audio_thread;
@@ -224,9 +225,22 @@ impl HostParamsImplShared for ClapHostShared {
     }
 }
 
+/// Whether this is the process's main thread, for CLAP's thread check.
+#[cfg(target_os = "macos")]
+fn is_main_thread() -> bool {
+    MainThreadMarker::new().is_some()
+}
+
+/// Whether this is the process's main thread, for CLAP's thread check. The
+/// standard library names the thread `main` runs on `"main"`, and no other.
+#[cfg(target_os = "windows")]
+fn is_main_thread() -> bool {
+    std::thread::current().name() == Some("main")
+}
+
 impl HostThreadCheckImpl for ClapHostShared {
     fn is_main_thread(&self) -> bool {
-        MainThreadMarker::new().is_some()
+        is_main_thread()
     }
 
     fn is_audio_thread(&self) -> bool {
