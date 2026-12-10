@@ -114,6 +114,32 @@ impl fmt::Display for SmfError {
 /// read as far as it goes, and a track without an end-of-track ends at its
 /// last event.
 pub(crate) fn read_smf(bytes: &[u8]) -> Result<SmfContents, SmfError> {
+    let (division, chunks) = tracks(bytes)?;
+    let ticks_per_beat = i64::from(division);
+    let rescale = |tick: u32| -> i32 {
+        let scaled = (i64::from(tick) * i64::from(PPQN) + ticks_per_beat / 2) / ticks_per_beat;
+        scaled.min(i64::from(i32::MAX)) as i32
+    };
+
+    let mut events = Vec::new();
+    let mut end_tick = 0;
+    for chunk in chunks {
+        let track_end = read_track(
+            chunk,
+            |tick, message| events.push(Event::new(rescale(tick), 0, message)),
+            |_, _| {},
+        )?;
+        end_tick = end_tick.max(rescale(track_end));
+    }
+
+    // Stable, so each track's own order survives on a shared tick.
+    events.sort_by_key(Event::tick);
+    Ok(SmfContents { events, end_tick })
+}
+
+/// A Standard MIDI File's ticks per beat (at least 1) and the body of each
+/// of its `MTrk` chunks, in file order; unknown chunks are skipped.
+pub(super) fn tracks(bytes: &[u8]) -> Result<(u16, Vec<&[u8]>), SmfError> {
     let mut reader = ByteReader::new(bytes);
     if reader.take(4) != Some(b"MThd") {
         return Err(SmfError::NotMidi);
@@ -127,34 +153,25 @@ pub(crate) fn read_smf(bytes: &[u8]) -> Result<SmfContents, SmfError> {
     if division & 0x8000 != 0 {
         return Err(SmfError::SmpteTiming);
     }
-    let ticks_per_beat = i64::from(division.max(1));
-    let rescale = |tick: u32| -> i32 {
-        let scaled = (i64::from(tick) * i64::from(PPQN) + ticks_per_beat / 2) / ticks_per_beat;
-        scaled.min(i64::from(i32::MAX)) as i32
-    };
-
-    let mut events = Vec::new();
-    let mut end_tick = 0;
+    let mut chunks = Vec::new();
     while let (Some(kind), Some(len)) = (reader.take(4), reader.u32()) {
         let chunk = reader.take_up_to(len as usize);
-        if kind != b"MTrk" {
-            continue;
+        if kind == b"MTrk" {
+            chunks.push(chunk);
         }
-        let track_end = read_track(chunk, |tick, message| {
-            events.push(Event::new(rescale(tick), 0, message));
-        })?;
-        end_tick = end_tick.max(rescale(track_end));
     }
-
-    // Stable, so each track's own order survives on a shared tick.
-    events.sort_by_key(Event::tick);
-    Ok(SmfContents { events, end_tick })
+    Ok((division.max(1), chunks))
 }
 
 /// Walks one `MTrk` chunk's body, handing each channel message (with its
-/// absolute file tick) to `emit`. Returns the track's end tick: its
-/// end-of-track meta, or its last event without one.
-fn read_track(chunk: &[u8], mut emit: impl FnMut(u32, Vec<u8>)) -> Result<u32, SmfError> {
+/// absolute file tick) to `emit` and each tempo change (µs per beat) to
+/// `on_tempo`. Returns the track's end tick: its end-of-track meta, or its
+/// last event without one.
+pub(super) fn read_track(
+    chunk: &[u8],
+    mut emit: impl FnMut(u32, Vec<u8>),
+    mut on_tempo: impl FnMut(u32, u32),
+) -> Result<u32, SmfError> {
     let mut reader = ByteReader::new(chunk);
     let mut tick: u32 = 0;
     let mut running_status: Option<u8> = None;
@@ -180,9 +197,11 @@ fn read_track(chunk: &[u8], mut emit: impl FnMut(u32, Vec<u8>)) -> Result<u32, S
                 let (Some(kind), Some(len)) = (reader.byte(), reader.vlq()) else {
                     break;
                 };
-                reader.take_up_to(len as usize);
-                if kind == 0x2F {
-                    return Ok(tick);
+                let data = reader.take_up_to(len as usize);
+                match (kind, data) {
+                    (0x2F, _) => return Ok(tick),
+                    (0x51, &[a, b, c]) => on_tempo(tick, u32::from_be_bytes([0, a, b, c])),
+                    _ => {}
                 }
             }
             0xF0 | 0xF7 => {
@@ -557,6 +576,28 @@ mod tests {
             ]
         );
         assert_eq!(end, PPQN * 5 / 2);
+    }
+
+    #[test]
+    fn tempo_changes_reach_on_tempo_at_their_file_ticks() {
+        // 500 000 µs at tick 0, a note, then 400 000 µs at tick 96.
+        let track = [
+            0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20, 0x00, 0x90, 60, 100, 0x60, 0xFF, 0x51, 0x03,
+            0x06, 0x1A, 0x80, 0x00, 0xFF, 0x2F, 0x00,
+        ];
+        let file = smf(0, 96, &[&track]);
+        let (division, chunks) = tracks(&file).unwrap();
+        assert_eq!((division, chunks.len()), (96, 1));
+        let mut tempos = Vec::new();
+        let mut notes = 0;
+        read_track(
+            chunks[0],
+            |_, _| notes += 1,
+            |tick, us| tempos.push((tick, us)),
+        )
+        .unwrap();
+        assert_eq!(tempos, vec![(0, 500_000), (96, 400_000)]);
+        assert_eq!(notes, 1);
     }
 
     #[test]

@@ -81,7 +81,7 @@ const LOOPBACK_GAP: Duration = Duration::from_millis(25);
 /// so nothing still queued in `"midiout"` is lost to the shutdown.
 const DRAIN: Duration = Duration::from_millis(200);
 /// One millisecond, the "late" threshold in the report.
-const ONE_MS_NANOS: i64 = 1_000_000;
+pub(crate) const ONE_MS_NANOS: i64 = 1_000_000;
 
 /// A loopback input connection, collecting `(arrival, sequence)` stamps.
 type LoopbackInput = MidiInputConnection<Vec<(Instant, u32)>>;
@@ -213,7 +213,7 @@ fn request_timer_resolution() -> &'static str {
 
 /// Percentiles and counts over one set of nanosecond samples.
 #[derive(Debug, PartialEq)]
-struct Summary {
+pub(crate) struct Summary {
     /// Number of samples.
     count: usize,
     /// Arithmetic mean.
@@ -239,7 +239,7 @@ fn percentile(sorted: &[i64], p: f64) -> i64 {
 
 /// Summarises `samples` (sorting them in place), counting those above `over`.
 /// `None` when there are none.
-fn summarize(samples: &mut [i64], over: i64) -> Option<Summary> {
+pub(crate) fn summarize(samples: &mut [i64], over: i64) -> Option<Summary> {
     if samples.is_empty() {
         return None;
     }
@@ -469,6 +469,17 @@ fn lateness(deadlines: &[Instant], arrivals: &[(Instant, u32)]) -> (Vec<i64>, us
     (late, lost)
 }
 
+/// The table's header line, over [`row`]s.
+pub(crate) fn header() -> String {
+    cells(
+        "µs",
+        [
+            "count", "mean", "p50", "p99", "p99.9", "max", ">1ms", "lost",
+        ]
+        .map(String::from),
+    )
+}
+
 /// One report line in the table's column layout.
 fn cells(label: &str, values: [String; 8]) -> String {
     let [count, mean, p50, p99, p999, max, over, lost] = values;
@@ -478,7 +489,7 @@ fn cells(label: &str, values: [String; 8]) -> String {
 }
 
 /// One report row: the label, then the summary in microseconds.
-fn row(label: &str, summary: Option<Summary>, lost: Option<usize>) -> String {
+pub(crate) fn row(label: &str, summary: Option<Summary>, lost: Option<usize>) -> String {
     let Some(s) = summary else {
         return format!("{label:<16}no samples");
     };
@@ -593,16 +604,7 @@ fn timing_probe() {
     {
         println!("warning [{thread}]: {msg}");
     }
-    println!(
-        "{}",
-        cells(
-            "µs",
-            [
-                "count", "mean", "p50", "p99", "p99.9", "max", ">1ms", "lost"
-            ]
-            .map(String::from)
-        )
-    );
+    println!("{}", header());
     println!(
         "{}",
         row("clock gap", summarize(&mut gaps, clock_over), None)

@@ -14,6 +14,8 @@ mod action;
 mod dto;
 mod fingerprint;
 mod format;
+#[cfg(test)]
+mod midi_timing;
 mod recent;
 mod recovery;
 #[cfg(test)]

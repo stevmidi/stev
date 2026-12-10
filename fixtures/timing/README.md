@@ -42,6 +42,33 @@ compare. Steady 16ths should sound like a machine; a hat that drifts or
 stumbles now and then is what to listen for. A constant lag is the cable
 and the DAW's buffer, not Stev.
 
+## Measuring what arrived
+
+To put numbers on what you hear, record Stev into the DAW and read the
+recording back:
+
+1. In the DAW, record **1 Steady 16ths** from Stev into a MIDI clip: one
+   continuous take of a minute or more, with any input or record quantize
+   off. A stop and a start in the middle breaks the pulse.
+2. Set the DAW's tempo as high as it goes while recording (it doesn't
+   affect Stev): a `.mid` stores times in ticks of the DAW's tempo, and at
+   120 BPM and 960 ticks a beat a tick is 0.52 ms, too coarse for
+   sub-millisecond jitter. The report prints the file's resolution.
+3. Export the clip as a `.mid` and run, on the machine holding it:
+
+   ```sh
+   STEV_MIDI_FILE=path/to/take.mid cargo test --release midi_timing -- --ignored --nocapture
+   ```
+
+A DAW exports every track of its project; the one holding the hats is
+measured and the empty ones are skipped (if several hold the note, it names
+them and `STEV_MIDI_TRACK` picks one). It fits a steady grid to the hats
+(note 42; `STEV_MIDI_NOTE` picks another) and reports how far each landed from it and how far each gap was
+from the step, in the probe's table. The DAW's own tempo and the two
+machines' clocks don't matter: the grid's step is fitted from the notes.
+It measures the whole path, Stev to the cable to the recording computer's
+input, so the recording computer's MIDI input is in the figures too.
+
 Run the timing probe's loopback before moving the cable: it needs the same
 interface with its Out plugged into its own In (`docs/260-porting.md`).
 
