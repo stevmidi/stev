@@ -104,6 +104,7 @@ In this order, each measured with the probe:
   ```
 
   Then the same four with the interface looped back: `$env:STEV_PROBE_OUT = "UM-ONE"` and `$env:STEV_PROBE_IN = "UM-ONE"` (any substring of the port names; a missing port panics with the name it looked for). Check each report's `priority:` line says both threads were raised. `Remove-Item Env:NAME` clears a variable.
+- **By ear, in the app:** `fixtures/timing/` holds three MIDI Out-only projects (steady 16ths on drums, chords under a 32nd arpeggio, eight tracks sounding together), written by `src/core/project/timing_projects.rs`, with a README on using them: through a USB MIDI interface into a trusted DAW on a second computer, listening for evenness, window in front and minimised. They are the in-app check of what the probe measures. The built-in *Microsoft GS Wavetable Synth* plays them with no setup, but adds a delay and unsteadiness of its own, so it answers the smoke test's question, not the timing one.
 - **The baseline**, filled in from the runs:
 
   | Machine | Load | Clock mean / p99 / max | `midiout` recorder p99 / max | Loopback p99 / max |

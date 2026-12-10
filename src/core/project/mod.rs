@@ -23,6 +23,8 @@ mod staged;
 mod storage;
 #[cfg(test)]
 mod stress;
+#[cfg(test)]
+mod timing_projects;
 mod writer;
 
 pub(crate) use action::ProjectAction;
