@@ -45,9 +45,9 @@ a track can load and play a VST3 there. What differs from macOS:
   The app's quit ends the same way (`exit_without_destructors`).
 - **The enum constants are `i32`**, where macOS's are `u32` (MSVC makes a C
   enum an `int`). The casts that fit them to the API are needed on one OS and
-  no-ops on the other, so `vst3/` allows `clippy::unnecessary_cast` on
-  Windows, and the `ProcessContext` flags have typed `u32` copies
-  (`voice.rs`, `state_flags`).
+  no-ops on the other, so they all live in `vst3/enums.rs`: typed copies of
+  every constant the host uses (`int32`, and `u32` for the `ProcessContext`
+  flags), the one file that allows `clippy::unnecessary_cast`.
 - **No editor yet**: `PluginWindow` on Windows can't be constructed until
   phase 2, so `v` logs and opens nothing, and the plugin keeps playing. The
   VST3 view asks for `"HWND"` where macOS asks for `"NSView"`
@@ -85,6 +85,7 @@ obligation. Most advice online predates this and should be disregarded.
 | `child/` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup is per-OS: `macos.rs` (out of the Dock), `windows.rs` (no console, no crash dialog, OLE). |
 | `cache.rs` | `ScanCache` — the on-disk record of what each bundle yielded, keyed by its code's mtime and size, so a cold scan happens once per plugin install rather than once per launch. |
 | `discovery.rs` | `scan_catalog()` (cache-or-spawn per bundle), `classes_in_bundle` (the child's actual work), the three-tier `getClassInfo*` fallback, the instrument filter, `uid_to_hex` / `uid_from_hex`. |
+| `enums.rs` | The C-enum constants the host uses (bus directions and media types, process modes, the sample size, the `ProcessContext` flags) at the type the API takes; the one place their per-OS cast lives. |
 | `component.rs` | `load()` — the COM lifecycle from a class id to an activated plugin — plus `LoadedPlugin`/`MainThreadHalf`, controller acquisition, connection-point wiring, and bus configuration. |
 | `host.rs` | The COM objects handed *to* a plugin: `Vst3Host` (`IHostApplication`, including `createInstance`), `ComponentHandler`, `HostEventList` (`IEventList`). |
 | `params.rs` | The UI→processor parameter bridge: `ParamSender`/`ParamReceiver` over an `rtrb` ring, and the `IParameterChanges` / `IParamValueQueue` the plugin reads. |

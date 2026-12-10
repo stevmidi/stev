@@ -18,10 +18,6 @@ use std::ptr::null_mut;
 
 use vst3::ComPtr;
 use vst3::ComWrapper;
-use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::{
-    kCycleActive, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid,
-};
-use vst3::Steinberg::Vst::SymbolicSampleSizes_::kSample32;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0, IAudioProcessor, IAudioProcessorTrait, IEventList,
     IParameterChanges, ProcessContext, ProcessData,
@@ -41,10 +37,13 @@ use crate::core::time::ticks_to_beats_f64;
 use crate::models::knobs::ParamId;
 
 use super::component::process_mode;
+use super::enums::SAMPLE_32;
+use super::enums::state_flags::{
+    CYCLE_ACTIVE, PLAYING, PROJECT_TIME_MUSIC_VALID, TEMPO_VALID, TIME_SIG_VALID,
+};
 use super::events::{MidiMap, Translated, displaced_note_off, translate};
 use super::host::HostEventList;
 use super::params::ParamReceiver;
-use state_flags::{CYCLE_ACTIVE, PLAYING, PROJECT_TIME_MUSIC_VALID, TEMPO_VALID, TIME_SIG_VALID};
 
 /// Most audio buses a voice can hand `process` in one direction. Generous for
 /// an instrument: multi-out samplers top out around 16 stereo buses.
@@ -239,7 +238,7 @@ impl InstrumentVoice for Vst3Voice {
 
         let mut data = ProcessData {
             processMode: process_mode(self.setup.mode),
-            symbolicSampleSize: kSample32 as i32,
+            symbolicSampleSize: SAMPLE_32,
             numSamples: frames as i32,
             numInputs: num_inputs as i32,
             numOutputs: num_outputs as i32,
@@ -381,25 +380,6 @@ fn fill_buses(
     bufs.len().min(buses.len())
 }
 
-/// The `ProcessContext::state` flags as the field holds them, `u32`. The
-/// bindings type the enum `u32` on macOS and `i32` on Windows (MSVC makes a C
-/// enum an `int`); every flag is a small positive bit, so the cast is exact.
-#[allow(clippy::unnecessary_cast)]
-mod state_flags {
-    use super::{kCycleActive, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid};
-
-    /// `kPlaying`: the transport is running.
-    pub(super) const PLAYING: u32 = kPlaying as u32;
-    /// `kCycleActive`: the loop is on.
-    pub(super) const CYCLE_ACTIVE: u32 = kCycleActive as u32;
-    /// `kTempoValid`: `tempo` is filled in.
-    pub(super) const TEMPO_VALID: u32 = kTempoValid as u32;
-    /// `kTimeSigValid`: the time signature is filled in.
-    pub(super) const TIME_SIG_VALID: u32 = kTimeSigValid as u32;
-    /// `kProjectTimeMusicValid`: `projectTimeMusic` is filled in.
-    pub(super) const PROJECT_TIME_MUSIC_VALID: u32 = kProjectTimeMusicValid as u32;
-}
-
 /// Builds the VST3 transport context for a block, from the format-neutral
 /// snapshot the mixer took. 4/4 is assumed, matching the rest of the app.
 ///
@@ -451,11 +431,12 @@ fn may_sleep(silent_samples: u64, tail_samples: u32) -> bool {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use vst3::Steinberg::Vst::ProcessModes_::{kOffline, kRealtime};
     use vst3::Steinberg::Vst::{
         BusDirection, IAudioProcessorTrait, IEventListTrait, ProcessSetup, SpeakerArrangement,
     };
     use vst3::Steinberg::{TBool, int32, tresult, uint32};
+
+    use crate::core::plugin_host::vst3::enums::{OFFLINE, REALTIME};
     use vst3::{Class, ComRef};
 
     use super::*;
@@ -601,10 +582,7 @@ mod tests {
         };
         voice.reactivated(offline, 0);
         run_block(&mut voice);
-        assert_eq!(
-            *modes.lock().unwrap(),
-            vec![kRealtime as i32, kOffline as i32]
-        );
+        assert_eq!(*modes.lock().unwrap(), vec![REALTIME, OFFLINE]);
     }
 
     #[test]

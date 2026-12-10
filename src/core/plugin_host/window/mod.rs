@@ -51,13 +51,11 @@ use windows::app_active;
 /// The kind of native view a plugin's editor is parented into, by the name
 /// the plugin APIs give it: VST3's platform type (`kPlatformTypeNSView`,
 /// `kPlatformTypeHWND`) is literally this string.
-#[cfg(target_os = "macos")]
-pub(super) const NATIVE_VIEW: &CStr = c"NSView";
-/// The kind of native view a plugin's editor is parented into, by the name
-/// the plugin APIs give it: VST3's platform type (`kPlatformTypeNSView`,
-/// `kPlatformTypeHWND`) is literally this string.
-#[cfg(target_os = "windows")]
-pub(super) const NATIVE_VIEW: &CStr = c"HWND";
+pub(super) const NATIVE_VIEW: &CStr = if cfg!(target_os = "macos") {
+    c"NSView"
+} else {
+    c"HWND"
+};
 
 /// Editor content size for a plugin that does not report one — the same for
 /// every format, so an unreporting plugin opens the same size whichever it is.

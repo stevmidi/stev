@@ -242,18 +242,11 @@ mod tests {
     use std::fs;
 
     use super::*;
-
-    /// A fresh, empty folder under the temp dir for one test.
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("stev-vst3-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use crate::core::paths::scratch_dir;
 
     #[test]
     fn a_bundle_folder_resolves_to_its_x86_64_dll() {
-        let root = scratch("bundle-layout");
+        let root = scratch_dir("vst3-bundle-layout");
         let bundle = root.join("Spire.vst3");
         let arch = bundle.join("Contents").join(WINDOWS_ARCH_DIR);
         fs::create_dir_all(&arch).unwrap();
@@ -264,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_single_file_vst3_is_the_dll_itself() {
-        let root = scratch("single-file");
+        let root = scratch_dir("vst3-single-file");
         let dll = root.join("Old.vst3");
         fs::write(&dll, b"").unwrap();
         assert_eq!(windows_dll(&dll), Some(dll.clone()));
@@ -273,7 +266,7 @@ mod tests {
 
     #[test]
     fn a_renamed_bundle_folder_falls_back_to_its_one_dll() {
-        let root = scratch("renamed");
+        let root = scratch_dir("vst3-renamed");
         let bundle = root.join("Renamed.vst3");
         let arch = bundle.join("Contents").join(WINDOWS_ARCH_DIR);
         fs::create_dir_all(&arch).unwrap();
@@ -284,7 +277,7 @@ mod tests {
 
     #[test]
     fn a_macos_bundle_resolves_to_its_executable() {
-        let root = scratch("macos-exe");
+        let root = scratch_dir("vst3-macos-exe");
         let bundle = root.join("Repro-5.vst3");
         let dir = bundle.join("Contents").join("MacOS");
         fs::create_dir_all(&dir).unwrap();
@@ -300,7 +293,7 @@ mod tests {
 
     #[test]
     fn a_bundle_folder_without_an_x86_64_dll_has_none() {
-        let root = scratch("no-arch");
+        let root = scratch_dir("vst3-no-arch");
         let bundle = root.join("ArmOnly.vst3");
         fs::create_dir_all(bundle.join("Contents").join("arm64-win")).unwrap();
         assert_eq!(windows_dll(&bundle), None);

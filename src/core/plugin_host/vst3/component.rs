@@ -20,12 +20,6 @@ use std::sync::{Arc, OnceLock};
 
 use log::warn;
 use vst3::Steinberg::Vst::{
-    BusDirections_::{kInput, kOutput},
-    MediaTypes_::{kAudio, kEvent},
-    ProcessModes_::{kOffline, kRealtime},
-    SymbolicSampleSizes_::kSample32,
-};
-use vst3::Steinberg::Vst::{
     IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentTrait, IConnectionPoint,
     IConnectionPointTrait, IEditController, IEditControllerTrait, IHostApplication, IMidiMapping,
     ParamID, ParameterInfo, ProcessSetup, SpeakerArrangement,
@@ -40,6 +34,7 @@ use crate::core::plugin_host::editor::ParameterInfo as KnobParameter;
 use crate::core::plugin_host::voice::{Activation, ProcessMode};
 
 use super::discovery::uid_from_hex;
+use super::enums::{AUDIO, EVENT, INPUT, OFFLINE, OUTPUT, REALTIME, SAMPLE_32};
 use super::events::MidiMap;
 use super::host::HostObjects;
 use super::module::cached_module;
@@ -211,8 +206,8 @@ pub(super) fn load(
 /// `ProcessData` alike: the two must agree.
 pub(super) fn process_mode(mode: ProcessMode) -> int32 {
     match mode {
-        ProcessMode::Realtime => kRealtime as int32,
-        ProcessMode::Offline => kOffline as int32,
+        ProcessMode::Realtime => REALTIME,
+        ProcessMode::Offline => OFFLINE,
     }
 }
 
@@ -239,7 +234,7 @@ unsafe fn activate(
     let set_up = |mode| {
         let mut setup = ProcessSetup {
             processMode: process_mode(mode),
-            symbolicSampleSize: kSample32 as int32,
+            symbolicSampleSize: SAMPLE_32,
             maxSamplesPerBlock: max_frames as int32,
             sampleRate: sample_rate,
         };
@@ -415,8 +410,8 @@ unsafe fn configure_buses(
     // from the plugin's own reported bus count, and every out-parameter is a
     // local of the matching type.
     unsafe {
-        let mut inputs = bus_arrangements(component, kInput as i32);
-        let mut outputs = bus_arrangements(component, kOutput as i32);
+        let mut inputs = bus_arrangements(component, INPUT);
+        let mut outputs = bus_arrangements(component, OUTPUT);
         processor.setBusArrangements(
             inputs.as_mut_ptr(),
             inputs.len() as int32,
@@ -425,10 +420,10 @@ unsafe fn configure_buses(
         );
 
         for (media, dir) in [
-            (kAudio as i32, kInput as i32),
-            (kAudio as i32, kOutput as i32),
-            (kEvent as i32, kInput as i32),
-            (kEvent as i32, kOutput as i32),
+            (AUDIO, INPUT),
+            (AUDIO, OUTPUT),
+            (EVENT, INPUT),
+            (EVENT, OUTPUT),
         ] {
             for index in 0..component.getBusCount(media, dir) {
                 component.activateBus(media, dir, index, 1);
@@ -436,8 +431,8 @@ unsafe fn configure_buses(
         }
 
         AudioIoLayout::new(
-            channel_counts(component, kInput as i32),
-            channel_counts(component, kOutput as i32),
+            channel_counts(component, INPUT),
+            channel_counts(component, OUTPUT),
         )
     }
 }
@@ -465,10 +460,10 @@ unsafe fn channel_counts(component: &ComPtr<IComponent>, dir: int32) -> Vec<u16>
     // SAFETY: the caller guarantees a live component; indices come from its own
     // `getBusCount`, and `info` is a local of the matching type.
     unsafe {
-        (0..component.getBusCount(kAudio as i32, dir))
+        (0..component.getBusCount(AUDIO, dir))
             .map(|index| {
                 let mut info = std::mem::zeroed();
-                if component.getBusInfo(kAudio as i32, dir, index, &mut info) == kResultOk {
+                if component.getBusInfo(AUDIO, dir, index, &mut info) == kResultOk {
                     info.channelCount.clamp(0, i32::from(u16::MAX)) as u16
                 } else {
                     0

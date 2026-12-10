@@ -19,16 +19,12 @@
 //!
 //! See `docs/180-vst3-host.md`.
 
-// The bindings type a C enum's constants `u32` on macOS and `i32` on Windows,
-// where MSVC makes every C enum an `int`. The casts that fit them to the
-// `int32` the API takes are needed on macOS and are no-ops on Windows.
-#![cfg_attr(target_os = "windows", allow(clippy::unnecessary_cast))]
-
 mod cache;
 pub(crate) mod child;
 mod component;
 mod discovery;
 mod editor;
+mod enums;
 mod events;
 mod host;
 mod message;
