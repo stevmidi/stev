@@ -47,8 +47,9 @@ pub(super) struct CachedClass {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(super) struct CachedBundle {
     /// The bundle's [`Stamp`] when it was scanned: the cache key proper — a
-    /// bundle whose stamp still matches is not rescanned.
-    #[serde(flatten)]
+    /// bundle whose stamp still matches is not rescanned. Nested, not
+    /// `#[serde(flatten)]`: flatten buffers the fields, and serde can't read a
+    /// `u128` back through that buffer, so the whole file would fail to load.
     pub(super) stamp: Stamp,
     /// The instrument classes the bundle exposes. Empty for an effect-only
     /// bundle, which is a perfectly good thing to remember: most installed
@@ -213,6 +214,32 @@ mod tests {
             std::env::temp_dir().join(format!("stev-cache-{}-{tag}.vst3", std::process::id()));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    /// The file is read back whole: a cache that saves but won't load
+    /// rescans every plugin on every launch, with nothing logged.
+    #[test]
+    fn the_cache_file_survives_a_round_trip() {
+        let mut bundles = HashMap::new();
+        bundles.insert(
+            "/plugins/Synth.vst3".to_string(),
+            CachedBundle {
+                stamp: Stamp {
+                    mtime_ns: 1_780_000_000_123_456_789,
+                    size: 12_345,
+                },
+                classes: vec![class("Synth")],
+                failed: false,
+            },
+        );
+        let text = serde_json::to_string_pretty(&CacheFile {
+            version: CACHE_VERSION,
+            bundles: bundles.clone(),
+        })
+        .unwrap();
+        let back: CacheFile = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.version, CACHE_VERSION);
+        assert_eq!(back.bundles, bundles);
     }
 
     #[test]

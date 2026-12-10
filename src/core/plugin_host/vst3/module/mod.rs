@@ -28,6 +28,7 @@ mod macos;
 mod windows;
 
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
@@ -203,7 +204,7 @@ pub(super) fn macos_executable(bundle: &Path) -> Option<PathBuf> {
 
 /// The one file in `dir` that `keep` accepts, or `None` for none or several.
 fn only_file(dir: &Path, keep: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let mut files = std::fs::read_dir(dir)
+    let mut files = fs::read_dir(dir)
         .ok()?
         .flatten()
         .map(|entry| entry.path())
@@ -239,8 +240,6 @@ pub(super) fn windows_dll(bundle: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
     use crate::core::paths::scratch_dir;
 
