@@ -1,0 +1,29 @@
+# powercfg /energy on the Windows 11 laptop (2026-12-10, OS build 26300,
+# plugged in, "Balanced"), a 15 s scan while Stev (windows-timer-res, release)
+# played 1 Steady 16ths with its window minimised. Only the timer-resolution
+# entries are kept; the rest of the report (machine and battery details,
+# USB suspend, CPU use) is left out.
+
+Platform Timer Resolution
+  Current Timer Resolution (100ns units)   10000    (1 ms)
+  Maximum Timer Period (100ns units)       156250   (15.6 ms)
+
+Outstanding Kernel Timer Request
+  "A kernel component or device driver has requested a timer resolution
+  smaller than the platform maximum timer resolution."
+  Requested Period   10000
+  Request Count      3
+
+Outstanding Timer Request (the only program listed)
+  Requested Period          10000
+  Requesting Process Path   ...\Code\Rust\stev\target\release\stev.exe
+
+Timer Request Stack (the module stack behind stev.exe's request)
+  ntdll.dll
+  kernel32.dll
+  stev.exe
+  kernel32.dll
+  ntdll.dll
+
+# Stev holds its 1 ms request while minimised, so the Windows 11 hidden-window
+# opt-out works. The kernel-side requests are not named by the report.
