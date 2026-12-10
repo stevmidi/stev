@@ -159,9 +159,10 @@ impl Log for ProbeLogger {
     fn flush(&self) {}
 }
 
-/// Whether a captured line is a timing thread's priority refusal.
-fn is_refusal(msg: &str) -> bool {
-    msg.starts_with(PRIORITY_REFUSED)
+/// Whether a captured line is a timing thread's priority refusal, which the
+/// priority line reports; any other refusal is listed as a warning.
+fn is_timing_refusal(thread: &str, msg: &str) -> bool {
+    TIMING_THREADS.contains(&thread) && msg.starts_with(PRIORITY_REFUSED)
 }
 
 /// Whether the switch `var` is set to `1`.
@@ -182,7 +183,7 @@ fn priority_line(lines: &[(String, String)], captured: bool) -> String {
         .map(|&name| {
             let refusal = lines
                 .iter()
-                .find(|(thread, msg)| thread == name && is_refusal(msg));
+                .find(|(thread, msg)| thread == name && is_timing_refusal(thread, msg));
             match refusal {
                 Some((_, msg)) => format!("{name} refused ({msg})"),
                 None => format!("{name} raised"),
@@ -573,8 +574,8 @@ fn timing_probe() {
     };
     let clock_over = CLOCK_PERIOD_MS as i64 * ONE_MS_NANOS + ONE_MS_NANOS;
 
-    // `println!`, not the log: the probe is a test, which installs no
-    // logger, and the report on stdout is its whole point.
+    // `println!`, not the log: the report on stdout is the probe's whole
+    // point, and its own logger only captures warnings for it.
     println!();
     println!(
         "timing probe: {OS} {ARCH}, {cores} cores, {secs} s, {}, {}, {timer}, offset {offset_ms} ms",
@@ -586,7 +587,10 @@ fn timing_probe() {
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     println!("{}", priority_line(&lines, captured));
-    for (thread, msg) in lines.iter().filter(|(_, msg)| !is_refusal(msg)) {
+    for (thread, msg) in lines
+        .iter()
+        .filter(|(thread, msg)| !is_timing_refusal(thread, msg))
+    {
         println!("warning [{thread}]: {msg}");
     }
     println!(

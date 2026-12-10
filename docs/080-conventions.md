@@ -14,7 +14,7 @@
 - **Only `debug!` on the audio thread**, and in anything a plugin may call from it (CLAP's log extension, `clap/host.rs`). A line takes the file's lock, and `debug!` doesn't exist in the build that's played. A release-build report from there goes through a lock-free ring to a thread of its own, like the overrun journal (`170`).
 - **A failure that repeats logs once.** Something retried on a timer, or failing per message, warns the first time and stays quiet (or drops to `debug!`) until it changes: a port that won't open is warned once and retried at `debug!` (`midi_watcher.rs`), a burst of failed MIDI sends logs its first failure and its size (`midi_output.rs`), and a wanted port leaving or rejoining the list is logged once each way.
 - **The VST3 scan child installs no logger**: `run_if_scan_child` exits before `logging::init` runs, so a scan never rotates the running app's log away. It reports through its exit status, which the parent logs with the failure.
-- **The one `println!`** is the timing probe's report (`core/timing_probe.rs`): a test, which installs no logger, whose output is its whole point.
+- **The one `println!`** is the timing probe's report (`core/timing_probe.rs`): a test whose output on stdout is its whole point; its own logger only captures warnings for the report.
 
 ## EventHandlers
 
