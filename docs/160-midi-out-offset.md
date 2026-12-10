@@ -32,8 +32,9 @@ measures p99 under 30 µs on an Intel Mac, idle or with every core busy, since
 the precise deadline wait below and the thread's real-time priority
 (`core/thread_priority.rs`); before them, `select!`'s timeout alone was late by
 up to ~1.3 ms idle and ~4.5 ms loaded. On Windows 11 it was up to ~15 ms late
-on the default 15.6 ms timer tick and p99 under 0.5 ms with a 1 ms one, which
-Stev now asks for at start (`260` § The fixes).
+on the default 15.6 ms timer tick; with the 1 ms one Stev now asks for at
+start and a wider precise window, p99 252 µs idle and 18 µs loaded (`260` §
+The fixes).
 
 ## Why it cannot be auto-derived
 
