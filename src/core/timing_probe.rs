@@ -159,16 +159,30 @@ impl Log for ProbeLogger {
     fn flush(&self) {}
 }
 
+/// Whether a captured line is a timing thread's priority refusal.
+fn is_refusal(msg: &str) -> bool {
+    msg.starts_with(PRIORITY_REFUSED)
+}
+
+/// Whether the switch `var` is set to `1`.
+fn flag(var: &str) -> bool {
+    env::var(var).is_ok_and(|v| v == "1")
+}
+
 /// The report's priority line: each timing thread raised, or refused with
 /// its reason. A thread that logged no refusal got its priority, since a
-/// refusal is always logged.
-fn priority_line(lines: &[(String, String)]) -> String {
+/// refusal is always logged; with no capture (`captured` false: another
+/// logger was installed first) the outcome is unknown.
+fn priority_line(lines: &[(String, String)], captured: bool) -> String {
+    if !captured {
+        return "priority: unknown (the probe's logger wasn't installed)".to_string();
+    }
     let outcomes: Vec<String> = TIMING_THREADS
         .iter()
         .map(|&name| {
             let refusal = lines
                 .iter()
-                .find(|(thread, msg)| thread == name && msg.starts_with(PRIORITY_REFUSED));
+                .find(|(thread, msg)| thread == name && is_refusal(msg));
             match refusal {
                 Some((_, msg)) => format!("{name} refused ({msg})"),
                 None => format!("{name} raised"),
@@ -492,16 +506,17 @@ fn timing_probe() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(60);
-    let loaded = env::var(LOAD_VAR).is_ok_and(|v| v == "1");
+    let loaded = flag(LOAD_VAR);
     let mode = ProbeMode::from_env();
     let offset_ms = MIDI_OUT_OFFSET_DEFAULT_MS;
     let cores = thread::available_parallelism().map_or(1, |n| n.get());
     // Before any thread starts, so the timing threads' priority requests and
     // the clock's first sleep are covered.
-    if set_logger(&PROBE_LOGGER).is_ok() {
+    let captured = set_logger(&PROBE_LOGGER).is_ok();
+    if captured {
         set_max_level(LevelFilter::Warn);
     }
-    let timer = if env::var(TIMER_RES_VAR).is_ok_and(|v| v == "1") {
+    let timer = if flag(TIMER_RES_VAR) {
         request_timer_resolution()
     } else {
         "default timer"
@@ -569,13 +584,9 @@ fn timing_probe() {
     let lines = PROBE_LOGGER
         .lines
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    println!("{}", priority_line(&lines));
-    for (thread, msg) in lines
-        .iter()
-        .filter(|(_, msg)| !msg.starts_with(PRIORITY_REFUSED))
-    {
+        .unwrap_or_else(PoisonError::into_inner);
+    println!("{}", priority_line(&lines, captured));
+    for (thread, msg) in lines.iter().filter(|(_, msg)| !is_refusal(msg)) {
         println!("warning [{thread}]: {msg}");
     }
     println!(
@@ -670,15 +681,26 @@ mod tests {
     #[test]
     fn priority_line_reports_each_timing_thread_raised_or_refused() {
         let line = |thread: &str, msg: &str| (thread.to_string(), msg.to_string());
-        assert_eq!(priority_line(&[]), "priority: clock raised, midiout raised");
+        assert_eq!(
+            priority_line(&[], true),
+            "priority: clock raised, midiout raised"
+        );
         let lines = [
             line("clock", "Failed to send MIDI message: gone"),
             line("midiout", &format!("{PRIORITY_REFUSED}: EPERM")),
             line("main", &format!("{PRIORITY_REFUSED}: elsewhere")),
         ];
         assert_eq!(
-            priority_line(&lines),
+            priority_line(&lines, true),
             format!("priority: clock raised, midiout refused ({PRIORITY_REFUSED}: EPERM)")
+        );
+    }
+
+    #[test]
+    fn priority_line_without_a_capture_is_unknown_not_raised() {
+        assert_eq!(
+            priority_line(&[], false),
+            "priority: unknown (the probe's logger wasn't installed)"
         );
     }
 
