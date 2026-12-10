@@ -93,7 +93,6 @@ pub(crate) fn install_editor_keys(repaint_ctx: Arc<OnceLock<egui::Context>>) {
 /// Requests a frame from the eframe render loop, for work queued from outside
 /// its own input pipeline — an intercepted key here, a close-button click on
 /// an editor window. A no-op until [`install_editor_keys`] runs.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) fn wake_ui() {
     REPAINT_CTX.with(|ctx| {
         if let Some(ctx) = ctx.borrow().as_ref().and_then(|c| c.get()) {

@@ -71,7 +71,15 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Com",
     "Win32_System_Ole",
     "Win32_System_Diagnostics_Debug",
+    # The plugin editor's window, owned by eframe's and told the monitor's
+    # scale (decisions 16–18).
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
+    "Win32_Graphics_Gdi",
 ] }
+# eframe's window, which owns the plugin editors' (`core::plugin_host::window`).
+# Already in the tree via eframe/winit, so this pulls no new crates.
+raw-window-handle = "0.6"
 
 # The plugin host's own crates, on the platforms that build it. Cargo's target
 # tables can't read the `plugin_host` cfg, so this OS list must match the one

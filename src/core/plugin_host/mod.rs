@@ -108,6 +108,8 @@ pub(crate) use editor_keys::{install_editor_keys, take_editor_keys};
 pub(crate) use mixer::PluginHostCommand;
 pub(crate) use shutdown::{HostShutdown, exit_without_destructors};
 pub(crate) use vst3::child::run_if_scan_child;
+#[cfg(target_os = "windows")]
+pub(crate) use window::attach_editor_owner;
 
 /// The two halves one loaded plugin splits into: the `Send` voice the mixer
 /// takes and the `!Send` editor the UI keeps. Every format's own `load`

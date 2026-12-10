@@ -26,8 +26,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 ### Added
 
 - Windows (being ported, not yet supported): VST3 instruments load and play,
-  from `C:\Program Files\Common Files\VST3` and the per-user VST3 folder.
-  Their editors don't open yet (`docs/630-windows-vst3-host.md`).
+  from `C:\Program Files\Common Files\VST3` and the per-user VST3 folder,
+  and `v` opens their editors, above the main window and at the monitor's
+  scale (`docs/630-windows-vst3-host.md`).
 
 ### Changed
 

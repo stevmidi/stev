@@ -23,9 +23,11 @@ robustness, but it is not what makes the round-trip work.
 
 ## On Windows
 
-Phase 1 of `630-windows-vst3-host.md` is built, not yet hand-tested: the host
-compiles and runs on Windows 11 (x86-64) through the per-OS files above, and
-a track can load and play a VST3 there. What differs from macOS:
+Phase 1 of `630-windows-vst3-host.md` is built and hand-tested, phase 2 built
+but not yet hand-tested: the host compiles and runs on Windows 11 (x86-64)
+through the per-OS files above, a track can load and play a VST3 there, and
+`v` opens its editor. What
+differs from macOS:
 
 - **A module is a DLL** (`module/windows.rs`), found from either layout
   (`windows_dll`): a bundle folder's `Contents\x86_64-win\Name.vst3`, or a
@@ -48,10 +50,22 @@ a track can load and play a VST3 there. What differs from macOS:
   no-ops on the other, so they all live in `vst3/enums.rs`: typed copies of
   every constant the host uses (`int32`, and `u32` for the `ProcessContext`
   flags), the one file that allows `clippy::unnecessary_cast`.
-- **No editor yet**: `PluginWindow` on Windows can't be constructed until
-  phase 2, so `v` logs and opens nothing, and the plugin keeps playing. The
-  VST3 view asks for `"HWND"` where macOS asks for `"NSView"`
-  (`window::NATIVE_VIEW`).
+- **The editor** is a top-level Win32 window of Stev's own
+  (`window/windows.rs`), owned by eframe's, whose `HWND` the view is attached
+  to as `"HWND"` where macOS says `"NSView"` (`window::NATIVE_VIEW`). The open
+  sequence, both `getSize` calls, `resizeView` answered on the spot, the
+  remembered position and destroy-never-hide are as § The editor. Two steps
+  are Windows' own:
+  - **The view is told its scale.** Windows leaves scaling to the plugin, so
+    `IPlugViewContentScaleSupport::setContentScaleFactor` gets the monitor's
+    scale (DPI / 96) before the size query and `attached`, and again from the
+    pump after `WM_DPICHANGED`, when the window has moved to a monitor with
+    another scale; the window then takes the size `getSize` gives. A plugin
+    without the interface scales itself or not at all. Sizes are pixels both
+    ways from then on, so the editor converts nothing (`window` § the module
+    doc).
+  - **Keys typed into the editor stay there** until phase 3 builds the routes
+    (`editor_keys/windows.rs`).
 
 ## Why raw bindings, and why not `vst3-host`
 

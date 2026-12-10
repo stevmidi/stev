@@ -36,6 +36,8 @@ use crate::core::{
 
 #[cfg(target_os = "macos")]
 use crate::core::midi::port::anchor_coremidi_to_main_thread;
+#[cfg(target_os = "windows")]
+use crate::core::plugin_host::attach_editor_owner;
 #[cfg(plugin_host)]
 use crate::core::plugin_host::{
     install_editor_keys, run_if_scan_child, start_plugin_catalog_scan, start_plugin_host,
@@ -392,6 +394,10 @@ fn main() {
             // `core::plugin_host::editor_keys`.
             #[cfg(plugin_host)]
             install_editor_keys(repaint_ctx.clone());
+            // Plugin editor windows are owned by eframe's, which keeps them
+            // above it (`core::plugin_host::window`).
+            #[cfg(target_os = "windows")]
+            attach_editor_owner(cc);
             // ⌘Q closes the window rather than terminating, so quitting goes
             // through the unsaved-changes check, and About opens the About
             // tab (`view::appkit`).

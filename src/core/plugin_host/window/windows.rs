@@ -1,67 +1,555 @@
-//! The editor window on Windows: not built yet. Phase 2 of
-//! `630-windows-vst3-host.md` makes it a top-level Win32 window owned by
-//! eframe's (decisions 16–18). Until then [`PluginWindow::new`] logs and
-//! returns `None`, so `v` opens no editor and the plugin keeps playing.
+//! The editor window on Windows: a top-level Win32 window of Stev's own,
+//! owned by eframe's, whose client area is the `HWND` the plugin's view is
+//! attached to as a child (`630-windows-vst3-host.md` decisions 16–18). The
+//! policy it carries out is in the parent module.
+//!
+//! - **Its messages need no loop of our own.** The window is created on the
+//!   eframe main thread, and winit's message loop dispatches every window of
+//!   that thread, so [`window_proc`] runs from it.
+//! - **Above the main window by ownership.** Windows keeps an owned window
+//!   above its owner, and hides and shows it with the owner on minimise and
+//!   restore, so [`EditorLevel::Float`] and [`EditorLevel::Normal`] are the
+//!   same thing here. [`EditorLevel::Behind`] drops the ownership while the
+//!   main window shows a dialog, and puts it back after.
+//! - **Sizes are physical pixels.** Windows leaves scaling to the plugin: it
+//!   is told the monitor's scale ([`plugin_scale`], then
+//!   [`PluginWindow::take_scale_change`] when the window moves to a monitor
+//!   with another scale) and speaks pixels from then on, so the window takes
+//!   its content size as pixels too.
+//! - **Positions are the frame's top-left in screen pixels**, the coordinates
+//!   Windows gives a per-monitor DPI aware process. They are only ever handed
+//!   back to [`PluginWindow::new`], which puts them back on a monitor if the
+//!   one they were on has gone.
+//!
+//! Must be created and used on the main thread: the owner is eframe's window,
+//! and a window's messages go to the thread that created it.
 
-use std::convert::Infallible;
+use std::cell::Cell;
 use std::ffi::c_void;
+use std::iter::once;
+use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
 
-use egui::Pos2;
-use log::info;
+use eframe::CreationContext;
+use egui::{Pos2, pos2};
+use log::warn;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    COLOR_WINDOW, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromPoint, MonitorFromWindow,
+};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::UI::HiDpi::{
+    AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_HWNDPARENT,
+    GWLP_USERDATA, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW, RegisterClassExW, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DPICHANGED,
+    WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_OVERLAPPED, WS_SYSMENU,
+};
 
 use super::EditorLevel;
+use crate::core::plugin_host::editor_keys;
 
-/// Whether Stev is the frontmost application. Nothing asks before an editor
-/// window exists, and none does yet.
-pub(super) fn app_active() -> bool {
-    false
+/// The editor window's style: a title bar with a close button, no resizable
+/// frame (issue #8's decision) and no minimise button (an owned window goes
+/// with its owner). `WS_CLIPCHILDREN` keeps the frame from painting over the
+/// plugin's view.
+const STYLE: WINDOW_STYLE = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
+/// No extended style: an owned window has no taskbar button of its own.
+const EX_STYLE: WINDOW_EX_STYLE = 0;
+
+thread_local! {
+    /// (main thread) eframe's window, which every editor window is owned by.
+    /// Null until [`attach_editor_owner`] runs.
+    static OWNER: Cell<HWND> = const { Cell::new(null_mut()) };
 }
 
-/// The editor window, which can't exist yet: the type is uninhabited, so every
-/// method below is unreachable by construction.
-pub(in crate::core::plugin_host) struct PluginWindow(Infallible);
+/// Records eframe's window as the owner of the editor windows to come. Call
+/// once, from the `eframe::run_native` creation closure.
+pub(crate) fn attach_editor_owner(cc: &CreationContext<'_>) {
+    match cc.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(handle)) => OWNER.set(handle.hwnd.get() as HWND),
+        _ => warn!("plugin host: no Win32 main window, so editors will not stay above it"),
+    }
+}
+
+/// Whether Stev is the foreground application: the foreground window belongs
+/// to this process.
+pub(super) fn app_active() -> bool {
+    let mut pid = 0;
+    // SAFETY: plain Win32 queries; a null foreground window gives pid 0.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        !foreground.is_null()
+            && GetWindowThreadProcessId(foreground, &mut pid) != 0
+            && pid == GetCurrentProcessId()
+    }
+}
+
+/// The scale to tell a plugin before its view is attached: that of the
+/// monitor the editor will open on, the one under `top_left` or else the main
+/// window's.
+pub(in crate::core::plugin_host) fn plugin_scale(top_left: Option<Pos2>) -> Option<f64> {
+    Some(scale_for_dpi(monitor_dpi(target_monitor(top_left))))
+}
+
+/// The per-window state [`window_proc`] writes and the [`PluginWindow`]
+/// reads, boxed so its address is stable for `GWLP_USERDATA`.
+struct WindowState {
+    /// The close button (or Alt+F4) was used since the last
+    /// [`PluginWindow::take_closed`].
+    close_requested: Cell<bool>,
+    /// The window's DPI, as `WM_DPICHANGED` last reported it.
+    dpi: Cell<u32>,
+    /// The DPI changed since the last [`PluginWindow::take_scale_change`].
+    dpi_changed: Cell<bool>,
+}
+
+/// The editor window's procedure. The close button only records a request:
+/// the editor's `pump` tears the plugin's view down while the window is still
+/// on screen, then drops the window, which destroys it (as on macOS, so a
+/// slow plugin doesn't tear down behind an invisible window). A DPI change is
+/// recorded for the pump too, which tells the plugin; the window keeps its
+/// size until the plugin asks for its new one.
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: `GWLP_USERDATA` is either null (before `new` sets it, after
+    // `drop` clears it) or the `WindowState` the `PluginWindow` owns, which
+    // outlives the window.
+    let state = unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const WindowState).as_ref() };
+    if let Some(state) = state {
+        match msg {
+            WM_CLOSE => {
+                state.close_requested.set(true);
+                // The click arrived in a window eframe never hears about, so
+                // nothing else would run the pump that acts on it.
+                editor_keys::wake_ui();
+                return 0;
+            }
+            WM_DPICHANGED => {
+                // The new DPI is in the low word (x and y are always equal).
+                state.dpi.set(u32::from(wparam as u16));
+                state.dpi_changed.set(true);
+                editor_keys::wake_ui();
+                return 0;
+            }
+            _ => {}
+        }
+    }
+    // SAFETY: the message as it came in.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Owns a native window for the plugin's embedded editor view.
+pub(in crate::core::plugin_host) struct PluginWindow {
+    /// The window the plugin's view is a child of.
+    hwnd: HWND,
+    /// eframe's window, the owner, or null without one.
+    owner: HWND,
+    /// What [`window_proc`] records; `hwnd`'s `GWLP_USERDATA` points here.
+    state: Box<WindowState>,
+    /// Last level applied by [`set_level`](Self::set_level), so the per-frame
+    /// pump only calls into Win32 when it changes.
+    level: Cell<EditorLevel>,
+    /// No position was given: centre the window over the main one when it is
+    /// first shown, at whatever size the plugin has settled on by then.
+    centre_on_show: Cell<bool>,
+}
 
 impl PluginWindow {
-    /// Logs that editors aren't there yet on Windows, and makes no window.
+    /// Creates a hidden window with a `width × height` client area in
+    /// pixels. Call [`show`](Self::show) once the plugin's view is attached.
+    ///
+    /// `top_left` reopens the window where the user last left it (from
+    /// [`frame_top_left`](Self::frame_top_left) before the previous teardown),
+    /// moved onto a monitor if it is no longer on one; `None` centres it over
+    /// the main window when shown.
     pub(in crate::core::plugin_host) fn new(
         title: &str,
-        _width: f64,
-        _height: f64,
-        _top_left: Option<Pos2>,
+        width: f64,
+        height: f64,
+        top_left: Option<Pos2>,
     ) -> Option<Self> {
-        info!(
-            "plugin host: no editor for {title} yet, editors on Windows come with docs/630 phase 2"
-        );
-        None
+        let class = window_class()?;
+        let owner = OWNER.get();
+        let monitor = target_monitor(top_left);
+        let (frame_w, frame_h) = frame_size(width, height, monitor_dpi(monitor));
+        let work = work_area(monitor);
+        let (x, y) = match top_left {
+            Some(p) => place_in(&work, (p.x as i32, p.y as i32), (frame_w, frame_h)),
+            None => (work.left, work.top),
+        };
+        let title: Vec<u16> = title.encode_utf16().chain(once(0)).collect();
+
+        // SAFETY: a registered class, a NUL-terminated title, and an owner
+        // that is eframe's live window or null. A non-child window given a
+        // parent is owned by it, not contained in it.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                EX_STYLE,
+                class.as_ptr(),
+                title.as_ptr(),
+                STYLE,
+                x,
+                y,
+                frame_w,
+                frame_h,
+                owner,
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            )
+        };
+        if hwnd.is_null() {
+            warn!("plugin host: CreateWindowExW failed for an editor window");
+            return None;
+        }
+
+        // SAFETY: `hwnd` is the window just made.
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        let state = Box::new(WindowState {
+            close_requested: Cell::new(false),
+            dpi: Cell::new(dpi),
+            // The plugin was told the scale of the monitor this was meant to
+            // open on; if Windows put it elsewhere, the pump tells it again.
+            dpi_changed: Cell::new(dpi != monitor_dpi(monitor)),
+        });
+        // SAFETY: the box outlives the window: `drop` clears the pointer and
+        // destroys the window before the box goes.
+        unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*state as *const WindowState as isize) };
+
+        Some(Self {
+            hwnd,
+            owner,
+            state,
+            level: Cell::new(EditorLevel::Normal),
+            centre_on_show: Cell::new(top_left.is_none()),
+        })
     }
 
-    /// The window's top-left corner.
+    /// The frame's top-left corner in screen pixels, stashed by the editor
+    /// before a teardown so the next open lands in the same spot.
     pub(in crate::core::plugin_host) fn frame_top_left(&self) -> Pos2 {
-        match self.0 {}
+        let rect = self.frame_rect();
+        pos2(rect.left as f32, rect.top as f32)
     }
 
-    /// The parent the plugin's view would be attached to.
+    /// The `HWND` the plugin's view is attached to. Valid until this
+    /// `PluginWindow` drops.
     pub(in crate::core::plugin_host) fn content_view_ptr(&self) -> Option<*mut c_void> {
-        match self.0 {}
+        Some(self.hwnd)
     }
 
-    /// Resizes the content area.
-    pub(in crate::core::plugin_host) fn set_content_size(&self, _width: f64, _height: f64) {
-        match self.0 {}
+    /// Resizes the client area to `width × height` pixels, the plugin's size.
+    /// The frame's top-left corner stays put, so a zooming editor grows
+    /// downward from where the user put it.
+    pub(in crate::core::plugin_host) fn set_content_size(&self, width: f64, height: f64) {
+        let (frame_w, frame_h) = frame_size(width, height, self.state.dpi.get());
+        // SAFETY: our own live window.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                null_mut(),
+                0,
+                0,
+                frame_w,
+                frame_h,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
     }
 
-    /// Puts the window at `level`.
-    pub(in crate::core::plugin_host) fn set_level(&self, _level: EditorLevel) {
-        match self.0 {}
+    /// Puts the window at `level` (see [`EditorLevel`]). Cheap to call every
+    /// frame — only touches Win32 when the level changes. `Behind` drops the
+    /// ownership, without which the window couldn't go below the main one,
+    /// and slots it just under the main window; leaving `Behind` owns it
+    /// again and brings it back on top.
+    pub(in crate::core::plugin_host) fn set_level(&self, level: EditorLevel) {
+        let was = self.level.replace(level);
+        if self.owner.is_null() || (was == EditorLevel::Behind) == (level == EditorLevel::Behind) {
+            return;
+        }
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // SAFETY: our own live window, and the owner, eframe's live window.
+        unsafe {
+            if level == EditorLevel::Behind {
+                SetWindowLongPtrW(self.hwnd, GWLP_HWNDPARENT, 0);
+                SetWindowPos(self.hwnd, self.owner, 0, 0, 0, 0, flags);
+            } else {
+                SetWindowLongPtrW(self.hwnd, GWLP_HWNDPARENT, self.owner as isize);
+                SetWindowPos(self.hwnd, HWND_TOP, 0, 0, 0, 0, flags);
+            }
+        }
     }
 
-    /// Brings the window to the front.
+    /// Shows the window and brings it to the front **without taking keyboard
+    /// focus** — the main window keeps it, so the `v` toggle keeps working.
+    /// The first show of a window opened without a position centres it over
+    /// the main window.
     pub(in crate::core::plugin_host) fn show(&self) {
-        match self.0 {}
+        let mut flags = SWP_NOSIZE | SWP_NOACTIVATE;
+        let (mut x, mut y) = (0, 0);
+        if self.centre_on_show.replace(false) {
+            let frame = self.frame_rect();
+            let size = (frame.right - frame.left, frame.bottom - frame.top);
+            // SAFETY: our own live window.
+            let monitor = unsafe { MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST) };
+            let work = work_area(monitor);
+            let over = if self.owner.is_null() {
+                work
+            } else {
+                window_rect(self.owner).unwrap_or(work)
+            };
+            (x, y) = place_in(&work, centred_on(&over, size), size);
+        } else {
+            flags |= SWP_NOMOVE;
+        }
+        // SAFETY: our own live window.
+        unsafe {
+            SetWindowPos(self.hwnd, HWND_TOP, x, y, 0, 0, flags);
+            ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+        }
     }
 
-    /// Whether the user has closed the editor since the last call.
+    /// Whether the user has closed the editor since the last call, so its GUI
+    /// should be torn down: the close button was used (the window is still on
+    /// screen then, and goes when the caller drops this), or the window is
+    /// gone. Its visibility doesn't count, unlike on macOS: an owned window is
+    /// hidden whenever the main window is minimised.
     pub(in crate::core::plugin_host) fn take_closed(&self) -> bool {
-        match self.0 {}
+        // SAFETY: `IsWindow` takes any handle.
+        self.state.close_requested.replace(false) || unsafe { IsWindow(self.hwnd) } == 0
+    }
+
+    /// The scale to tell the plugin, if the window has moved to a monitor
+    /// with another one since the last call.
+    pub(in crate::core::plugin_host) fn take_scale_change(&self) -> Option<f64> {
+        self.state
+            .dpi_changed
+            .replace(false)
+            .then(|| scale_for_dpi(self.state.dpi.get()))
+    }
+
+    /// The window's frame in screen pixels.
+    fn frame_rect(&self) -> RECT {
+        window_rect(self.hwnd).unwrap_or(RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        })
+    }
+}
+
+impl Drop for PluginWindow {
+    fn drop(&mut self) {
+        // SAFETY: our own window. The pointer is cleared first, so the
+        // messages `DestroyWindow` sends find no state that is about to go.
+        unsafe {
+            SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
+            DestroyWindow(self.hwnd);
+        }
+    }
+}
+
+/// The editor window class's NUL-terminated name, registered on first use;
+/// `None` if registering failed.
+fn window_class() -> Option<&'static [u16]> {
+    static CLASS: OnceLock<Option<Vec<u16>>> = OnceLock::new();
+    CLASS
+        .get_or_init(|| {
+            let name: Vec<u16> = "StevPluginEditor".encode_utf16().chain(once(0)).collect();
+            // SAFETY: a fully initialised class description whose name
+            // outlives the process (it is kept in `CLASS`).
+            let atom = unsafe {
+                let class = WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    style: CS_HREDRAW | CS_VREDRAW,
+                    lpfnWndProc: Some(window_proc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: GetModuleHandleW(null()),
+                    hIcon: null_mut(),
+                    hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                    // The system's `COLOR_WINDOW + 1` convention for a stock
+                    // colour brush: what shows before the plugin first paints.
+                    hbrBackground: (COLOR_WINDOW + 1) as usize as *mut c_void,
+                    lpszMenuName: null(),
+                    lpszClassName: name.as_ptr(),
+                    hIconSm: null_mut(),
+                };
+                RegisterClassExW(&class)
+            };
+            if atom == 0 {
+                warn!("plugin host: could not register the editor window class");
+                return None;
+            }
+            Some(name)
+        })
+        .as_deref()
+}
+
+/// The monitor an editor opens on: the one nearest `top_left`, else the main
+/// window's, else the nearest to the screen's origin (the primary).
+fn target_monitor(top_left: Option<Pos2>) -> HMONITOR {
+    // SAFETY: plain Win32 queries; `MONITOR_DEFAULTTONEAREST` always returns
+    // a monitor, and a null window gives the primary's.
+    unsafe {
+        match top_left {
+            Some(p) => MonitorFromPoint(
+                POINT {
+                    x: p.x as i32,
+                    y: p.y as i32,
+                },
+                MONITOR_DEFAULTTONEAREST,
+            ),
+            None => MonitorFromWindow(OWNER.get(), MONITOR_DEFAULTTONEAREST),
+        }
+    }
+}
+
+/// `monitor`'s effective DPI, or the unscaled 96 if Windows won't say.
+fn monitor_dpi(monitor: HMONITOR) -> u32 {
+    let (mut x, mut y) = (0, 0);
+    // SAFETY: a monitor handle from `MonitorFrom*`, and two local outputs.
+    let ok = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) } >= 0;
+    if ok && x > 0 {
+        x
+    } else {
+        USER_DEFAULT_SCREEN_DPI
+    }
+}
+
+/// `monitor`'s work area (the screen less the taskbar), in screen pixels.
+fn work_area(monitor: HMONITOR) -> RECT {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        rcMonitor: RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        rcWork: RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        dwFlags: 0,
+    };
+    // SAFETY: a monitor handle and a local `MONITORINFO` with `cbSize` set.
+    unsafe { GetMonitorInfoW(monitor, &mut info) };
+    info.rcWork
+}
+
+/// `hwnd`'s frame in screen pixels, if it is a window.
+fn window_rect(hwnd: HWND) -> Option<RECT> {
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: any handle; a dead one fails and is reported as `None`.
+    (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then_some(rect)
+}
+
+/// The frame size that gives a `width × height` client area at `dpi`.
+fn frame_size(width: f64, height: f64, dpi: u32) -> (i32, i32) {
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: width.round() as i32,
+        bottom: height.round() as i32,
+    };
+    // SAFETY: a local rect, adjusted in place.
+    unsafe { AdjustWindowRectExForDpi(&mut rect, STYLE, 0, EX_STYLE, dpi) };
+    (rect.right - rect.left, rect.bottom - rect.top)
+}
+
+/// The content scale a plugin is told for `dpi`: 1.0 at 96 DPI (100 %).
+fn scale_for_dpi(dpi: u32) -> f64 {
+    f64::from(dpi) / f64::from(USER_DEFAULT_SCREEN_DPI)
+}
+
+/// The top-left that centres a frame of `size` on `over`.
+fn centred_on(over: &RECT, (width, height): (i32, i32)) -> (i32, i32) {
+    (
+        over.left + (over.right - over.left - width) / 2,
+        over.top + (over.bottom - over.top - height) / 2,
+    )
+}
+
+/// `wanted` moved as little as it takes to put a frame of `size` inside
+/// `work`. A frame larger than `work` keeps its top-left corner (the title
+/// bar) on it.
+fn place_in(work: &RECT, (x, y): (i32, i32), (width, height): (i32, i32)) -> (i32, i32) {
+    (
+        x.min(work.right - width).max(work.left),
+        y.min(work.bottom - height).max(work.top),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    #[test]
+    fn the_scale_is_the_dpi_over_96() {
+        assert_eq!(scale_for_dpi(96), 1.0);
+        assert_eq!(scale_for_dpi(144), 1.5);
+        assert_eq!(scale_for_dpi(192), 2.0);
+    }
+
+    #[test]
+    fn a_frame_on_the_work_area_stays_where_it_is() {
+        let work = rect(0, 0, 1920, 1040);
+        assert_eq!(place_in(&work, (100, 200), (800, 600)), (100, 200));
+    }
+
+    #[test]
+    fn a_frame_off_a_gone_monitor_comes_back_onto_this_one() {
+        // Remembered on a second monitor to the right that is unplugged now.
+        let work = rect(0, 0, 1920, 1040);
+        assert_eq!(place_in(&work, (2500, 300), (800, 600)), (1120, 300));
+        assert_eq!(place_in(&work, (-900, -50), (800, 600)), (0, 0));
+    }
+
+    #[test]
+    fn a_frame_too_big_for_the_work_area_keeps_its_title_bar_on_it() {
+        let work = rect(0, 0, 1280, 680);
+        assert_eq!(place_in(&work, (300, 300), (1600, 900)), (0, 0));
+    }
+
+    #[test]
+    fn a_monitor_left_of_the_primary_has_negative_coordinates() {
+        let work = rect(-1920, 0, 0, 1040);
+        assert_eq!(place_in(&work, (-1000, 100), (800, 600)), (-1000, 100));
+    }
+
+    #[test]
+    fn centring_puts_the_frame_in_the_middle_of_the_main_window() {
+        let main = rect(100, 100, 1100, 900);
+        assert_eq!(centred_on(&main, (600, 400)), (300, 300));
     }
 }

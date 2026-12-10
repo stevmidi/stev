@@ -25,12 +25,17 @@
 //! on-screen position is not preserved by the window itself: the editor
 //! remembers `PluginWindow::frame_top_left` before tearing it down and hands
 //! it back to `PluginWindow::new` on the next open. Positions cross this API
-//! as [`Pos2`](egui::Pos2), in logical points in the OS's own screen
-//! coordinates, so the formats' editors carry no OS type
-//! (`630-windows-vst3-host.md` decision 4).
+//! as [`Pos2`](egui::Pos2), in the OS's own screen coordinates, so the
+//! formats' editors carry no OS type (`630-windows-vst3-host.md` decision 4).
+//! Sizes cross it in the plugin APIs' own units, which VST3 and CLAP share on
+//! each OS: points on macOS, where AppKit scales the view, and physical pixels
+//! on Windows, where the plugin is told the monitor's scale ([`plugin_scale`],
+//! then `PluginWindow::take_scale_change`) and scales itself. So the editors
+//! convert nothing; a scale of `None` means the OS does the scaling.
 //!
-//! The window itself is per-OS: `macos` (an `NSWindow`) and `windows` (none
-//! yet: phase 2 of `630` builds it, and until then no editor opens).
+//! The window itself is per-OS: `macos` (an `NSWindow` whose level is raised
+//! and lowered) and `windows` (a Win32 window owned by eframe's, which
+//! Windows keeps above it).
 
 use std::ffi::CStr;
 
@@ -42,11 +47,13 @@ mod windows;
 #[cfg(target_os = "macos")]
 use macos::app_active;
 #[cfg(target_os = "macos")]
-pub(super) use macos::{EditorWindow, PluginWindow};
-#[cfg(target_os = "windows")]
-pub(super) use windows::PluginWindow;
+pub(super) use macos::{EditorWindow, PluginWindow, plugin_scale};
 #[cfg(target_os = "windows")]
 use windows::app_active;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::attach_editor_owner;
+#[cfg(target_os = "windows")]
+pub(super) use windows::{PluginWindow, plugin_scale};
 
 /// The kind of native view a plugin's editor is parented into, by the name
 /// the plugin APIs give it: VST3's platform type (`kPlatformTypeNSView`,

@@ -34,6 +34,12 @@ pub(super) fn app_active() -> bool {
     MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
 }
 
+/// The scale to tell a plugin before its view is attached: none, as AppKit
+/// scales a view for it and plugin sizes are in points.
+pub(in crate::core::plugin_host) fn plugin_scale(_top_left: Option<Pos2>) -> Option<f64> {
+    None
+}
+
 define_class!(
     /// The editor window's delegate, there only to turn the title-bar close
     /// button (and ⌘W) into a request: it records the click and answers "not
@@ -249,6 +255,12 @@ impl PluginWindow {
     pub(in crate::core::plugin_host) fn take_closed(&self) -> bool {
         self.close_interceptor.ivars().replace(false)
             || (!self.is_visible() && !app_hidden(self.window.mtm()))
+    }
+
+    /// The scale to tell the plugin after a move to another monitor: never,
+    /// as AppKit rescales the view itself.
+    pub(in crate::core::plugin_host) fn take_scale_change(&self) -> Option<f64> {
+        None
     }
 }
 
