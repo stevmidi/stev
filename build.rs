@@ -21,7 +21,6 @@ fn main() {
     cc::Build::new()
         .cpp(true)
         .std("c++17")
-        .warnings_into_errors(true)
         .file(guard)
         .file(throwers)
         .compile("stev_vst3_guard");

@@ -269,7 +269,11 @@ impl Vst3Editor {
 
             if let Some(controller) = &self.plugin.controller {
                 disconnect(&self.plugin.component, controller);
-                report(guard::terminate(controller.as_ptr().cast()));
+                // A single-component plugin's controller is the component,
+                // terminated once, below.
+                if !self.plugin.controller_is_component {
+                    report(guard::terminate(controller.as_ptr().cast()));
+                }
             }
             report(guard::terminate(self.plugin.component.as_ptr().cast()));
         }

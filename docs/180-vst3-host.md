@@ -53,7 +53,7 @@ obligation. Most advice online predates this and should be disregarded.
 | `child.rs` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup keeps the child out of the Dock (`prepare_scan_child`, `configure_scan_command`). |
 | `cache.rs` | `ScanCache` — the on-disk record of what each bundle yielded, keyed by its code's mtime and size, so a cold scan happens once per plugin install rather than once per launch. |
 | `discovery.rs` | `scan_catalog()` (cache-or-spawn per bundle), `classes_in_bundle` (the child's actual work), the three-tier `getClassInfo*` fallback, the instrument filter, `uid_to_hex` / `uid_from_hex`. |
-| `guard.rs` | The load's and the teardown's plugin calls made through a C++ shim (`guard.cpp`, compiled by `build.rs` with `cc`) that catches an exception the plugin throws and returns it as an `Err` (§ A plugin that throws). `guard_test.cpp` holds the throwing calls its tests use, linked into the test build only. |
+| `guard.rs` | The load's and the teardown's plugin calls made through a C++ shim (`guard.cpp`, compiled by `build.rs` with `cc`) that catches an exception the plugin throws and returns it as an `Err` (§ A plugin that throws). `guard_test.cpp` holds what its tests call (entry points that throw, and a fake component laid out as `IComponent`, so each wrapper's vtable read is tested), linked into the test build only. |
 | `enums.rs` | The C-enum constants the host uses (bus directions and media types, process modes, the sample size, the `ProcessContext` flags) at the type the API takes (`int32`; the bindings type them `u32`). |
 | `component.rs` | `load()` — the COM lifecycle from a class id to an activated plugin — plus `LoadedPlugin`/`MainThreadHalf`, controller acquisition, connection-point wiring, and bus configuration. |
 | `host.rs` | The COM objects handed *to* a plugin: `Vst3Host` (`IHostApplication`, including `createInstance`), `ComponentHandler`, `HostEventList` (`IEventList`). |
@@ -322,8 +322,9 @@ the audio thread, where a guard would cost every block and a throw mid-render
 is past saving; and the rest of the main-thread calls (buses, the handler,
 the editor's view, `getState`), none seen to throw. A plugin that threw is not
 remembered as unusable: a later load calls it again and fails the same way, or
-succeeds once its cause is fixed. A module whose entry threw is left mapped
-without its `bundleExit`.
+succeeds once its cause is fixed. A module whose entry or factory threw is left
+mapped without its `bundleExit`: a module that just threw may throw again
+there, and `bundleExit` is not guarded.
 
 `fixtures/plugins/thrower/` is a test plugin that throws at the stage
 `STEV_THROW_AT` names, for checking this by hand. CLAP plugins are not
@@ -622,7 +623,9 @@ worse than no preset.
 1. `setProcessing(false)`
 2. `component.setActive(false)`
 3. **disconnect both connection points**
-4. `controller.terminate()`
+4. `controller.terminate()`, skipped for a single-component plugin, whose
+   controller is the component (terminating it twice was a bug until #53's
+   branch)
 5. `component.terminate()`
 
 An earlier version terminated the controller *first*, while the component was

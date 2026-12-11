@@ -156,13 +156,13 @@ fn load_module(bundle_path: &Path) -> Result<Vst3Module, String> {
     };
     match factory {
         Ok(Some(factory)) => Ok(Vst3Module { library, factory }),
-        failed => {
+        Ok(None) => {
             library.unload();
-            Err(match failed {
-                Err(thrown) => format!("vst3: {path}: {thrown}"),
-                _ => format!("vst3: {path} returned a null plugin factory"),
-            })
+            Err(format!("vst3: {path} returned a null plugin factory"))
         }
+        // Left mapped without its `bundleExit`, as for an entry that threw:
+        // a module that just threw may throw again there, unguarded.
+        Err(thrown) => Err(format!("vst3: {path}: {thrown}")),
     }
 }
 

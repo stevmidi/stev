@@ -340,6 +340,21 @@ mod tests {
         fn stev_test_throws_int(bundle: *mut c_void) -> bool;
         /// Returns true; `guard_test.cpp`.
         fn stev_test_returns_true(bundle: *mut c_void) -> bool;
+        /// A fake component laid out as `IComponent`, every guarded method
+        /// throwing when `throws`; `guard_test.cpp`.
+        fn stev_test_fake_component(throws: bool) -> *mut IComponent;
+        /// Frees a [`stev_test_fake_component`].
+        fn stev_test_free_fake_component(component: *mut IComponent);
+    }
+
+    /// Runs `test` against a fake component, freed after.
+    fn with_fake_component(throws: bool, test: impl FnOnce(*mut IComponent)) {
+        // SAFETY: made here, used only by `test`, freed once.
+        unsafe {
+            let component = stev_test_fake_component(throws);
+            test(component);
+            stev_test_free_fake_component(component);
+        }
     }
 
     /// Calls `entry` through the guard with a null bundle, which the test
@@ -368,5 +383,40 @@ mod tests {
     #[test]
     fn a_call_that_returns_passes_its_result_through() {
         assert_eq!(enter(stev_test_returns_true), Ok(true));
+    }
+
+    #[test]
+    fn each_wrapper_reaches_its_own_vtable_method_with_its_arguments() {
+        with_fake_component(false, |component| {
+            // SAFETY: a live fake whose methods touch no argument.
+            unsafe {
+                assert_eq!(initialize(component.cast(), std::ptr::null_mut()), Ok(11));
+                assert_eq!(terminate(component.cast()), Ok(12));
+                assert_eq!(component_set_state(component, std::ptr::null_mut()), Ok(13));
+                assert_eq!(set_active(component, false), Ok(20));
+                assert_eq!(set_active(component, true), Ok(21));
+            }
+        });
+    }
+
+    #[test]
+    fn a_throw_from_a_vtable_method_is_named_by_its_call() {
+        with_fake_component(true, |component| {
+            // SAFETY: a live fake whose methods touch no argument.
+            unsafe {
+                assert_eq!(
+                    initialize(component.cast(), std::ptr::null_mut()),
+                    Err("initialize threw std::logic_error: initialize".to_string())
+                );
+                assert_eq!(
+                    set_active(component, true),
+                    Err("setActive threw std::logic_error: setActive".to_string())
+                );
+                assert_eq!(
+                    terminate(component.cast()),
+                    Err("terminate threw std::logic_error: terminate".to_string())
+                );
+            }
+        });
     }
 }
