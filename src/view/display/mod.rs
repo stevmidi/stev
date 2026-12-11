@@ -317,11 +317,11 @@ pub(crate) struct Display {
     /// release acts only over this same button (`clicked_button`, #45), and
     /// the button looks pressed while the pointer is on it.
     dialog_press: Option<DialogButton>,
-    /// Whether a project dialog was open last frame, so its opening and
-    /// closing are seen once (`sync_project_dialog_window`).
-    project_dialog_shown: bool,
+    /// Whether a project dialog or the settings modal was up last frame, so
+    /// its opening and closing are seen once (`sync_main_window_modal`).
+    main_window_modal_shown: bool,
     /// Raise the main window next frame, once the editors have been lowered
-    /// under the dialog that just opened (`sync_project_dialog_window`).
+    /// under the dialog or modal that just opened (`sync_main_window_modal`).
     raise_main_window: bool,
     /// Set once quitting has been approved (nothing unsaved, or the prompt
     /// said Don't Save): the window's next close request goes through
@@ -557,7 +557,7 @@ impl Display {
             project_dialog: None,
             pending_notices: VecDeque::new(),
             dialog_press: None,
-            project_dialog_shown: false,
+            main_window_modal_shown: false,
             raise_main_window: false,
             quit_approved: false,
             input_was_clip_view: false,

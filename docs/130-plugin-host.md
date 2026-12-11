@@ -335,13 +335,14 @@ methods take a track's position and look the slot up in its `tracks` mirror
   behind — but is `Normal` (`NSNormalWindowLevel`) when Stev is not the
   frontmost app, so it never hovers over unrelated windows, and `Behind` while a
   project dialog is open on the main window (Save As, the unsaved-changes
-  prompt — `060`), so the dialog isn't hidden behind it: `Display` passes
-  `yield_to_main` = a dialog is open to every editor's pump. Lowering alone
+  prompt — `060`) or the settings modal is up (`⌘,` works from an editor), so
+  neither is hidden behind it: `Display` passes `yield_to_main` =
+  `Display::main_window_modal` to every editor's pump. Lowering alone
   isn't enough — a window dropped to `NSNormalWindowLevel` keeps its place on
   top of the normal windows (found in testing 2026-10-05) — so `Behind` also
   `orderBack`s a shown window, and the main window is raised and given the
   keyboard the frame *after* the dialog opens, once the pump has lowered the
-  editors (`sync_project_dialog_window`; this matters for ⌘Q pressed in an
+  editors (`sync_main_window_modal`; this matters for ⌘Q or ⌘, pressed in an
   editor). `set_level` only touches AppKit on a change (`Cell<EditorLevel>`
   guard). `editor_level` reads
   `NSApplication::isActive` — a per-frame poll, deliberately not an

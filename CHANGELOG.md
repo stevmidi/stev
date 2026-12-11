@@ -48,6 +48,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Fixed
 
+- Settings opened with `⌘,` from a plugin editor no longer appears behind
+  it: the editors step back while Settings is open, as they do for Save As.
 - Plugins are told where the playhead is in time as well as in beats: VST3
   instruments get it in samples and CLAP instruments in seconds. Before, a plugin that reads either saw the
   playhead stuck at the start.

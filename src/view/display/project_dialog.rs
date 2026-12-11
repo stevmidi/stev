@@ -736,22 +736,31 @@ impl Display {
         }
     }
 
-    /// Once a frame: when a project dialog opens, brings the main window to
-    /// the front and gives it the keyboard — the dialog may have been asked
-    /// for from a plugin editor (⌘Q) — and wakes the next frame either way
-    /// it changes, whose plugin pump lowers the floating editors under the
-    /// dialog, or floats them again (`InstrumentEditor::pump`). The raise
+    /// Whether the main window shows something a floating plugin editor
+    /// must not cover: a project dialog, or the settings modal (which `⌘,`
+    /// opens from an editor too). The editors go behind it while it shows
+    /// ([`sync_main_window_modal`](Self::sync_main_window_modal)).
+    pub(super) fn main_window_modal(&self) -> bool {
+        self.project_dialog.is_some() || self.overlay == Some(Overlay::Settings)
+    }
+
+    /// Once a frame: when a project dialog or the settings modal opens
+    /// ([`main_window_modal`](Self::main_window_modal)), brings the main
+    /// window to the front and gives it the keyboard — it may have been
+    /// asked for from a plugin editor (⌘Q, ⌘,) — and wakes the next frame
+    /// either way it changes, whose plugin pump lowers the floating editors
+    /// under it, or floats them again (`InstrumentEditor::pump`). The raise
     /// waits for that next frame: this frame's pump ran before `ui`, so the
     /// editors still float now, and a window raised under them stays there.
-    pub(super) fn sync_project_dialog_window(&mut self, ctx: &Context) {
+    pub(super) fn sync_main_window_modal(&mut self, ctx: &Context) {
         if std::mem::take(&mut self.raise_main_window) {
             ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
-        let open = self.project_dialog.is_some();
-        if open == self.project_dialog_shown {
+        let open = self.main_window_modal();
+        if open == self.main_window_modal_shown {
             return;
         }
-        self.project_dialog_shown = open;
+        self.main_window_modal_shown = open;
         self.raise_main_window = open;
         self.dialog_press = None;
         ctx.request_repaint();

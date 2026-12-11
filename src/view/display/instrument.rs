@@ -267,8 +267,9 @@ impl Display {
         self.handle_parameter_gestures();
         self.follow_played_knobs();
 
-        // An open project dialog must not sit behind a floating editor.
-        let yield_to_main = self.project_dialog.is_some();
+        // An open project dialog or the settings modal must not sit behind
+        // a floating editor.
+        let yield_to_main = self.main_window_modal();
         let mut next: Option<Duration> = None;
         let mut closed = Vec::new();
         for (slot, loaded) in self.instruments.track_instruments.iter_mut().enumerate() {
