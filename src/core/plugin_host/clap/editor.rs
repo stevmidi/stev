@@ -242,7 +242,6 @@ impl InstrumentEditor for ClapEditor {
         // into AppKit on a change.
         if let Some(window) = &self.window {
             window.set_level(editor_level(self.visible, yield_to_main));
-            window.run_held_back();
         }
 
         if !self.visible {

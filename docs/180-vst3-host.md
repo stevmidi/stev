@@ -486,9 +486,9 @@ idle CPU — the lesson from the CLAP host, and it applies identically here.
   callbacks the host must drive, and the returned interval is what schedules
   them. VST3 has no equivalent — the view animates off the OS's own timers (the
   AppKit run loop, Win32 `WM_TIMER`) — so there is nothing to schedule. On
-  Windows `pump` does run those timers and the view's pending paints, which
-  Windows holds back while the main window keeps repainting
-  (`630-windows-vst3-host.md` decision 16).
+  Windows the host runs those timers and the view's pending paints once a
+  frame, before the editors are pumped, as Windows holds them back while the
+  main window keeps repainting (`630-windows-vst3-host.md` decision 16).
 
 `pump` also acts on the title-bar close button (it never reaches the plugin:
 `PluginWindow`'s delegate refuses the close and records it, so the view is torn

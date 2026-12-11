@@ -10,7 +10,7 @@
 //!   waits, and `WM_TIMER` after every paint, so while the main window keeps
 //!   repainting (a knob being turned wakes it each move) the plugin's timers
 //!   and paints wait, and its animated graphics fall seconds behind.
-//!   [`PluginWindow::run_held_back`] runs them each frame.
+//!   [`run_held_back_messages`] runs them once a frame.
 //! - **Above the main window by ownership.** Windows keeps an owned window
 //!   above its owner, and hides and shows it with the owner on minimise and
 //!   restore, so [`EditorLevel::Float`] and [`EditorLevel::Normal`] are the
@@ -29,7 +29,7 @@
 //! Must be created and used on the main thread: the owner is eframe's window,
 //! and a window's messages go to the thread that created it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::iter::once;
 use std::ptr::{null, null_mut};
@@ -69,7 +69,7 @@ use crate::core::plugin_host::editor_keys;
 const STYLE: WINDOW_STYLE = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 /// No extended style: an owned window has no taskbar button of its own.
 const EX_STYLE: WINDOW_EX_STYLE = 0;
-/// The most timer messages [`PluginWindow::run_held_back`] runs in one go.
+/// The most timer messages [`run_held_back_messages`] runs in one go.
 /// Windows makes one per due timer, so this only bounds a plugin that
 /// re-arms a zero-length timer from inside its own callback.
 const MAX_TIMERS: usize = 64;
@@ -78,6 +78,9 @@ thread_local! {
     /// (main thread) eframe's window, which every editor window is owned by.
     /// Null until [`attach_editor_owner`] runs.
     static OWNER: Cell<HWND> = const { Cell::new(null_mut()) };
+    /// (main thread) The live editor windows, for [`run_held_back_messages`]
+    /// to flush: added by [`PluginWindow::new`], removed by its drop.
+    static EDITORS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Records eframe's window as the owner of the editor windows to come. Call
@@ -102,6 +105,36 @@ pub(super) fn app_active() -> bool {
     }
 }
 
+/// (main thread, once a frame) Runs what Windows holds back from the editors
+/// while the main window keeps repainting (module docs): the thread's due
+/// timers, then the paints pending in each editor window and the plugin's
+/// view inside it. Both are what winit's loop would dispatch once the main
+/// window let it, only sooner; a timer of a window not a plugin's runs early
+/// too, which is harmless. Nothing to do while no editor is open.
+pub(crate) fn run_held_back_messages() {
+    if EDITORS.with_borrow(Vec::is_empty) {
+        return;
+    }
+    let mut msg = MSG::default();
+    for _ in 0..MAX_TIMERS {
+        // SAFETY: the main thread, whose messages these are; `msg` is written
+        // by `PeekMessageW` before it is dispatched.
+        unsafe {
+            if PeekMessageW(&mut msg, null_mut(), WM_TIMER, WM_TIMER, PM_REMOVE) == 0 {
+                break;
+            }
+            DispatchMessageW(&msg);
+        }
+    }
+    // A copy: a plugin's paint may call back into the host, which must find
+    // the list free.
+    for hwnd in EDITORS.with_borrow(Vec::clone) {
+        // SAFETY: a live editor window: it leaves the list before it is
+        // destroyed.
+        unsafe { RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN) };
+    }
+}
+
 /// The scale to tell a plugin before its view is attached: that of the
 /// monitor the editor will open on, the one under `top_left` or else the main
 /// window's.
@@ -115,10 +148,9 @@ struct WindowState {
     /// The close button (or Alt+F4) was used since the last
     /// [`PluginWindow::take_closed`].
     close_requested: Cell<bool>,
-    /// The window's DPI, as `WM_DPICHANGED` last reported it.
-    dpi: Cell<u32>,
-    /// The DPI changed since the last [`PluginWindow::take_scale_change`].
-    dpi_changed: Cell<bool>,
+    /// The window's new DPI, if it changed since the last
+    /// [`PluginWindow::take_scale_change`].
+    pending_dpi: Cell<Option<u32>>,
 }
 
 /// The editor window's procedure. The close button only records a request:
@@ -148,8 +180,7 @@ unsafe extern "system" fn window_proc(
             }
             WM_DPICHANGED => {
                 // The new DPI is in the low word (x and y are always equal).
-                state.dpi.set(u32::from(wparam as u16));
-                state.dpi_changed.set(true);
+                state.pending_dpi.set(Some(u32::from(wparam as u16)));
                 editor_keys::wake_ui();
                 return 0;
             }
@@ -229,14 +260,14 @@ impl PluginWindow {
         let dpi = unsafe { GetDpiForWindow(hwnd) };
         let state = Box::new(WindowState {
             close_requested: Cell::new(false),
-            dpi: Cell::new(dpi),
             // The plugin was told the scale of the monitor this was meant to
             // open on; if Windows put it elsewhere, the pump tells it again.
-            dpi_changed: Cell::new(dpi != monitor_dpi(monitor)),
+            pending_dpi: Cell::new((dpi != monitor_dpi(monitor)).then_some(dpi)),
         });
         // SAFETY: the box outlives the window: `drop` clears the pointer and
         // destroys the window before the box goes.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*state as *const WindowState as isize) };
+        EDITORS.with_borrow_mut(|editors| editors.push(hwnd));
 
         Some(Self {
             hwnd,
@@ -264,7 +295,10 @@ impl PluginWindow {
     /// The frame's top-left corner stays put, so a zooming editor grows
     /// downward from where the user put it.
     pub(in crate::core::plugin_host) fn set_content_size(&self, width: f64, height: f64) {
-        let (frame_w, frame_h) = frame_size(width, height, self.state.dpi.get());
+        // SAFETY: our own live window. Windows updates its DPI before it sends
+        // `WM_DPICHANGED`, so this is the DPI the plugin was last told.
+        let dpi = unsafe { GetDpiForWindow(self.hwnd) };
+        let (frame_w, frame_h) = frame_size(width, height, dpi);
         // SAFETY: our own live window.
         unsafe {
             SetWindowPos(
@@ -307,9 +341,7 @@ impl PluginWindow {
     /// The first show of a window opened without a position centres it over
     /// the main window.
     pub(in crate::core::plugin_host) fn show(&self) {
-        let mut flags = SWP_NOSIZE | SWP_NOACTIVATE;
-        let (mut x, mut y) = (0, 0);
-        if self.centre_on_show.replace(false) {
+        let ((x, y), flags) = if self.centre_on_show.replace(false) {
             let frame = self.frame_rect();
             let size = (frame.right - frame.left, frame.bottom - frame.top);
             // SAFETY: our own live window.
@@ -320,10 +352,11 @@ impl PluginWindow {
             } else {
                 window_rect(self.owner).unwrap_or(work)
             };
-            (x, y) = place_in(&work, centred_on(&over, size), size);
+            let at = place_in(&work, centred_on(&over, size), size);
+            (at, SWP_NOSIZE | SWP_NOACTIVATE)
         } else {
-            flags |= SWP_NOMOVE;
-        }
+            ((0, 0), SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOMOVE)
+        };
         // SAFETY: our own live window.
         unsafe {
             SetWindowPos(self.hwnd, HWND_TOP, x, y, 0, 0, flags);
@@ -344,52 +377,18 @@ impl PluginWindow {
     /// The scale to tell the plugin, if the window has moved to a monitor
     /// with another one since the last call.
     pub(in crate::core::plugin_host) fn take_scale_change(&self) -> Option<f64> {
-        self.state
-            .dpi_changed
-            .replace(false)
-            .then(|| scale_for_dpi(self.state.dpi.get()))
-    }
-
-    /// (main thread, each frame) Runs what Windows holds back from the
-    /// plugin while the main window keeps repainting (module docs): the
-    /// thread's due timers, then the paints pending in this window and the
-    /// plugin's view inside it. Both are what winit's loop would dispatch once
-    /// the main window let it, only sooner; a timer of a window not the
-    /// plugin's runs early too, which is harmless.
-    pub(in crate::core::plugin_host) fn run_held_back(&self) {
-        // SAFETY: the main thread, whose messages these are; `msg` is written
-        // by `PeekMessageW` before it is dispatched, and `self.hwnd` is our
-        // own live window.
-        unsafe {
-            let mut msg: MSG = std::mem::zeroed();
-            for _ in 0..MAX_TIMERS {
-                if PeekMessageW(&mut msg, null_mut(), WM_TIMER, WM_TIMER, PM_REMOVE) == 0 {
-                    break;
-                }
-                DispatchMessageW(&msg);
-            }
-            RedrawWindow(
-                self.hwnd,
-                null(),
-                null_mut(),
-                RDW_UPDATENOW | RDW_ALLCHILDREN,
-            );
-        }
+        self.state.pending_dpi.take().map(scale_for_dpi)
     }
 
     /// The window's frame in screen pixels.
     fn frame_rect(&self) -> RECT {
-        window_rect(self.hwnd).unwrap_or(RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        })
+        window_rect(self.hwnd).unwrap_or_default()
     }
 }
 
 impl Drop for PluginWindow {
     fn drop(&mut self) {
+        EDITORS.with_borrow_mut(|editors| editors.retain(|&hwnd| hwnd != self.hwnd));
         // SAFETY: our own window. The pointer is cleared first, so the
         // messages `DestroyWindow` sends find no state that is about to go.
         unsafe {
@@ -471,19 +470,7 @@ fn monitor_dpi(monitor: HMONITOR) -> u32 {
 fn work_area(monitor: HMONITOR) -> RECT {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
-        rcMonitor: RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        },
-        rcWork: RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        },
-        dwFlags: 0,
+        ..Default::default()
     };
     // SAFETY: a monitor handle and a local `MONITORINFO` with `cbSize` set.
     unsafe { GetMonitorInfoW(monitor, &mut info) };
@@ -492,12 +479,7 @@ fn work_area(monitor: HMONITOR) -> RECT {
 
 /// `hwnd`'s frame in screen pixels, if it is a window.
 fn window_rect(hwnd: HWND) -> Option<RECT> {
-    let mut rect = RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
+    let mut rect = RECT::default();
     // SAFETY: any handle; a dead one fails and is reported as `None`.
     (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then_some(rect)
 }
@@ -505,10 +487,9 @@ fn window_rect(hwnd: HWND) -> Option<RECT> {
 /// The frame size that gives a `width × height` client area at `dpi`.
 fn frame_size(width: f64, height: f64, dpi: u32) -> (i32, i32) {
     let mut rect = RECT {
-        left: 0,
-        top: 0,
         right: width.round() as i32,
         bottom: height.round() as i32,
+        ..Default::default()
     };
     // SAFETY: a local rect, adjusted in place.
     unsafe { AdjustWindowRectExForDpi(&mut rect, STYLE, 0, EX_STYLE, dpi) };

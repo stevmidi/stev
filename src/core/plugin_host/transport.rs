@@ -13,10 +13,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU16, Ordering};
 
-use crate::core::time::{MICROSECONDS_PER_MINUTE, Meter, ticks_to_beats_f64};
-
-/// Microseconds in a second, for [`BlockTransport::seconds_at`].
-const MICROSECONDS_PER_SECOND: f64 = 1_000_000.0;
+use crate::core::time::{MICROSECONDS_PER_MINUTE, Meter, ticks_to_beats_f64, ticks_to_millis_f64};
 
 /// The transport atomics the mixer reads (once per sub-block). All live in
 /// `SharedAtomics`; cloned in here so the audio thread never locks.
@@ -86,7 +83,7 @@ impl BlockTransport {
     /// The formats that also count positions in time (VST3's
     /// `projectTimeSamples`, CLAP's seconds timeline) read it.
     pub(crate) fn seconds_at(&self, tick: i32) -> f64 {
-        ticks_to_beats_f64(tick) * f64::from(self.tempo_us) / MICROSECONDS_PER_SECOND
+        ticks_to_millis_f64(self.tempo_us, tick) / 1000.0
     }
 
     /// Zero-based bar the playhead is in, in the project's meter. Floors
@@ -159,23 +156,13 @@ mod tests {
     #[test]
     fn seconds_at_follows_the_tempo() {
         // Eight quarters: four seconds at 120 BPM, eight at 60.
-        let tick = 8 * 960;
-        assert!(
-            (TransportState::for_test(500_000, 0)
+        let at = |tempo_us| {
+            TransportState::for_test(tempo_us, 0)
                 .snapshot()
-                .seconds_at(tick)
-                - 4.0)
-                .abs()
-                < 1e-9
-        );
-        assert!(
-            (TransportState::for_test(1_000_000, 0)
-                .snapshot()
-                .seconds_at(tick)
-                - 8.0)
-                .abs()
-                < 1e-9
-        );
+                .seconds_at(8 * 960)
+        };
+        assert!((at(500_000) - 4.0).abs() < 1e-9);
+        assert!((at(1_000_000) - 8.0).abs() < 1e-9);
     }
 
     #[test]

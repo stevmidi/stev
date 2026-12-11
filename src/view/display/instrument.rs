@@ -31,6 +31,7 @@ use crate::core::plugin_host::catalog::PluginCatalogEntry;
 use crate::core::plugin_host::{
     Activation, InstrumentEditor, PluginAudioHandle, PluginHostCommand, PreparedInstrument,
     ProcessMode, ReadyVoice, ReturnedVoice, VoiceBack, load_instrument, prepare_instrument,
+    run_held_back_messages,
 };
 use crate::models::track::{InstrumentRef, TrackOutput};
 
@@ -266,6 +267,10 @@ impl Display {
         // (`knob_params.rs`).
         self.handle_parameter_gestures();
         self.follow_played_knobs();
+
+        // What the OS held back from the editors while the main window
+        // repainted, before they are pumped.
+        run_held_back_messages();
 
         // An open project dialog must not sit behind a floating editor.
         let yield_to_main = self.project_dialog.is_some();

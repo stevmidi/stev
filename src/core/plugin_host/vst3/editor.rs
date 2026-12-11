@@ -395,9 +395,7 @@ impl InstrumentEditor for Vst3Editor {
 
         // Nothing here needs a timed wake-up: VST3 has no host-driven timer
         // extension to service, unlike CLAP. The view drives its own animation
-        // off the OS's timers, which Windows holds back while the main window
-        // keeps repainting, so they run here.
-        window.run_held_back();
+        // off the OS's timers.
         None
     }
 

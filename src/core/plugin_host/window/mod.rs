@@ -47,13 +47,15 @@ mod windows;
 #[cfg(target_os = "macos")]
 use macos::app_active;
 #[cfg(target_os = "macos")]
+pub(crate) use macos::run_held_back_messages;
+#[cfg(target_os = "macos")]
 pub(super) use macos::{EditorWindow, PluginWindow, plugin_scale};
 #[cfg(target_os = "windows")]
 use windows::app_active;
 #[cfg(target_os = "windows")]
-pub(crate) use windows::attach_editor_owner;
-#[cfg(target_os = "windows")]
 pub(super) use windows::{PluginWindow, plugin_scale};
+#[cfg(target_os = "windows")]
+pub(crate) use windows::{attach_editor_owner, run_held_back_messages};
 
 /// The kind of native view a plugin's editor is parented into, by the name
 /// the plugin APIs give it: VST3's platform type (`kPlatformTypeNSView`,
