@@ -27,11 +27,13 @@ use objc2_core_foundation::{CFBundle, CFRetained, CFString, CFURL, CFURLPathStyl
 use vst3::ComPtr;
 use vst3::Steinberg::IPluginFactory;
 
+use super::guard;
+
 /// `IPluginFactory* GetPluginFactory()` — the class factory every VST3 module
 /// exports. The returned pointer is already owned by the caller (the plugin
 /// does the `addRef`), so it is adopted directly into a [`ComPtr`].
 /// `extern "system"` is the SDK's `PLUGIN_API`, the C convention on macOS.
-type GetFactoryFn = unsafe extern "system" fn() -> *mut IPluginFactory;
+pub(super) type GetFactoryFn = unsafe extern "system" fn() -> *mut IPluginFactory;
 
 /// One loaded VST3 module: the OS handle keeping its code mapped, plus the
 /// plugin factory every class is created through.
@@ -146,16 +148,21 @@ fn load_module(bundle_path: &Path) -> Result<Vst3Module, String> {
     // SAFETY: the symbol was just resolved out of this loaded module, and the
     // signature is the one the VST3 module ABI fixes for it. The module's entry
     // call has already run (`Library::load`), as the spec requires before the
-    // factory is fetched.
+    // factory is fetched. What it returns is already `addRef`'d, which is what
+    // `from_raw` adopts.
     let factory = unsafe {
         let get_factory: GetFactoryFn = std::mem::transmute(get_factory);
-        ComPtr::from_raw(get_factory())
+        guard::get_factory(get_factory).map(|raw| ComPtr::from_raw(raw))
     };
     match factory {
-        Some(factory) => Ok(Vst3Module { library, factory }),
-        None => {
+        Ok(Some(factory)) => Ok(Vst3Module { library, factory }),
+        Ok(None) => {
             library.unload();
             Err(format!("vst3: {path} returned a null plugin factory"))
+        }
+        Err(thrown) => {
+            library.unload();
+            Err(format!("vst3: {path}: GetPluginFactory {thrown}"))
         }
     }
 }
@@ -185,7 +192,7 @@ pub(super) fn module_file(bundle: &Path) -> Option<PathBuf> {
 
 /// `bool bundleEntry(CFBundleRef)` — the macOS module entry point every `.vst3`
 /// bundle exports. Called once per bundle, before the factory is fetched.
-type BundleEntryFn = unsafe extern "C" fn(*mut c_void) -> bool;
+pub(super) type BundleEntryFn = unsafe extern "C" fn(*mut c_void) -> bool;
 
 /// `bool bundleExit()` — the matching teardown for [`BundleEntryFn`]. The
 /// module refcounts the pair, so calling it once per `bundleEntry` is correct.
@@ -233,15 +240,17 @@ impl Library {
         // signature the VST3 module ABI fixes for it. It takes the
         // `CFBundleRef` it will keep for resource lookup, so it is handed this
         // bundle and not null. The matching `bundleExit` runs in `unload`; a
-        // module kept for instantiation deliberately never gets it.
+        // module kept for instantiation deliberately never gets it, and nor
+        // does one whose entry failed or threw.
         let entered = unsafe {
             let entry: BundleEntryFn = std::mem::transmute(entry);
-            entry(CFRetained::as_ptr(&library.0).as_ptr().cast())
+            guard::bundle_entry(entry, CFRetained::as_ptr(&library.0).as_ptr().cast())
         };
-        if !entered {
-            return Err(format!("vst3: bundleEntry failed for {path}"));
+        match entered {
+            Ok(true) => Ok(library),
+            Ok(false) => Err(format!("vst3: bundleEntry failed for {path}")),
+            Err(thrown) => Err(format!("vst3: {path}: bundleEntry {thrown}")),
         }
-        Ok(library)
     }
 
     /// Resolves one exported symbol, or `None` if the bundle doesn't export

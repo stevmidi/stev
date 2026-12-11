@@ -118,3 +118,10 @@ objc2-core-audio = { version = "0.3", default-features = false, features = [
     "std",
     "AudioHardware",
 ] }
+
+[build-dependencies]
+# Compiles the C++ shim that catches an exception a VST3 plugin throws while
+# it loads (`core::plugin_host::vst3::guard`, `docs/180-vst3-host.md`).
+# Already in the tree via other crates' build scripts, so this pulls no new
+# crates.
+cc = "1.4"

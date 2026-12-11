@@ -24,9 +24,7 @@ use vst3::Steinberg::Vst::{
     IConnectionPointTrait, IEditController, IEditControllerTrait, IHostApplication, IMidiMapping,
     ParamID, ParameterInfo, ProcessSetup, SpeakerArrangement,
 };
-use vst3::Steinberg::{
-    IPluginBaseTrait, IPluginFactory, IPluginFactoryTrait, TUID, int32, kResultOk,
-};
+use vst3::Steinberg::{IPluginFactory, TUID, int32, kResultOk};
 use vst3::{ComPtr, Interface};
 
 use crate::core::plugin_host::buffers::AudioIoLayout;
@@ -36,6 +34,7 @@ use crate::core::plugin_host::voice::{Activation, ProcessMode};
 use super::discovery::uid_from_hex;
 use super::enums::{AUDIO, EVENT, INPUT, OFFLINE, OUTPUT, REALTIME, SAMPLE_32};
 use super::events::MidiMap;
+use super::guard;
 use super::host::HostObjects;
 use super::module::cached_module;
 use super::params::{ParamReceiver, bridge};
@@ -127,16 +126,21 @@ pub(super) fn load(
     // module's factory, in the order the VST3 lifecycle requires: create,
     // initialize, connect, configure buses, setupProcessing, setActive. Every
     // out-parameter is a local of the matching type, and every `tresult` is
-    // checked before the value it wrote is used.
+    // checked before the value it wrote is used. The lifecycle calls go
+    // through `guard`, so a plugin that throws in one fails the load instead
+    // of the app.
     unsafe {
         let component: ComPtr<IComponent> = create_instance(module.factory(), &cid)
+            .map_err(|thrown| format!("vst3: '{plugin_id}': createInstance {thrown}"))?
             .ok_or_else(|| format!("vst3: could not create '{plugin_id}'"))?;
 
         let host_ptr = hosts
             .host
             .to_com_ptr::<IHostApplication>()
             .ok_or("vst3: host object does not expose IHostApplication")?;
-        if component.initialize(host_ptr.as_ptr().cast()) != kResultOk {
+        let initialized = guard::initialize(component.as_ptr().cast(), host_ptr.as_ptr().cast())
+            .map_err(|thrown| format!("vst3: '{plugin_id}': initialize {thrown}"))?;
+        if initialized != kResultOk {
             return Err(format!("vst3: '{plugin_id}' failed to initialize"));
         }
 
@@ -145,7 +149,8 @@ pub(super) fn load(
             .ok_or_else(|| format!("vst3: '{plugin_id}' exposes no IAudioProcessor"))?;
 
         let (controller, controller_is_component) =
-            obtain_controller(&component, module.factory(), &host_ptr);
+            obtain_controller(&component, module.factory(), &host_ptr)
+                .map_err(|e| format!("vst3: '{plugin_id}': edit controller's {e}"))?;
         if let Some(controller) = &controller {
             connect(&component, controller);
             if let Some(handler) = hosts.handler.to_com_ptr() {
@@ -240,11 +245,14 @@ unsafe fn activate(
         };
         // SAFETY: the caller's contract; `setup` is a local of the right
         // type.
-        unsafe { processor.setupProcessing(&mut setup) == kResultOk }
+        let result = unsafe { guard::setup_processing(processor.as_ptr(), &mut setup) };
+        result
+            .map(|result| result == kResultOk)
+            .map_err(|thrown| format!("setupProcessing {thrown}"))
     };
-    let mode = if set_up(mode) {
+    let mode = if set_up(mode)? {
         mode
-    } else if mode == ProcessMode::Offline && set_up(ProcessMode::Realtime) {
+    } else if mode == ProcessMode::Offline && set_up(ProcessMode::Realtime)? {
         warn!("vst3: the plugin refused the offline setup; it renders in real-time mode");
         ProcessMode::Realtime
     } else {
@@ -252,7 +260,9 @@ unsafe fn activate(
     };
     // SAFETY: the caller's contract.
     unsafe {
-        if component.setActive(1) != kResultOk {
+        let activated = guard::set_active(component.as_ptr(), true)
+            .map_err(|thrown| format!("setActive {thrown}"))?;
+        if activated != kResultOk {
             return Err("refused to activate".to_string());
         }
         // Left on for the plugin's lifetime rather than toggled with the
@@ -288,7 +298,9 @@ pub(super) unsafe fn reactivate(
     // processing setup changed: only while inactive.
     unsafe {
         processor.setProcessing(0);
-        if component.setActive(0) != kResultOk {
+        let deactivated = guard::set_active(component.as_ptr(), false)
+            .map_err(|thrown| format!("setActive {thrown}"))?;
+        if deactivated != kResultOk {
             return Err("refused to deactivate".to_string());
         }
         let setup = activate(component, &processor, activation, max_frames)?;
@@ -296,7 +308,8 @@ pub(super) unsafe fn reactivate(
     }
 }
 
-/// Creates one instance of class `cid` from `factory`, cast to `I`.
+/// Creates one instance of class `cid` from `factory`, cast to `I`: `None`
+/// when the factory declines, `Err` when it throws ([`guard`]).
 ///
 /// # Safety
 ///
@@ -304,24 +317,25 @@ pub(super) unsafe fn reactivate(
 unsafe fn create_instance<I: Interface>(
     factory: &ComPtr<IPluginFactory>,
     cid: &TUID,
-) -> Option<ComPtr<I>> {
+) -> Result<Option<ComPtr<I>>, String> {
     let mut obj: *mut c_void = std::ptr::null_mut();
     // SAFETY: the caller guarantees a live factory; `cid` and the interface id
     // are both borrowed for the duration of the call, and `obj` is a local the
     // factory writes an owned reference into.
     let result = unsafe {
-        factory.createInstance(
+        guard::create_instance(
+            factory.as_ptr(),
             cid.as_ptr().cast(),
             I::IID.as_ptr().cast(),
             &mut obj as *mut *mut c_void,
         )
-    };
+    }?;
     if result != kResultOk || obj.is_null() {
-        return None;
+        return Ok(None);
     }
     // SAFETY: `createInstance` returns an already-`addRef`'d object, which is
     // exactly what `from_raw` adopts.
-    unsafe { ComPtr::from_raw(obj.cast::<I>()) }
+    Ok(unsafe { ComPtr::from_raw(obj.cast::<I>()) })
 }
 
 /// Gets the plugin's edit controller, and reports whether it turned out to be
@@ -331,6 +345,10 @@ unsafe fn create_instance<I: Interface>(
 /// dual-component plugins need different state handling, and this is the only
 /// place the difference is observable.
 ///
+/// A controller that can't be had costs only the editor, so the plugin loads
+/// without one; a controller whose `createInstance` or `initialize` throws
+/// fails the load (`Err`), since the plugin is in no known state after it.
+///
 /// # Safety
 ///
 /// `component` must be an initialised component and `factory` its factory.
@@ -338,26 +356,31 @@ unsafe fn obtain_controller(
     component: &ComPtr<IComponent>,
     factory: &ComPtr<IPluginFactory>,
     host: &ComPtr<IHostApplication>,
-) -> (Option<ComPtr<IEditController>>, bool) {
+) -> Result<(Option<ComPtr<IEditController>>, bool), String> {
     // Single-component: one object implements both interfaces.
     if let Some(controller) = component.cast::<IEditController>() {
-        return (Some(controller), true);
+        return Ok((Some(controller), true));
     }
     let mut cid: TUID = [0; 16];
     // SAFETY: the caller guarantees a live component; `cid` is a local of the
     // matching type for the out-parameter.
     if unsafe { component.getControllerClassId(&mut cid) } != kResultOk {
-        return (None, false);
+        return Ok((None, false));
     }
     // SAFETY: the caller guarantees a live factory.
-    let Some(controller) = (unsafe { create_instance::<IEditController>(factory, &cid) }) else {
-        return (None, false);
+    let created = unsafe { create_instance::<IEditController>(factory, &cid) }
+        .map_err(|thrown| format!("createInstance {thrown}"))?;
+    let Some(controller) = created else {
+        return Ok((None, false));
     };
     // SAFETY: freshly created, not yet initialised — this is the required call.
-    if unsafe { controller.initialize(host.as_ptr().cast()) } != kResultOk {
-        return (None, false);
+    let initialized =
+        unsafe { guard::initialize(controller.as_ptr().cast(), host.as_ptr().cast()) }
+            .map_err(|thrown| format!("initialize {thrown}"))?;
+    if initialized != kResultOk {
+        return Ok((None, false));
     }
-    (Some(controller), false)
+    Ok((Some(controller), false))
 }
 
 /// Wires the component and controller to each other, so the pair can exchange

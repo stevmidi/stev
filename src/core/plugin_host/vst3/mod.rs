@@ -26,6 +26,7 @@ mod discovery;
 mod editor;
 mod enums;
 mod events;
+mod guard;
 mod host;
 mod message;
 mod module;
