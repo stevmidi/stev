@@ -6,9 +6,12 @@
 //   factory     GetPluginFactory
 //   create      IPluginFactory::createInstance
 //   initialize  IComponent::initialize
+//   terminate   IComponent::terminate
 //
 // Unset (or anything else), nothing throws: the scan passes, and a load
-// fails cleanly at initialize with kResultFalse ("failed to initialize").
+// initialises the component, then fails because it has no IAudioProcessor.
+// terminate prints "thrower: terminated" to stderr, so the log shows the
+// failed load terminated it (#59).
 // No VST3 SDK needed: the interfaces are declared by hand (macOS ABI).
 
 #include <cstdint>
@@ -82,9 +85,13 @@ class Component final : public FUnknown {
     }
     virtual tresult initialize(FUnknown *) {
         maybe_throw("initialize");
-        return kResultFalse;
+        return kResultOk;
     }
-    virtual tresult terminate() { return kResultOk; }
+    virtual tresult terminate() {
+        maybe_throw("terminate");
+        std::fprintf(stderr, "thrower: terminated\n");
+        return kResultOk;
+    }
     virtual tresult getControllerClassId(TUID) { return kNotImplemented; }
     virtual tresult setIoMode(int32_t) { return kNotImplemented; }
     virtual int32_t getBusCount(int32_t, int32_t) { return 0; }

@@ -31,10 +31,7 @@ use std::time::Duration;
 use egui::Pos2;
 use log::{debug, error, warn};
 use vst3::Steinberg::Vst::ViewType::kEditor;
-use vst3::Steinberg::Vst::{
-    IAudioProcessor, IAudioProcessorTrait, IComponent, IConnectionPoint, IConnectionPointTrait,
-    IEditController, IEditControllerTrait,
-};
+use vst3::Steinberg::Vst::{IAudioProcessor, IAudioProcessorTrait, IEditControllerTrait};
 use vst3::Steinberg::{
     IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewTrait, ViewRect, kInvalidArgument,
     kResultFalse, kResultOk, tresult,
@@ -49,7 +46,7 @@ use crate::core::plugin_host::window::{
 };
 use crate::models::knobs::ParamId;
 
-use super::component::{MainThreadHalf, reactivate};
+use super::component::{MainThreadHalf, reactivate, terminate_halves};
 use super::guard;
 use super::state;
 use super::voice::Vst3Voice;
@@ -260,22 +257,16 @@ impl Vst3Editor {
             }
             // A plugin that throws here is logged and the teardown goes on:
             // there is nothing left to fail (`180` § A plugin that throws).
-            let report = |result: Result<tresult, String>| {
-                if let Err(thrown) = result {
-                    error!("vst3: {}: teardown: {thrown}", self.title);
-                }
-            };
-            report(guard::set_active(self.plugin.component.as_ptr(), false));
-
-            if let Some(controller) = &self.plugin.controller {
-                disconnect(&self.plugin.component, controller);
-                // A single-component plugin's controller is the component,
-                // terminated once, below.
-                if !self.plugin.controller_is_component {
-                    report(guard::terminate(controller.as_ptr().cast()));
-                }
+            let report = |thrown: String| error!("vst3: {}: teardown: {thrown}", self.title);
+            if let Err(thrown) = guard::set_active(self.plugin.component.as_ptr(), false) {
+                report(thrown);
             }
-            report(guard::terminate(self.plugin.component.as_ptr().cast()));
+            terminate_halves(
+                &self.plugin.component,
+                self.plugin.controller.as_ref(),
+                self.plugin.controller_is_component,
+                report,
+            );
         }
     }
 }
@@ -434,28 +425,6 @@ impl Drop for Vst3Editor {
         // job — the global `HostShutdown` on exit, the voice-dropped ack on a
         // per-track remove — exactly as for CLAP.
         self.terminate();
-    }
-}
-
-/// Unwires the component and controller from each other, the exact inverse of
-/// the `connect` pair `load` made. Both directions, and before either half is
-/// terminated.
-///
-/// # Safety
-///
-/// Both must still be live, initialised objects.
-unsafe fn disconnect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>) {
-    let (Some(from), Some(to)) = (
-        component.cast::<IConnectionPoint>(),
-        controller.cast::<IConnectionPoint>(),
-    ) else {
-        return;
-    };
-    // SAFETY: the caller guarantees both are live; each is handed the other's
-    // pointer, which is valid because both are still held here.
-    unsafe {
-        from.disconnect(to.as_ptr());
-        to.disconnect(from.as_ptr());
     }
 }
 

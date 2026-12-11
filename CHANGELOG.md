@@ -59,6 +59,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
   yet covered (`docs/180-vst3-host.md` § A plugin that throws).
 - A single-component VST3 plugin is terminated once when it is removed, not
   twice.
+- A VST3 plugin that fails to load partway, after it was initialised, is
+  now disconnected and terminated before it is released, as a removed one
+  is. Before, it was released still initialised, which a plugin that frees
+  threads, files or a licence session in `terminate` could leak or crash
+  on (#59).
 - Plugins are told where the playhead is in time as well as in beats: VST3
   instruments get it in samples and CLAP instruments in seconds. Before, a plugin that reads either saw the
   playhead stuck at the start.

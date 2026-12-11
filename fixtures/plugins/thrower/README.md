@@ -1,7 +1,8 @@
 # Thrower.vst3
 
 A test instrument that throws a C++ exception while it loads, for issue #53
-(a plugin that throws while loading closes Stev). It lists one instrument
+(a plugin that throws while loading closes Stev), and that shows a failed
+load terminating it, for issue #59. It lists one instrument
 class, **Thrower**, and throws `std::runtime_error("thrower: <stage>")` at
 the stage named by `STEV_THROW_AT`:
 
@@ -11,10 +12,13 @@ the stage named by `STEV_THROW_AT`:
 | `factory` | `GetPluginFactory` |
 | `create` | `IPluginFactory::createInstance` |
 | `initialize` | `IComponent::initialize` |
+| `terminate` | `IComponent::terminate` |
 
 With the variable unset nothing throws: the scan passes, and putting it on
-a track fails cleanly at `initialize` ("failed to initialize"), which shows
-the load reached the plugin. It never makes sound. No VST3 SDK is needed:
+a track initialises it, then fails cleanly ("exposes no IAudioProcessor"),
+which shows the load reached the plugin. `terminate` prints
+`thrower: terminated` to stderr, so a failed load can be seen to terminate
+what it initialised (#59). It never makes sound. No VST3 SDK is needed:
 the interfaces are declared by hand for the macOS ABI. It prints
 `thrower: throwing at <stage>` to stderr before each throw.
 
@@ -45,5 +49,13 @@ The scan cache is keyed on the bundle's modification time, so with
 the app's own load. If the bundle is rebuilt while the variable is set, the
 scan child crashes instead and Thrower drops out of the picker; start once
 without it to bring it back.
+
+## Checking #59
+
+Start Stev from a terminal without the variable and put Thrower on a
+track: the track says it could not load, and stderr has
+`thrower: terminated` after the load's error. With
+`STEV_THROW_AT=terminate`, the log has the throw from `terminate` instead,
+and Stev keeps running.
 
 To remove it: `rm -rf ~/Library/Audio/Plug-Ins/VST3/Thrower.vst3`.

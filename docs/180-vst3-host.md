@@ -55,7 +55,7 @@ obligation. Most advice online predates this and should be disregarded.
 | `discovery.rs` | `scan_catalog()` (cache-or-spawn per bundle), `classes_in_bundle` (the child's actual work), the three-tier `getClassInfo*` fallback, the instrument filter, `uid_to_hex` / `uid_from_hex`. |
 | `guard.rs` | The load's and the teardown's plugin calls made through a C++ shim (`guard.cpp`, compiled by `build.rs` with `cc`) that catches an exception the plugin throws and returns it as an `Err` (§ A plugin that throws). `guard_test.cpp` holds what its tests call (entry points that throw, and a fake component laid out as `IComponent`, so each wrapper's vtable read is tested), linked into the test build only. |
 | `enums.rs` | The C-enum constants the host uses (bus directions and media types, process modes, the sample size, the `ProcessContext` flags) at the type the API takes (`int32`; the bindings type them `u32`). |
-| `component.rs` | `load()` — the COM lifecycle from a class id to an activated plugin — plus `LoadedPlugin`/`MainThreadHalf`, controller acquisition, connection-point wiring, and bus configuration. |
+| `component.rs` | `load()` — the COM lifecycle from a class id to an activated plugin — plus `LoadedPlugin`/`MainThreadHalf`, controller acquisition, connection-point wiring and unwiring, bus configuration, and `terminate_halves`, the end of every teardown (§ Teardown order). |
 | `host.rs` | The COM objects handed *to* a plugin: `Vst3Host` (`IHostApplication`, including `createInstance`), `ComponentHandler`, `HostEventList` (`IEventList`). |
 | `params.rs` | The UI→processor parameter bridge: `ParamSender`/`ParamReceiver` over an `rtrb` ring, and the `IParameterChanges` / `IParamValueQueue` the plugin reads. |
 | `message.rs` | `HostMessage` (`IMessage`) and `HostAttributeList` (`IAttributeList`) — the objects a plugin asks the host to create so its two halves can exchange messages. |
@@ -312,7 +312,8 @@ Guarded: `bundleEntry`, `GetPluginFactory`, the component's and the
 controller's `createInstance` and `initialize`, `setupProcessing` and
 `setActive` (a reactivation's too), the saved preset's `setState` and
 `setComponentState` (`state::apply`), and the teardown's `setActive(false)`
-and `terminate` (`Vst3Editor::terminate`). A preset the plugin throws on
+and `terminate` (`Vst3Editor::terminate`, and a failed load's, § Teardown
+order). A preset the plugin throws on
 fails the load, as a throw in any load call does: the plugin is in no known
 state after it. A throw in the teardown is logged and the teardown goes on,
 since the plugin is on its way out and `Drop` has nothing to fail. The scan's
@@ -634,6 +635,21 @@ That reproducibly segfaulted u-he's Repro-1 and Repro-5 — they are entitled to
 assume a host tears down in the reverse of the order it built up. It went
 unnoticed through two phases because the probes of the time never terminated a
 plugin at all.
+
+Steps 3 to 5 are `component::terminate_halves`, shared with a **load that
+fails** after the component is initialised: no `IAudioProcessor`, a controller
+that throws as it is made, a preset the plugin throws on, too many channels,
+or a refused `setupProcessing` or activation (#59). That load disconnects and terminates
+what it initialised before the last `release`, as a removal does, rather than
+dropping a plugin that is still initialised; a plugin may free threads, files
+or a licence session only in `terminate`, and one that just threw is in no
+known state. No `setActive(false)`: activation is the load's last step, so a
+failure before it leaves the plugin inactive. A component or controller whose
+own `initialize` failed is released without a `terminate`. A throw in the
+cleanup is logged and the cleanup carries on, and the load's own error is the
+one reported. The Thrower fixture's `terminate` prints
+`thrower: terminated` to check this by hand
+(`fixtures/plugins/thrower/README.md`).
 
 ## MIDI, and the three ways VST3 splits one stream
 

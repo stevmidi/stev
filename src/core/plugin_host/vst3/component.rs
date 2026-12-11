@@ -18,7 +18,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use log::warn;
+use log::{error, warn};
 use vst3::Steinberg::Vst::{
     IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentTrait, IConnectionPoint,
     IConnectionPointTrait, IEditController, IEditControllerTrait, IHostApplication, IMidiMapping,
@@ -142,13 +142,32 @@ pub(super) fn load(
             return Err(format!("vst3: '{plugin_id}' failed to initialize"));
         }
 
-        let processor = component
-            .cast::<IAudioProcessor>()
-            .ok_or_else(|| format!("vst3: '{plugin_id}' exposes no IAudioProcessor"))?;
+        // From here on the component is initialised, so a failure must
+        // terminate it (and the controller) before the last `release` (#59).
+        let fail_after_initialize = |controller: Option<&ComPtr<IEditController>>,
+                                     controller_is_component: bool,
+                                     reason: String| {
+            hosts.handler.forget_controller();
+            // SAFETY (covered by this function's `unsafe` block): both halves
+            // are live and initialised, never activated, and nothing else
+            // holds them yet.
+            terminate_halves(&component, controller, controller_is_component, |thrown| {
+                error!("vst3: '{plugin_id}': after a failed load: {thrown}");
+            });
+            Err(reason)
+        };
 
         let (controller, controller_is_component) =
-            obtain_controller(&component, module.factory(), &host_ptr)
-                .map_err(|e| format!("vst3: '{plugin_id}': edit controller's {e}"))?;
+            match obtain_controller(&component, module.factory(), &host_ptr) {
+                Ok(pair) => pair,
+                Err(e) => {
+                    return fail_after_initialize(
+                        None,
+                        false,
+                        format!("vst3: '{plugin_id}': edit controller's {e}"),
+                    );
+                }
+            };
         if let Some(controller) = &controller {
             connect(&component, controller);
             if let Some(handler) = hosts.handler.to_com_ptr() {
@@ -157,36 +176,53 @@ pub(super) fn load(
             }
         }
 
-        // Before activation, and before the buses are configured, so a preset
-        // that changes the plugin's own bus layout is honoured by the query
-        // below rather than overwritten by it.
-        if let Some(bytes) = saved_state.filter(|b| !b.is_empty()) {
-            state::apply(
-                &component,
-                controller.as_ref(),
-                controller_is_component,
-                bytes,
-            )
-            .map_err(|thrown| format!("vst3: '{plugin_id}': {thrown}"))?;
-        }
+        // Every step that can fail once both halves are up, so one place
+        // tears them down again.
+        let prepared = (|| {
+            let processor = component
+                .cast::<IAudioProcessor>()
+                .ok_or_else(|| format!("vst3: '{plugin_id}' exposes no IAudioProcessor"))?;
 
-        // Needs the controller, so it happens here rather than in the voice.
-        let midi_map = controller
-            .as_ref()
-            .and_then(|c| c.cast::<IMidiMapping>())
-            // SAFETY (covered by this function's `unsafe` block): a live
-            // mapping obtained from the initialised controller.
-            .map(|mapping| MidiMap::query(&mapping))
-            .unwrap_or_else(MidiMap::empty);
+            // Before activation, and before the buses are configured, so a
+            // preset that changes the plugin's own bus layout is honoured by
+            // the query below rather than overwritten by it.
+            if let Some(bytes) = saved_state.filter(|b| !b.is_empty()) {
+                state::apply(
+                    &component,
+                    controller.as_ref(),
+                    controller_is_component,
+                    bytes,
+                )
+                .map_err(|thrown| format!("vst3: '{plugin_id}': {thrown}"))?;
+            }
 
-        let io = configure_buses(&component, &processor);
-        check_bus_capacity(&io).map_err(|e| format!("vst3: '{plugin_id}': {e}"))?;
-        // Asked once: it is a property of this `setupProcessing`, not of any
-        // particular block.
-        let tail_samples = processor.getTailSamples();
+            // Needs the controller, so it happens here rather than in the voice.
+            let midi_map = controller
+                .as_ref()
+                .and_then(|c| c.cast::<IMidiMapping>())
+                // SAFETY (covered by this function's `unsafe` block): a live
+                // mapping obtained from the initialised controller.
+                .map(|mapping| MidiMap::query(&mapping))
+                .unwrap_or_else(MidiMap::empty);
 
-        let setup = activate(&component, &processor, activation, max_frames)
-            .map_err(|e| format!("vst3: '{plugin_id}' {e}"))?;
+            let io = configure_buses(&component, &processor);
+            check_bus_capacity(&io).map_err(|e| format!("vst3: '{plugin_id}': {e}"))?;
+            // Asked once: it is a property of this `setupProcessing`, not of
+            // any particular block.
+            let tail_samples = processor.getTailSamples();
+
+            // Last, so a failure before it leaves the plugin inactive and the
+            // teardown needs no `setActive(false)`.
+            let setup = activate(&component, &processor, activation, max_frames)
+                .map_err(|e| format!("vst3: '{plugin_id}' {e}"))?;
+            Ok((processor, midi_map, io, tail_samples, setup))
+        })();
+        let (processor, midi_map, io, tail_samples, setup) = match prepared {
+            Ok(prepared) => prepared,
+            Err(reason) => {
+                return fail_after_initialize(controller.as_ref(), controller_is_component, reason);
+            }
+        };
 
         Ok(LoadedPlugin {
             main: MainThreadHalf {
@@ -393,6 +429,62 @@ unsafe fn connect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditContr
     unsafe {
         from.connect(to.as_ptr());
         to.connect(from.as_ptr());
+    }
+}
+
+/// Unwires the component and controller from each other, the exact inverse of
+/// [`connect`]. Both directions, and before either half is terminated.
+///
+/// # Safety
+///
+/// Both must still be live, initialised objects.
+unsafe fn disconnect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>) {
+    let (Some(from), Some(to)) = (
+        component.cast::<IConnectionPoint>(),
+        controller.cast::<IConnectionPoint>(),
+    ) else {
+        return;
+    };
+    // SAFETY: the caller guarantees both are live; each is handed the other's
+    // pointer, which is valid because both are still held by the caller.
+    unsafe {
+        from.disconnect(to.as_ptr());
+        to.disconnect(from.as_ptr());
+    }
+}
+
+/// The end of every teardown, a removal's and a failed load's alike: disconnect
+/// the two halves, terminate the controller if it is an object of its own,
+/// then the component — the reverse of `load` (`180` § Teardown order). Each
+/// `terminate` is guarded, and a throw goes to `report` while the teardown
+/// carries on: the plugin is on its way out, and there is nothing left to fail.
+///
+/// # Safety
+///
+/// Main thread; `component` initialised and inactive, `controller` (when
+/// given) initialised and connected by [`connect`], or the component itself
+/// when `controller_is_component`. Runs at most once per plugin.
+pub(super) unsafe fn terminate_halves(
+    component: &ComPtr<IComponent>,
+    controller: Option<&ComPtr<IEditController>>,
+    controller_is_component: bool,
+    report: impl Fn(String),
+) {
+    // SAFETY: the caller's contract.
+    unsafe {
+        if let Some(controller) = controller {
+            disconnect(component, controller);
+            // A single-component plugin's controller is the component,
+            // terminated once, below.
+            if !controller_is_component
+                && let Err(thrown) = guard::terminate(controller.as_ptr().cast())
+            {
+                report(thrown);
+            }
+        }
+        if let Err(thrown) = guard::terminate(component.as_ptr().cast()) {
+            report(thrown);
+        }
     }
 }
 
