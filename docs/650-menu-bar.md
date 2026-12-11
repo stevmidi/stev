@@ -41,6 +41,7 @@ One branch, in three steps:
 ## Changes while building
 
 - **`SettingsKey` became `Key(Chord)`.** Settings…'s `⌘,` and the File items share one request, which carries the chord to hand on, instead of a variant per item.
+- **One action for every File item.** A table (`FILE_ITEMS` in `appkit.rs`) gives each item its title and chord; the item's key equivalent is derived from the chord, and its tag tells the one action method which chord to hand on, so the menu can't drift from `PROJECT_CHORDS`.
 - **`block2` dropped from `Cargo.toml`.** The monitor's handler was the only Objective-C block Stev built; the crate stays in the tree through `objc2-app-kit`.
 - **Hand test (2026-12-11): passed.** The three chords worked with each editor focused (Serum 2, Spire, Omnisphere, FM8, Kontakt 8) and with a plugin text field focused, from the main window, and as clicks; `⌘,` still opens Settings from both. Each chord fires once: `⌘,` toggles Settings and takes the same path, so a doubled press would have shown nothing. From an editor, Settings opens behind it, as before: the modal is drawn in the main window, and the editor's window stays in front.
 

@@ -267,8 +267,8 @@ pub(crate) const SAVE: Chord = Chord::cmd(Key::S);
 pub(crate) const SAVE_AS: Chord = Chord::cmd(Key::S).shift();
 /// `⌘N`: a new project. Fixed, like [`SAVE`].
 pub(crate) const NEW_PROJECT: Chord = Chord::cmd(Key::N);
-/// The fixed project chords, which also go ahead of a plugin editor
-/// (`plugin_host/editor_keys.rs`).
+/// The fixed project chords, also the File menu's shortcuts, which work
+/// from a focused plugin editor too (`view/appkit.rs`, `650-menu-bar.md`).
 pub(crate) const PROJECT_CHORDS: [Chord; 3] = [SAVE, SAVE_AS, NEW_PROJECT];
 
 /// Whether `key` is a punctuation key, whose logical identity already

@@ -247,7 +247,8 @@ pub(crate) fn install_open_documents_handler() {
 /// pointed at it, and the app delegate gets an `applicationShouldTerminate:`
 /// that cancels a `terminate:` from elsewhere (the Dock, a logout) and closes
 /// the window instead — and points About at the About tab, adding Check for
-/// Updates… and Settings… under it, then adds the File menu. Call once, from eframe's app-creation
+/// Updates… and Settings… under it, then adds the File menu. Call once,
+/// from eframe's app-creation
 /// closure: winit has built its menu and set its delegate by then. Skips any
 /// part that is missing.
 pub(crate) fn wire_app_menu(cc: &CreationContext<'_>) {
@@ -344,24 +345,53 @@ fn add_about_items(delegate: &AnyObject, app_menu: &NSMenu, mtm: MainThreadMarke
     app_menu.insertItem_atIndex(&item("Settings…", sel!(stevShowSettings:), ","), at + 3);
 }
 
-/// Adds the File menu after the app menu: New (`⌘N`), a separator, Save
-/// (`⌘S`) and Save As… (`⇧⌘S`), the fixed project chords. Never greyed out:
-/// each hands its chord on as a key ([`AppMenuRequest::Key`]), and the input
-/// chain decides whether it acts, as it does for the key typed.
+/// The File menu's items, in order: a title and the chord it hands on, or
+/// `None` for a separator. An item's tag is its index here, which
+/// [`file_item_chosen`] reads back.
+const FILE_ITEMS: [Option<(&str, Chord)>; 4] = [
+    Some(("New", NEW_PROJECT)),
+    None,
+    Some(("Save", SAVE)),
+    Some(("Save As…", SAVE_AS)),
+];
+
+/// `chord` as a menu item's key equivalent: the key's character, lowercase
+/// (an uppercase one would add ⇧ of its own), and the modifier mask.
+fn key_equivalent(chord: Chord) -> (String, NSEventModifierFlags) {
+    let mut mask = NSEventModifierFlags::empty();
+    for (held, flag) in [
+        (chord.command, NSEventModifierFlags::Command),
+        (chord.shift, NSEventModifierFlags::Shift),
+        (chord.alt, NSEventModifierFlags::Option),
+        (chord.ctrl, NSEventModifierFlags::Control),
+    ] {
+        if held {
+            mask |= flag;
+        }
+    }
+    (chord.key.name().to_lowercase(), mask)
+}
+
+/// Adds the File menu after the app menu ([`FILE_ITEMS`]): New (`⌘N`), a
+/// separator, Save (`⌘S`) and Save As… (`⇧⌘S`), the fixed project chords,
+/// each item's key equivalent its chord. Never greyed out: each hands its
+/// chord on as a key ([`AppMenuRequest::Key`]), and the input chain decides
+/// whether it acts, as it does for the key typed.
 fn add_file_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker) {
-    add_action_method(delegate, sel!(stevNewProject:), new_project);
-    add_action_method(delegate, sel!(stevSave:), save);
-    add_action_method(delegate, sel!(stevSaveAs:), save_as);
+    add_action_method(delegate, sel!(stevFileItem:), file_item_chosen);
     let title = NSString::from_str("File");
     let file_menu = NSMenu::initWithTitle(mtm.alloc(), &title);
-    let item = |title, action, key| new_item(delegate, title, action, key, mtm);
-    file_menu.addItem(&item("New", sel!(stevNewProject:), "n"));
-    file_menu.addItem(&NSMenuItem::separatorItem(mtm));
-    file_menu.addItem(&item("Save", sel!(stevSave:), "s"));
-    let save_as_item = item("Save As…", sel!(stevSaveAs:), "s");
-    save_as_item
-        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    file_menu.addItem(&save_as_item);
+    for (tag, entry) in (0..).zip(FILE_ITEMS) {
+        let Some((title, chord)) = entry else {
+            file_menu.addItem(&NSMenuItem::separatorItem(mtm));
+            continue;
+        };
+        let (key, mask) = key_equivalent(chord);
+        let item = new_item(delegate, title, sel!(stevFileItem:), &key, mtm);
+        item.setKeyEquivalentModifierMask(mask);
+        item.setTag(tag);
+        file_menu.addItem(&item);
+    }
     let file_item = NSMenuItem::new(mtm);
     file_item.setTitle(&title);
     file_item.setSubmenu(Some(&file_menu));
@@ -425,19 +455,17 @@ extern "C-unwind" fn show_settings(_this: &AnyObject, _cmd: Sel, _sender: Option
     });
 }
 
-/// New's action ([`add_file_menu`]).
-extern "C-unwind" fn new_project(_this: &AnyObject, _cmd: Sel, _sender: Option<&AnyObject>) {
-    send_app_menu_request(AppMenuRequest::Key(NEW_PROJECT));
-}
-
-/// Save's action ([`add_file_menu`]).
-extern "C-unwind" fn save(_this: &AnyObject, _cmd: Sel, _sender: Option<&AnyObject>) {
-    send_app_menu_request(AppMenuRequest::Key(SAVE));
-}
-
-/// Save As…'s action ([`add_file_menu`]).
-extern "C-unwind" fn save_as(_this: &AnyObject, _cmd: Sel, _sender: Option<&AnyObject>) {
-    send_app_menu_request(AppMenuRequest::Key(SAVE_AS));
+/// Every File item's action ([`add_file_menu`]): hands on the chord of the
+/// item that sent it, found by its tag.
+extern "C-unwind" fn file_item_chosen(_this: &AnyObject, _cmd: Sel, sender: Option<&AnyObject>) {
+    let chord = sender
+        .and_then(|sender| sender.downcast_ref::<NSMenuItem>())
+        .and_then(|item| usize::try_from(item.tag()).ok())
+        .and_then(|tag| FILE_ITEMS.get(tag).copied().flatten())
+        .map(|(_, chord)| chord);
+    if let Some(chord) = chord {
+        send_app_menu_request(AppMenuRequest::Key(chord));
+    }
 }
 
 /// Adds [`should_terminate`] to the app delegate's class (winit's, which has
@@ -511,5 +539,32 @@ impl MainGlContext {
         if current.is_none_or(|c| Retained::as_ptr(&c) != Retained::as_ptr(&self.context)) {
             self.context.makeCurrentContext();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2_app_kit::NSEventModifierFlags;
+
+    use super::{FILE_ITEMS, key_equivalent};
+
+    /// The File items' key equivalents are their chords: a lowercase key, so
+    /// ⇧ comes only from the mask.
+    #[test]
+    fn file_items_key_equivalents_are_their_chords() {
+        let equivalents: Vec<_> = FILE_ITEMS
+            .iter()
+            .flatten()
+            .map(|&(_, chord)| key_equivalent(chord))
+            .collect();
+        let cmd = NSEventModifierFlags::Command;
+        assert_eq!(
+            equivalents,
+            [
+                ("n".to_owned(), cmd),
+                ("s".to_owned(), cmd),
+                ("s".to_owned(), cmd | NSEventModifierFlags::Shift),
+            ]
+        );
     }
 }
