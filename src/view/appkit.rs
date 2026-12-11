@@ -46,6 +46,7 @@ use std::path::PathBuf;
 
 use eframe::CreationContext;
 use egui::{Context, Key};
+use log::warn;
 use objc2::ffi::{class_addMethod, object_getClass};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Imp, NSObject, Sel};
@@ -281,6 +282,7 @@ pub(crate) fn wire_app_menu(cc: &CreationContext<'_>) {
         }
     }
     let Some(delegate) = app.delegate() else {
+        warn!("app menu: no app delegate, so no About items or File menu");
         return;
     };
     let delegate: &AnyObject = delegate.as_ref();
@@ -445,19 +447,43 @@ extern "C-unwind" fn check_for_updates(_this: &AnyObject, _cmd: Sel, _sender: Op
 /// Settings…'s action ([`add_about_items`]): its `⌘,` when the event that
 /// sent it is a key press, a click otherwise.
 extern "C-unwind" fn show_settings(_this: &AnyObject, _cmd: Sel, _sender: Option<&AnyObject>) {
-    let from_key = MainThreadMarker::new()
-        .and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
-        .is_some_and(|event| event.r#type() == NSEventType::KeyDown);
-    send_app_menu_request(if from_key {
-        AppMenuRequest::Key(Chord::cmd(Key::Comma))
-    } else {
-        AppMenuRequest::Settings
-    });
+    match chosen_by_key() {
+        Some(Press::First) => send_app_menu_request(AppMenuRequest::Key(Chord::cmd(Key::Comma))),
+        Some(Press::Repeat) => {}
+        None => send_app_menu_request(AppMenuRequest::Settings),
+    }
+}
+
+/// A key press that chose a menu item: the first, or an OS repeat of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Press {
+    /// The key went down.
+    First,
+    /// The key is held: AppKit matches a key equivalent again on every
+    /// repeat, which a menu action drops, as the input poller drops a held
+    /// key's repeats in the main window.
+    Repeat,
+}
+
+/// How the menu item acting now was chosen: by a key press, or `None` for a
+/// click (AppKit's current event is then not a key-down).
+fn chosen_by_key() -> Option<Press> {
+    let event = NSApplication::sharedApplication(MainThreadMarker::new()?).currentEvent()?;
+    (event.r#type() == NSEventType::KeyDown).then(|| {
+        if event.isARepeat() {
+            Press::Repeat
+        } else {
+            Press::First
+        }
+    })
 }
 
 /// Every File item's action ([`add_file_menu`]): hands on the chord of the
-/// item that sent it, found by its tag.
+/// item that sent it, found by its tag. A held key's repeats are dropped.
 extern "C-unwind" fn file_item_chosen(_this: &AnyObject, _cmd: Sel, sender: Option<&AnyObject>) {
+    if chosen_by_key() == Some(Press::Repeat) {
+        return;
+    }
     let chord = sender
         .and_then(|sender| sender.downcast_ref::<NSMenuItem>())
         .and_then(|item| usize::try_from(item.tag()).ok())
