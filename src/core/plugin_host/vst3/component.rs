@@ -144,12 +144,12 @@ pub(super) fn load(
 
         // From here on the component is initialised, so a failure must
         // terminate it (and the controller) before the last `release` (#59).
-        let failed_load = format!("'{plugin_id}' after a failed load");
 
         let (controller, controller_is_component) =
             match obtain_controller(&component, module.factory(), &host_ptr) {
                 Ok(pair) => pair,
                 Err(e) => {
+                    let failed_load = format!("'{plugin_id}' after a failed load");
                     terminate_halves(&component, None, false, &hosts.handler, &failed_load);
                     return Err(format!("vst3: '{plugin_id}': edit controller's {e}"));
                 }
@@ -180,6 +180,7 @@ pub(super) fn load(
         } = match prepared {
             Ok(prepared) => prepared,
             Err(e) => {
+                let failed_load = format!("'{plugin_id}' after a failed load");
                 terminate_halves(
                     &component,
                     controller.as_ref(),
@@ -225,8 +226,12 @@ struct Prepared {
 
 /// The steps of a load that can fail once both halves are up and connected:
 /// the audio processor, the saved preset, the buses, the processing setup and
-/// activation. One `Err`
-/// for [`load`] to tear the plugin down on.
+/// activation. One `Err` for [`load`] to tear the plugin down on.
+///
+/// A throw in `setupProcessing` or `setActive(true)` leaves the plugin in no
+/// known state, perhaps half-active: `load` terminates it all the same, with
+/// no `setActive(false)`, rather than call again into a plugin that just
+/// threw.
 ///
 /// # Safety
 ///
@@ -500,7 +505,8 @@ unsafe fn disconnect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditCo
 ///
 /// # Safety
 ///
-/// Main thread; `component` initialised and inactive, `controller` (when
+/// Main thread; `component` initialised and inactive (or in no known state
+/// after a throw in its activation, [`prepare`]), `controller` (when
 /// given) initialised and connected by [`connect`], or the component itself
 /// when `controller_is_component`. Runs at most once per plugin.
 pub(super) unsafe fn terminate_halves(
@@ -672,6 +678,73 @@ fn speaker_arrangement(channels: u16) -> SpeakerArrangement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    unsafe extern "C" {
+        /// A fake component laid out as `IComponent`, every guarded method
+        /// throwing when `throws`; `guard_test.cpp`.
+        fn stev_test_fake_component(throws: bool) -> *mut IComponent;
+        /// How many times the fake's `terminate` was called.
+        fn stev_test_fake_terminated(component: *mut IComponent) -> int32;
+        /// Frees a [`stev_test_fake_component`].
+        fn stev_test_free_fake_component(component: *mut IComponent);
+    }
+
+    /// Runs [`terminate_halves`] on a fake component and, unless
+    /// `controller_is_component`, a fake controller of its own, every method
+    /// throwing when `throws`. Returns how many times each was terminated.
+    fn terminate_fakes(controller_is_component: bool, throws: bool) -> (int32, int32) {
+        let hosts = HostObjects::new(bridge().0, Arc::new(OnceLock::new()));
+        // SAFETY: the fakes are made here, used only by `terminate_halves`
+        // (whose `release` they ignore, and whose `IConnectionPoint` query
+        // they refuse, so nothing is disconnected) and freed once, after the
+        // `ComPtr`s that point at them are gone. The fake controller is laid
+        // out as `IComponent`, whose `IPluginBase` part, the only part
+        // `terminate_halves` calls, `IEditController` shares.
+        unsafe {
+            let component_raw = stev_test_fake_component(throws);
+            let controller_raw = if controller_is_component {
+                component_raw
+            } else {
+                stev_test_fake_component(throws)
+            };
+            {
+                let component = ComPtr::from_raw(component_raw).expect("a fake");
+                let controller =
+                    ComPtr::from_raw(controller_raw.cast::<IEditController>()).expect("a fake");
+                terminate_halves(
+                    &component,
+                    Some(&controller),
+                    controller_is_component,
+                    &hosts.handler,
+                    "test",
+                );
+            }
+            let counts = (
+                stev_test_fake_terminated(component_raw),
+                stev_test_fake_terminated(controller_raw),
+            );
+            stev_test_free_fake_component(component_raw);
+            if !controller_is_component {
+                stev_test_free_fake_component(controller_raw);
+            }
+            counts
+        }
+    }
+
+    #[test]
+    fn a_split_plugin_has_each_half_terminated_once() {
+        assert_eq!(terminate_fakes(false, false), (1, 1));
+    }
+
+    #[test]
+    fn a_single_component_plugin_is_terminated_once() {
+        assert_eq!(terminate_fakes(true, false), (1, 1));
+    }
+
+    #[test]
+    fn a_throw_from_the_controller_still_terminates_the_component() {
+        assert_eq!(terminate_fakes(false, true), (1, 1));
+    }
 
     #[test]
     fn a_string128_reads_up_to_its_terminator() {

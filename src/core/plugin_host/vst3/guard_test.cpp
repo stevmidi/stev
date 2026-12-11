@@ -42,7 +42,10 @@ class FakeComponent final {
     virtual uint32_t release() { return 1; }
     // IPluginBase
     virtual tresult initialize(void *) { return answer("initialize", 11); }
-    virtual tresult terminate() { return answer("terminate", 12); }
+    virtual tresult terminate() {
+        terminated++;
+        return answer("terminate", 12);
+    }
     // IComponent
     virtual tresult getControllerClassId(char *) { return 3; }
     virtual tresult setIoMode(int32_t) { return 3; }
@@ -64,6 +67,10 @@ class FakeComponent final {
     }
 
     bool throws;
+
+  public:
+    // How many times `terminate` was called, thrown or not.
+    int32_t terminated = 0;
 };
 
 } // namespace
@@ -73,6 +80,11 @@ extern "C" {
 // A fake component, throwing from every guarded method when `throws`.
 void *stev_test_fake_component(bool throws) {
     return new FakeComponent(throws);
+}
+
+// How many times the fake's `terminate` was called.
+int32_t stev_test_fake_terminated(void *component) {
+    return static_cast<FakeComponent *>(component)->terminated;
 }
 
 // Frees what `stev_test_fake_component` made.
