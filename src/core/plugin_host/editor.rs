@@ -127,7 +127,8 @@ pub(crate) trait InstrumentEditor {
 
     /// Per-frame servicing on the main thread: plugin timer callbacks, window
     /// state, pending resizes. `yield_to_main` while the main window shows a
-    /// dialog the user must answer: the editor window then goes behind it
+    /// dialog the user must answer or the settings modal
+    /// (`Display::main_window_modal`): the editor window then goes behind it
     /// instead of floating (`window::editor_level`). Returns the shortest
     /// interval at which this plugin wants to be pumped again, so the caller
     /// can schedule the next repaint; `None` if it needs no timed wake-up.

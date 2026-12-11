@@ -73,13 +73,14 @@ pub(super) enum EditorLevel {
     /// over unrelated windows — or it isn't shown.
     Normal,
     /// An ordinary window sent to the back: the main window shows a dialog
-    /// the user must answer (the unsaved-changes prompt, Save As), which the
-    /// editor would otherwise cover.
+    /// the user must answer (the unsaved-changes prompt, Save As) or the
+    /// settings modal, which the editor would otherwise cover.
     Behind,
 }
 
 /// The level for an editor window — `shown` (a hidden CLAP editor never
-/// floats), and `yield_to_main` while the main window shows a dialog.
+/// floats), and `yield_to_main` while the main window shows a dialog or
+/// the settings modal.
 /// Floating needs Stev to be the frontmost (active) application.
 pub(super) fn editor_level(shown: bool, yield_to_main: bool) -> EditorLevel {
     if yield_to_main {
