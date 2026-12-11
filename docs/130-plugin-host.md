@@ -369,7 +369,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
 | `ui_wake.rs` | `UiWake` - wakes the reactive UI from the audio thread, which can't take `request_repaint`'s lock: a flag and an `unpark` of the `"plugin-host"` thread, which makes the call. Every CLAP host callback wakes the UI through it, since `request_callback`, `request_resize` and `closed` may come from any thread. Unit-tested. |
 | `shutdown.rs` | `HostShutdown` - app-exit coordination (`requested` + `in_process`), one instance shared by the mixer and the reclaim thread. Unit-tested. |
 | `window.rs` | `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`; positions as `egui::Pos2` in screen coordinates, sizes in points (AppKit scales the view). `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. Format-agnostic. |
-| `editor_keys.rs` | How keys get from an embedded editor to Stev. The queue, `take_editor_keys`, `install_editor_keys`, `wake_ui`; `forward_unused_key` (from `window.rs`'s `keyDown:`) and an app-wide `NSEvent` local monitor for the project chords both queue a raw `KeyPressed`, read by `take_editor_keys`. See the module doc and the caveat below. Format-agnostic. |
+| `editor_keys.rs` | How keys get from an embedded editor to Stev. The queue, `take_editor_keys`, `install_editor_keys`, `wake_ui`; `forward_unused_key` (from `window.rs`'s `keyDown:`) and queues a raw `KeyPressed`, read by `take_editor_keys`. The project chords come through the File menu instead (`view/appkit.rs`, `650`). See the module doc and the caveat below. Format-agnostic. |
 
 ### `clap/` - the CLAP format
 
@@ -1039,11 +1039,15 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
     `NSTextView` there, but FM8's field is its own `NICocoaView` throughout. A
     plugin that swallows keys it doesn't use (forum reports name web-view
     editors) would keep those keys from Stev, the same as any host.
-  - **The project chords go ahead of the plugin.** `⌘S`, `⇧⌘S` and `⌘N`
-    (`PROJECT_CHORDS`) are Stev's whatever has focus, as a DAW's menu shortcuts
-    are. Stev has no File menu, so an app-wide `NSEvent` local monitor takes
-    them before AppKit routes them, only while the key window is an
-    `EditorWindow`.
+  - **The project chords are the File menu's.** `⌘S`, `⇧⌘S` and `⌘N`
+    (`PROJECT_CHORDS`) are Stev's whatever has focus, as a DAW's menu
+    shortcuts are: AppKit matches them as the File menu's key equivalents from
+    any key window, and the item hands its chord to `Display` as the key
+    (`AppMenuRequest::Key`, `650-menu-bar.md`). AppKit offers a key
+    equivalent to the key window's views first (`performKeyEquivalent:`), so
+    a plugin that claims every one would keep these from the menu. Checked
+    by hand in Serum 2, Spire, Omnisphere, FM8 and Kontakt 8 (2026-12-11),
+    a focused text field included: none does.
 
   Either way the key joins the frame's events in
   `Display::handle_input_events`, so dialogs, text fields, overlays and the

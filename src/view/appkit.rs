@@ -24,6 +24,13 @@
 //! both on the main thread, so a thread-local cell carries it.
 //! See `archive/330-macos-app.md` § The About tab.
 //!
+//! A File menu follows the app menu, with New, Save and Save As… on the fixed
+//! project chords (`PROJECT_CHORDS`). Its items are matched by AppKit from
+//! whichever window is key, a plugin editor's too, and each hands its chord
+//! to `Display` as the key itself ([`AppMenuRequest::Key`]), so it travels
+//! the input chain as a key typed in the main window. See
+//! `650-menu-bar.md`.
+//!
 //! A `.stev` double-clicked in Finder, or dropped on the Dock icon, arrives
 //! as the open-documents Apple Event, which winit doesn't pass on.
 //! [`install_open_documents_handler`] catches it, at launch too, and keeps
@@ -38,7 +45,7 @@ use std::ffi::CStr;
 use std::path::PathBuf;
 
 use eframe::CreationContext;
-use egui::Context;
+use egui::{Context, Key};
 use objc2::ffi::{class_addMethod, object_getClass};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Imp, NSObject, Sel};
@@ -49,13 +56,14 @@ use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::NSOpenGLContext;
 use objc2_app_kit::{
     NSApplication, NSApplicationTerminateReply, NSApplicationWillFinishLaunchingNotification,
-    NSEventType, NSMenu, NSMenuItem, NSView, NSWindow,
+    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSView, NSWindow,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSString,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use crate::core::keymap::{Chord, NEW_PROJECT, SAVE, SAVE_AS};
 use crate::core::project::is_project_file;
 
 /// eframe's content view of the new window, retained, or `None` without an
@@ -87,15 +95,16 @@ thread_local! {
 /// ([`take_app_menu_request`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppMenuRequest {
+    /// A menu item's key equivalent, which the menu matches before egui (or
+    /// a plugin editor) sees the key: handed on as the key itself. Settings…'s
+    /// `⌘,` when pressed, and the File menu's items however chosen.
+    Key(Chord),
     /// About Stev: Settings on the About tab.
     About,
     /// Check for Updates…: the About tab, and a check started.
     CheckForUpdates,
     /// Settings… clicked: Settings on the tab last used.
     Settings,
-    /// Settings…'s `⌘,`, which the menu matches before egui sees the key:
-    /// handed on as the key itself.
-    SettingsKey,
 }
 
 /// The request an app-menu item stored since the last call, if any.
@@ -238,7 +247,7 @@ pub(crate) fn install_open_documents_handler() {
 /// pointed at it, and the app delegate gets an `applicationShouldTerminate:`
 /// that cancels a `terminate:` from elsewhere (the Dock, a logout) and closes
 /// the window instead — and points About at the About tab, adding Check for
-/// Updates… and Settings… under it. Call once, from eframe's app-creation
+/// Updates… and Settings… under it, then adds the File menu. Call once, from eframe's app-creation
 /// closure: winit has built its menu and set its delegate by then. Skips any
 /// part that is missing.
 pub(crate) fn wire_app_menu(cc: &CreationContext<'_>) {
@@ -270,8 +279,38 @@ pub(crate) fn wire_app_menu(cc: &CreationContext<'_>) {
             item.setAction(Some(sel!(performClose:)));
         }
     }
+    let Some(delegate) = app.delegate() else {
+        return;
+    };
+    let delegate: &AnyObject = delegate.as_ref();
     if let Some(app_menu) = items.firstObject().and_then(|item| item.submenu()) {
-        add_about_items(&app, &app_menu, mtm);
+        add_about_items(delegate, &app_menu, mtm);
+    }
+    add_file_menu(delegate, &menu, mtm);
+}
+
+/// A new menu item sending `action` to `delegate`, which must answer it
+/// ([`add_action_method`]), with the key equivalent `key` (`""` for none;
+/// ⌘ is its modifier unless another is set).
+fn new_item(
+    delegate: &AnyObject,
+    title: &str,
+    action: Sel,
+    key: &str,
+    mtm: MainThreadMarker,
+) -> Retained<NSMenuItem> {
+    // SAFETY: a fresh item with an action the delegate answers; the target
+    // is held weakly, and winit's event loop keeps the delegate for as long
+    // as the app runs.
+    unsafe {
+        let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+            mtm.alloc(),
+            &NSString::from_str(title),
+            Some(action),
+            &NSString::from_str(key),
+        );
+        item.setTarget(Some(delegate));
+        item
     }
 }
 
@@ -279,11 +318,7 @@ pub(crate) fn wire_app_menu(cc: &CreationContext<'_>) {
 /// Updates… under it, then a separator and Settings… (`⌘,`). Each item
 /// targets the app delegate, whose class gains the method it sends
 /// ([`add_action_method`]). Nothing changes if there is no About item.
-fn add_about_items(app: &NSApplication, app_menu: &NSMenu, mtm: MainThreadMarker) {
-    let Some(delegate) = app.delegate() else {
-        return;
-    };
-    let delegate_object: &AnyObject = delegate.as_ref();
+fn add_about_items(delegate: &AnyObject, app_menu: &NSMenu, mtm: MainThreadMarker) {
     let Some(about) = app_menu
         .itemArray()
         .iter()
@@ -291,41 +326,46 @@ fn add_about_items(app: &NSApplication, app_menu: &NSMenu, mtm: MainThreadMarker
     else {
         return;
     };
-    add_action_method(delegate_object, sel!(stevShowAbout:), show_about);
-    add_action_method(
-        delegate_object,
-        sel!(stevCheckForUpdates:),
-        check_for_updates,
-    );
-    add_action_method(delegate_object, sel!(stevShowSettings:), show_settings);
-    let new_item = |title: &str, action: Sel, key: &str| {
-        // SAFETY: a fresh item with the action the delegate now answers; the
-        // target is held weakly, and winit's event loop keeps the delegate
-        // for as long as the app runs.
-        unsafe {
-            let item = NSMenuItem::initWithTitle_action_keyEquivalent(
-                mtm.alloc(),
-                &NSString::from_str(title),
-                Some(action),
-                &NSString::from_str(key),
-            );
-            item.setTarget(Some(delegate_object));
-            item
-        }
-    };
-    // SAFETY: as for the new items.
+    add_action_method(delegate, sel!(stevShowAbout:), show_about);
+    add_action_method(delegate, sel!(stevCheckForUpdates:), check_for_updates);
+    add_action_method(delegate, sel!(stevShowSettings:), show_settings);
+    // SAFETY: as for `new_item`'s items.
     unsafe {
-        about.setTarget(Some(delegate_object));
+        about.setTarget(Some(delegate));
         about.setAction(Some(sel!(stevShowAbout:)));
     }
     let at = app_menu.indexOfItem(&about);
+    let item = |title, action, key| new_item(delegate, title, action, key, mtm);
     app_menu.insertItem_atIndex(
-        &new_item("Check for Updates…", sel!(stevCheckForUpdates:), ""),
+        &item("Check for Updates…", sel!(stevCheckForUpdates:), ""),
         at + 1,
     );
     app_menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), at + 2);
-    // ⌘ is a key equivalent's modifier unless another is set.
-    app_menu.insertItem_atIndex(&new_item("Settings…", sel!(stevShowSettings:), ","), at + 3);
+    app_menu.insertItem_atIndex(&item("Settings…", sel!(stevShowSettings:), ","), at + 3);
+}
+
+/// Adds the File menu after the app menu: New (`⌘N`), a separator, Save
+/// (`⌘S`) and Save As… (`⇧⌘S`), the fixed project chords. Never greyed out:
+/// each hands its chord on as a key ([`AppMenuRequest::Key`]), and the input
+/// chain decides whether it acts, as it does for the key typed.
+fn add_file_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker) {
+    add_action_method(delegate, sel!(stevNewProject:), new_project);
+    add_action_method(delegate, sel!(stevSave:), save);
+    add_action_method(delegate, sel!(stevSaveAs:), save_as);
+    let title = NSString::from_str("File");
+    let file_menu = NSMenu::initWithTitle(mtm.alloc(), &title);
+    let item = |title, action, key| new_item(delegate, title, action, key, mtm);
+    file_menu.addItem(&item("New", sel!(stevNewProject:), "n"));
+    file_menu.addItem(&NSMenuItem::separatorItem(mtm));
+    file_menu.addItem(&item("Save", sel!(stevSave:), "s"));
+    let save_as_item = item("Save As…", sel!(stevSaveAs:), "s");
+    save_as_item
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    file_menu.addItem(&save_as_item);
+    let file_item = NSMenuItem::new(mtm);
+    file_item.setTitle(&title);
+    file_item.setSubmenu(Some(&file_menu));
+    menu_bar.insertItem_atIndex(&file_item, 1.min(menu_bar.numberOfItems()));
 }
 
 /// An action method: `void (id self, SEL _cmd, id sender)`.
@@ -379,10 +419,25 @@ extern "C-unwind" fn show_settings(_this: &AnyObject, _cmd: Sel, _sender: Option
         .and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
         .is_some_and(|event| event.r#type() == NSEventType::KeyDown);
     send_app_menu_request(if from_key {
-        AppMenuRequest::SettingsKey
+        AppMenuRequest::Key(Chord::cmd(Key::Comma))
     } else {
         AppMenuRequest::Settings
     });
+}
+
+/// New's action ([`add_file_menu`]).
+extern "C-unwind" fn new_project(_this: &AnyObject, _cmd: Sel, _sender: Option<&AnyObject>) {
+    send_app_menu_request(AppMenuRequest::Key(NEW_PROJECT));
+}
+
+/// Save's action ([`add_file_menu`]).
+extern "C-unwind" fn save(_this: &AnyObject, _cmd: Sel, _sender: Option<&AnyObject>) {
+    send_app_menu_request(AppMenuRequest::Key(SAVE));
+}
+
+/// Save As…'s action ([`add_file_menu`]).
+extern "C-unwind" fn save_as(_this: &AnyObject, _cmd: Sel, _sender: Option<&AnyObject>) {
+    send_app_menu_request(AppMenuRequest::Key(SAVE_AS));
 }
 
 /// Adds [`should_terminate`] to the app delegate's class (winit's, which has

@@ -1,6 +1,6 @@
 # A Real Menu Bar
 
-**Status: agreed 2026-12-11, not yet built. One phase.** Stev gets a File menu with New, Save and Save As…, so the project chords (`⌘N`, `⌘S`, `⇧⌘S`) are ordinary menu shortcuts. They then work from any window, a focused plugin editor included, and the local `NSEvent` monitor in `editor_keys` that catches them there today can go. A candidate from `640` § Candidates and `280` § What macOS-only makes possible.
+**Status: agreed and built 2026-12-11, hand-tested. One phase. Issue: #57.** Stev gets a File menu with New, Save and Save As…, so the project chords (`⌘N`, `⌘S`, `⇧⌘S`) are ordinary menu shortcuts. They then work from any window, a focused plugin editor included, and the local `NSEvent` monitor in `editor_keys` that catches them there today can go. A candidate from `640` § Candidates and `280` § What macOS-only makes possible.
 
 ## Why
 
@@ -11,7 +11,7 @@
 ## Decisions
 
 1. **One File menu, three items:** New (`⌘N`), a separator, Save (`⌘S`), Save As… (`⇧⌘S`). It goes right after the app menu, built in `wire_app_menu` the way Settings… is: each item targets a method added to winit's app-delegate class (`add_action_method`).
-2. **An item does what its key does.** Its action stores an `AppMenuRequest` (`New`, `Save`, `SaveAs`) that `Display` turns into the chord's `KeyPressed`, as Settings…'s `⌘,` is handed on today (`AppMenuRequest::SettingsKey`). A click and the key, from any window, then go through the same chain as a key typed in the main window: dialogs and text fields first, then the project chords (`Display::handle_project_input_event`). When Save is allowed doesn't change.
+2. **An item does what its key does.** Its action stores `AppMenuRequest::Key` with its chord, and `Display` puts the chord back into egui's input as that key, pressed and released (`take_app_menu_request`), as Settings…'s `⌘,` already was. A click and the key, from any window, then go through the same chain as a key typed in the main window: dialogs and text fields first, then the project chords (`Display::handle_project_input_event`). When Save is allowed doesn't change.
 3. **Items are never greyed out.** The chain already ignores a chord where it can't act (a modal dialog up, say); there is no `validateMenuItem:` and no state mirrored into the menu.
 4. **Shortcuts are static.** The three chords are fixed (`PROJECT_CHORDS`, never an `Action`), so the menu's shortcuts never follow a rebind. The Keyboard tab's fixed rows stay as they are.
 5. **The monitor goes; the responder chain stays.** `forward_unused_key` (typed keys the plugin passes up) is untouched. `PROJECT_CHORDS` stays: the keymap's `is fixed` reason and `handle_project_input_event` still use it.
@@ -31,14 +31,19 @@ So the build includes a hand test before the change lands (§ Building).
 One branch, in three steps:
 
 1. **The menu.** the File menu (decisions 1–4) and the monitor removed (5).
-2. **The hand test.** By hand, with each editor focused: `⌘S`, `⇧⌘S` and `⌘N` in Serum 2, Spire, Omnisphere, FM8 and Kontakt 8 (the set `130` already checks), and once with a plugin text field focused. In the main window: each chord fires once (not twice, from the menu and egui both), and still does nothing behind a modal dialog; the Save As name field and a rename keep their text. If every plugin passes, this is the change. If one eats a chord, see § Open questions before going on.
+2. **The hand test.** By hand, with each editor focused: `⌘S`, `⇧⌘S` and `⌘N` in Serum 2, Spire, Omnisphere, FM8 and Kontakt 8 (the set `130` already checks), and once with a plugin text field focused. In the main window: each chord fires once (not twice, from the menu and egui both), and still does nothing behind a modal dialog; the Save As name field and a rename keep their text. Had a plugin eaten a chord, the monitor would have stayed beside the menu, for editor windows only.
 3. **Docs and changelog**, once the test passes:
    - `editor_keys.rs`'s module doc: the second route becomes the File menu, in `appkit.rs`.
    - `appkit.rs`'s module doc and `wire_app_menu`'s doc: the File menu.
    - `130` (the editor keys), `010` (the project chords: a File menu item each), `640` and `280` (the candidate built, moved out of the list).
    - `CHANGELOG.md` under `Added`: a File menu with New, Save and Save As….
 
+## Changes while building
+
+- **`SettingsKey` became `Key(Chord)`.** Settings…'s `⌘,` and the File items share one request, which carries the chord to hand on, instead of a variant per item.
+- **`block2` dropped from `Cargo.toml`.** The monitor's handler was the only Objective-C block Stev built; the crate stays in the tree through `objc2-app-kit`.
+- **Hand test (2026-12-11): passed.** The three chords worked with each editor focused (Serum 2, Spire, Omnisphere, FM8, Kontakt 8) and with a plugin text field focused, from the main window, and as clicks; `⌘,` still opens Settings from both. Each chord fires once: `⌘,` toggles Settings and takes the same path, so a doubled press would have shown nothing. From an editor, Settings opens behind it, as before: the modal is drawn in the main window, and the editor's window stays in front.
+
 ## Open questions
 
-- **If a plugin eats a chord** (step 2): keep the monitor alongside the menu, so the monitor still goes first in editor windows and the menu serves the main window and the mouse. The menu is still worth having; only the deletion is lost. Decided after the hand test.
 - **Export and Save as Template in File**, with their shortcuts updated from the keymap on each rebind. Worth it only if the menu gets used by mouse; left until the File menu has been lived with.

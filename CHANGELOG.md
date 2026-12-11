@@ -23,6 +23,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Added
+
+- A File menu with New, Save and Save As…, so the project chords show in
+  the menu bar and can be clicked. `⌘N`, `⌘S` and `⇧⌘S` still work from a
+  focused plugin editor, now as the menu's shortcuts.
+
 ### Changed
 
 - With the transport stopped, moving the cursor (a click, the arrows, a

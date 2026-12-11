@@ -13,42 +13,32 @@
 //!   no list of keys and no knowledge of the plugin's focused control. Checked
 //!   by hand in Serum 2, Spire, Omnisphere, FM8 and Kontakt 8 (`130-plugin-host.md`).
 //! - **The project chords don't wait for the plugin.** `⌘S`, `⇧⌘S` and `⌘N`
-//!   are Stev's whatever has focus, as a DAW's menu shortcuts are. Stev has no
-//!   File menu, so a local `NSEvent` monitor takes them before AppKit routes
-//!   them (`handle_key_event`), and only while the key window is an
-//!   `EditorWindow` — never the main window, which reads them through egui
-//!   as usual.
+//!   are Stev's whatever has focus: they are the File menu's key
+//!   equivalents (`view/appkit.rs`), which AppKit matches from any key
+//!   window, an editor's too, and hands to `Display` as the key itself. Not
+//!   this module's, then: see `650-menu-bar.md`.
 //!
-//! Either way the key is queued here as a raw `KeyPressed` with its real
-//! modifiers, and `Display::handle_input_events` adds [`take_editor_keys`] to
-//! the frame's events, so a key from an editor goes through the same chain as
-//! one typed in the main window: dialogs and text fields first, then the
-//! project chords, the overlays and the keymap.
+//! A key the plugin passed up is queued here as a raw `KeyPressed` with its
+//! real modifiers, and `Display::handle_input_events` adds
+//! [`take_editor_keys`] to the frame's events, so a key from an editor goes
+//! through the same chain as one typed in the main window: dialogs and text
+//! fields first, then the project chords, the overlays and the keymap.
 //!
 //! **Only covers embedded editors.** A floating CLAP GUI (rare — see
 //! `130-plugin-host.md`; most plugins don't support it) owns its own native
-//! window, not an `EditorWindow`, so neither route reaches it.
+//! window, not an `EditorWindow`, so the responder chain doesn't reach it
+//! (the menu's chords do).
 //!
-//! The queue, and waking the UI for it, come first; then the two routes: the
-//! responder chain up to [`EditorWindow`]'s `keyDown:` ([`forward_unused_key`]),
-//! and a local [`NSEvent`] monitor for the project chords
-//! ([`handle_key_event`]).
+//! The queue, and waking the UI for it, come first; then the responder chain
+//! up to `EditorWindow`'s `keyDown:` ([`forward_unused_key`]).
 
 use std::cell::RefCell;
-use std::ptr::NonNull;
 use std::sync::{Arc, OnceLock};
 
-use block2::RcBlock;
 use egui::Key;
-use log::warn;
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObjectProtocol};
-use objc2::{ClassType, MainThreadMarker};
-use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags};
 
 use crate::core::input_event::{InputEvent, KeyModifiers};
-use crate::core::keymap::{Chord, PROJECT_CHORDS};
-use crate::core::plugin_host::window::EditorWindow;
 
 thread_local! {
     /// Key presses from editor windows, waiting for [`take_editor_keys`].
@@ -80,11 +70,10 @@ pub(crate) fn take_editor_keys() -> Vec<InputEvent> {
     EDITOR_KEYS.with(|keys| std::mem::take(&mut *keys.borrow_mut()))
 }
 
-/// Installs the routes. Call once, from the `eframe::run_native` creation
-/// closure (after the platform's application object is up) — never before.
+/// Hands the queue egui's context, to wake the UI with. Call once, from the
+/// `eframe::run_native` creation closure.
 pub(crate) fn install_editor_keys(repaint_ctx: Arc<OnceLock<egui::Context>>) {
     REPAINT_CTX.with(|ctx| *ctx.borrow_mut() = Some(repaint_ctx));
-    install();
 }
 
 /// Requests a frame from the eframe render loop, for work queued from outside
@@ -96,21 +85,6 @@ pub(super) fn wake_ui() {
             ctx.request_repaint();
         }
     });
-}
-
-thread_local! {
-    /// Keeps the block and the monitor token alive for the app's lifetime —
-    /// dropping either would tear the monitor down.
-    static MONITOR: RefCell<Option<MonitorHandle>> = const { RefCell::new(None) };
-}
-
-/// Keeps the local-event-monitor token and its block alive; dropping either
-/// tears the monitor down.
-struct MonitorHandle {
-    /// The `addLocalMonitorForEventsMatchingMask:` token.
-    _token: Retained<AnyObject>,
-    /// The monitor's handler block.
-    _block: RcBlock<dyn Fn(NonNull<NSEvent>) -> *mut NSEvent>,
 }
 
 /// The key a keyboard's named key is, by `NSEvent` key code: the ones whose
@@ -191,59 +165,6 @@ pub(in crate::core::plugin_host) fn forward_unused_key(event: &NSEvent) -> bool 
     true
 }
 
-/// Installs the app-wide project-chord monitor. After AppKit/`NSApplication`
-/// is up — never before.
-fn install() {
-    let block = RcBlock::new(handle_key_event);
-
-    // SAFETY: the block's return is always either the untouched event
-    // pointer or null, as `addLocalMonitorForEventsMatchingMask:handler:`
-    // requires.
-    let token = unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
-    };
-
-    match token {
-        Some(token) => MONITOR.with(|m| {
-            *m.borrow_mut() = Some(MonitorHandle {
-                _token: token,
-                _block: block,
-            })
-        }),
-        None => warn!("plugin host: failed to install the project-chord monitor"),
-    }
-}
-
-/// The key and modifiers of `event` if it's a project chord headed for an
-/// editor window.
-fn project_chord_in_editor(event: &NSEvent) -> Option<(Key, KeyModifiers)> {
-    if event.isARepeat() {
-        return None;
-    }
-    let window = event.window(MainThreadMarker::new()?)?;
-    if !window.isKindOfClass(EditorWindow::class()) {
-        return None;
-    }
-    let (key, modifiers) = press_of(event)?;
-    PROJECT_CHORDS
-        .contains(&Chord::from_press(key, modifiers))
-        .then_some((key, modifiers))
-}
-
-/// The monitor's handler: swallows a project chord headed for an editor
-/// window by returning `null`, and returns anything else unchanged.
-fn handle_key_event(event: NonNull<NSEvent>) -> *mut NSEvent {
-    let raw = event.as_ptr();
-    // SAFETY: AppKit guarantees a valid event for the duration of this call.
-    match project_chord_in_editor(unsafe { event.as_ref() }) {
-        Some((key, modifiers)) => {
-            queue_key(key, modifiers);
-            std::ptr::null_mut()
-        }
-        None => raw,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,26 +214,5 @@ mod tests {
     fn a_press_with_no_readable_character_has_no_key() {
         assert_eq!(key_of_press(50, Some("§"), Some("§")), None);
         assert_eq!(key_of_press(50, None, None), None);
-    }
-
-    /// Shift+V and a bare `s` belong to the plugin: only the project chords
-    /// go ahead of it.
-    #[test]
-    fn shift_v_and_a_bare_s_are_not_project_chords() {
-        let press = |key, shift, command| {
-            Chord::from_press(
-                key,
-                KeyModifiers {
-                    shift,
-                    command,
-                    ..KeyModifiers::default()
-                },
-            )
-        };
-        assert!(PROJECT_CHORDS.contains(&press(Key::S, false, true)));
-        assert!(PROJECT_CHORDS.contains(&press(Key::S, true, true)));
-        assert!(PROJECT_CHORDS.contains(&press(Key::N, false, true)));
-        assert!(!PROJECT_CHORDS.contains(&press(Key::S, false, false)));
-        assert!(!PROJECT_CHORDS.contains(&press(Key::V, true, false)));
     }
 }

@@ -18,6 +18,7 @@ use egui::{Key, pos2};
 
 use crate::core::config;
 use crate::core::input_event::{InputEvent, KeyModifiers};
+use crate::core::keymap::Chord;
 use crate::core::settings::clamp_midi_out_offset_ms;
 use crate::models::performance_lane::KeybedSize;
 use crate::view::appkit::{AppMenuRequest, take_app_menu_request};
@@ -200,30 +201,23 @@ impl Display {
     }
 
     /// `App::raw_input_hook`, ahead of the frame's input: acts on the app
-    /// menu's About Stev, Check for Updates… and Settings… (`view/appkit.rs`).
-    /// About opens Settings on the About tab; Check for Updates does too and
-    /// asks for a check; a click on Settings… opens it on the tab last used.
-    /// Settings…'s `⌘,`, which AppKit matched as the item's key equivalent
-    /// before egui saw it, goes back into egui's input as that key, pressed
-    /// and released, so it travels the input chain as it would without the
-    /// menu. While a project dialog, a field or a non-settings overlay has
-    /// the keyboard (`keyboard_taken`), a clicked item does nothing — the menu
-    /// can't end those.
+    /// menu's About Stev, Check for Updates… and Settings…, and the File
+    /// menu's items (`view/appkit.rs`). About opens Settings on the About
+    /// tab; Check for Updates does too and asks for a check; a click on
+    /// Settings… opens it on the tab last used. A key equivalent AppKit
+    /// matched before egui saw it (Settings…'s `⌘,`, and every File item,
+    /// clicked or pressed, from any window) goes back into egui's input as
+    /// that key, pressed and released, so it travels the input chain as it
+    /// would without the menu. While a project dialog, a field or a
+    /// non-settings overlay has the keyboard (`keyboard_taken`), a clicked
+    /// Settings item does nothing — the menu can't end those.
     pub(super) fn take_app_menu_request(&mut self, raw_input: &mut RawInput) {
         let Some(request) = take_app_menu_request() else {
             return;
         };
         let tab = match request {
-            AppMenuRequest::SettingsKey => {
-                for pressed in [true, false] {
-                    raw_input.events.push(Event::Key {
-                        key: Key::Comma,
-                        physical_key: Some(Key::Comma),
-                        pressed,
-                        repeat: false,
-                        modifiers: Modifiers::MAC_CMD | Modifiers::COMMAND,
-                    });
-                }
+            AppMenuRequest::Key(chord) => {
+                raw_input.events.extend(chord_key_events(chord));
                 return;
             }
             _ if self.keyboard_taken() && self.overlay != Some(Overlay::Settings) => return,
@@ -416,12 +410,68 @@ impl Display {
     }
 }
 
+/// A menu item's key equivalent as the key events egui would have had
+/// without the menu: `chord`'s key pressed, then released.
+fn chord_key_events(chord: Chord) -> [Event; 2] {
+    let modifiers = Modifiers {
+        alt: chord.alt,
+        ctrl: chord.ctrl,
+        shift: chord.shift,
+        mac_cmd: chord.command,
+        command: chord.command,
+    };
+    [true, false].map(|pressed| Event::Key {
+        key: chord.key,
+        physical_key: Some(chord.key),
+        pressed,
+        repeat: false,
+        modifiers,
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use egui::Key;
+    use egui::{Event, Key};
 
-    use super::{is_settings_chord, scroll_by, settings_tab_step, wheel_rows, window_start};
+    use super::{
+        chord_key_events, is_settings_chord, scroll_by, settings_tab_step, wheel_rows, window_start,
+    };
     use crate::core::input_event::KeyModifiers;
+    use crate::core::keymap::{Chord, PROJECT_CHORDS};
+
+    /// Each File menu item's chord comes back as itself: a press, then a
+    /// release, with its modifiers, so the input chain reads the key the menu
+    /// took.
+    #[test]
+    fn a_menu_chord_is_pressed_then_released_as_itself() {
+        for chord in PROJECT_CHORDS.into_iter().chain([Chord::cmd(Key::Comma)]) {
+            let events = chord_key_events(chord);
+            let mut pressed = Vec::new();
+            for event in &events {
+                let Event::Key {
+                    key,
+                    physical_key,
+                    pressed: down,
+                    repeat,
+                    modifiers,
+                } = event
+                else {
+                    panic!("not a key event: {event:?}");
+                };
+                assert_eq!(*physical_key, Some(*key));
+                assert!(!repeat);
+                let mods = KeyModifiers {
+                    shift: modifiers.shift,
+                    command: modifiers.mac_cmd,
+                    alt: modifiers.alt,
+                    ctrl: modifiers.ctrl,
+                };
+                assert_eq!(Chord::from_press(*key, mods), chord);
+                pressed.push(*down);
+            }
+            assert_eq!(pressed, [true, false]);
+        }
+    }
 
     /// Modifier state from its four flags.
     fn mods(command: bool, ctrl: bool, shift: bool, alt: bool) -> KeyModifiers {

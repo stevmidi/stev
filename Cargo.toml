@@ -82,7 +82,6 @@ objc2-app-kit = { version = "0.3", features = [
     "NSMenuItem",
     "NSOpenGL",
     "NSRunningApplication",
-    "block2",
 ] }
 objc2-foundation = { version = "0.3", features = [
     "NSAppleEventDescriptor",
@@ -101,11 +100,6 @@ objc2-foundation = { version = "0.3", features = [
 # `view/display/input/midi_drag.rs`). Already in the tree via eframe/winit, so this
 # pulls no new crates.
 raw-window-handle = "0.6"
-# For the app-wide Space/`v` key guard (core::plugin_host::key_guard) — an
-# NSEvent local monitor handler is an Objective-C block. Already in the tree
-# transitively via objc2-app-kit's own "block2" feature; declared directly
-# since we construct one ourselves.
-block2 = "0.6"
 # `CFBundle` for loading a `.vst3` bundle the way the VST3 spec wants on macOS —
 # `bundleEntry` is handed the `CFBundleRef` so the plugin can find its own
 # resources. Already in the tree transitively via objc2-foundation, so this

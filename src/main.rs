@@ -349,13 +349,12 @@ fn main() {
             // take it back from plugin code that switched to its own
             // (`view::appkit::MainGlContext`).
             display.attach_main_gl_context();
-            // Must run after AppKit/NSApplication is up, which this creation
-            // closure guarantees — installing it any earlier is unsafe. See
-            // `core::plugin_host::editor_keys`.
+            // Keys an editor passes up wake the UI through this context
+            // (`core::plugin_host::editor_keys`).
             install_editor_keys(repaint_ctx.clone());
             // ⌘Q closes the window rather than terminating, so quitting goes
-            // through the unsaved-changes check, and About opens the About
-            // tab (`view::appkit`).
+            // through the unsaved-changes check, About opens the About tab,
+            // and the File menu goes in (`view::appkit`).
             wire_app_menu(cc);
             // The plugin catalog scan starts here, for the same reason, and it
             // is not optional: a VST3 `bundleEntry` starts the plugin's real

@@ -47,7 +47,6 @@ The stem export is built (`⌘+⇧+R`, as built in `130` § Audio export, phase 
 
 Each its own design if picked up (`640` § Candidates); their order among the rest is still the author's to settle.
 
-- **A real menu bar.** A File menu with Save, Save As and New would make `⌘S`, `⇧⌘S` and `⌘N` work from a focused plugin editor as ordinary menu shortcuts, and the `NSEvent` local monitor that catches them today (`editor_keys`) could go.
 - **CoreMIDI timestamped output.** CoreMIDI schedules a message for a future host time, so the `"midiout"` delay thread and its final-sleep wait (`160`) might give way to handing each message its time. Worth it only if the timing probe shows it beats what is measured now (`160` § Timing).
 - **Audio Units hosting.** Many macOS-only instruments ship as AU, some only as AU. A large feature, but one only a macOS app can justify, and the format-agnostic host (`130`) was built to take another format.
 
