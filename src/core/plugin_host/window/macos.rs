@@ -231,6 +231,11 @@ impl PluginWindow {
         }
     }
 
+    /// Nothing to do on macOS: the run loop serves the plugin's timers and
+    /// drawing whatever the main window does. Windows holds them back
+    /// (`windows::PluginWindow::run_held_back`).
+    pub(in crate::core::plugin_host) fn run_held_back(&self) {}
+
     /// Brings the window to the front **without taking keyboard focus** — the
     /// main app window keeps key focus so the `v` toggle keeps working. The user
     /// clicks the plugin window when they want to interact with it.

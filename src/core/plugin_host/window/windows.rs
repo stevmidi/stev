@@ -5,7 +5,12 @@
 //!
 //! - **Its messages need no loop of our own.** The window is created on the
 //!   eframe main thread, and winit's message loop dispatches every window of
-//!   that thread, so [`window_proc`] runs from it.
+//!   that thread, so [`window_proc`] runs from it. Except what that loop holds
+//!   back: Windows hands out `WM_PAINT` and `WM_TIMER` only when nothing else
+//!   waits, and `WM_TIMER` after every paint, so while the main window keeps
+//!   repainting (a knob being turned wakes it each move) the plugin's timers
+//!   and paints wait, and its animated graphics fall seconds behind.
+//!   [`PluginWindow::run_held_back`] runs them each frame.
 //! - **Above the main window by ownership.** Windows keeps an owned window
 //!   above its owner, and hides and shows it with the owner on minimise and
 //!   restore, so [`EditorLevel::Float`] and [`EditorLevel::Normal`] are the
@@ -37,7 +42,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     COLOR_WINDOW, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromPoint, MonitorFromWindow,
+    MonitorFromPoint, MonitorFromWindow, RDW_ALLCHILDREN, RDW_UPDATENOW, RedrawWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
@@ -45,12 +50,13 @@ use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_HWNDPARENT,
-    GWLP_USERDATA, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW, RegisterClassExW, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DPICHANGED,
-    WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_OVERLAPPED, WS_SYSMENU,
+    CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GWLP_HWNDPARENT, GWLP_USERDATA, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW, MSG, PM_REMOVE,
+    PeekMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DPICHANGED, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
+    WS_CLIPCHILDREN, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 use super::EditorLevel;
@@ -63,6 +69,10 @@ use crate::core::plugin_host::editor_keys;
 const STYLE: WINDOW_STYLE = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 /// No extended style: an owned window has no taskbar button of its own.
 const EX_STYLE: WINDOW_EX_STYLE = 0;
+/// The most timer messages [`PluginWindow::run_held_back`] runs in one go.
+/// Windows makes one per due timer, so this only bounds a plugin that
+/// re-arms a zero-length timer from inside its own callback.
+const MAX_TIMERS: usize = 64;
 
 thread_local! {
     /// (main thread) eframe's window, which every editor window is owned by.
@@ -338,6 +348,33 @@ impl PluginWindow {
             .dpi_changed
             .replace(false)
             .then(|| scale_for_dpi(self.state.dpi.get()))
+    }
+
+    /// (main thread, each frame) Runs what Windows holds back from the
+    /// plugin while the main window keeps repainting (module docs): the
+    /// thread's due timers, then the paints pending in this window and the
+    /// plugin's view inside it. Both are what winit's loop would dispatch once
+    /// the main window let it, only sooner; a timer of a window not the
+    /// plugin's runs early too, which is harmless.
+    pub(in crate::core::plugin_host) fn run_held_back(&self) {
+        // SAFETY: the main thread, whose messages these are; `msg` is written
+        // by `PeekMessageW` before it is dispatched, and `self.hwnd` is our
+        // own live window.
+        unsafe {
+            let mut msg: MSG = std::mem::zeroed();
+            for _ in 0..MAX_TIMERS {
+                if PeekMessageW(&mut msg, null_mut(), WM_TIMER, WM_TIMER, PM_REMOVE) == 0 {
+                    break;
+                }
+                DispatchMessageW(&msg);
+            }
+            RedrawWindow(
+                self.hwnd,
+                null(),
+                null_mut(),
+                RDW_UPDATENOW | RDW_ALLCHILDREN,
+            );
+        }
     }
 
     /// The window's frame in screen pixels.
