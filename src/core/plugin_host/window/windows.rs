@@ -53,10 +53,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     EnumChildWindows, GWLP_HWNDPARENT, GWLP_USERDATA, GetForegroundWindow, GetWindowLongPtrW,
     GetWindowRect, GetWindowThreadProcessId, HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW, MSG,
-    PM_REMOVE, PeekMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DPICHANGED, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
-    WS_CLIPCHILDREN, WS_OVERLAPPED, WS_SYSMENU,
+    PM_NOREMOVE, PM_REMOVE, PeekMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DPICHANGED, WM_TIMER,
+    WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_OVERLAPPED, WS_SYSMENU,
 };
 use windows_sys::core::BOOL;
 
@@ -70,9 +70,8 @@ use crate::core::plugin_host::editor_keys;
 const STYLE: WINDOW_STYLE = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 /// No extended style: an owned window has no taskbar button of its own.
 const EX_STYLE: WINDOW_EX_STYLE = 0;
-/// The most timer messages [`run_held_back_messages`] runs in one go.
-/// Windows makes one per due timer, so this only bounds a plugin that
-/// re-arms a zero-length timer from inside its own callback.
+/// The most timers [`run_held_back_messages`] runs in one go, each once: a
+/// bound on the thread's timers, not on how often one runs.
 const MAX_TIMERS: usize = 64;
 
 thread_local! {
@@ -109,7 +108,8 @@ pub(super) fn app_active() -> bool {
 /// (main thread, once a frame) Runs what Windows holds back from the editors
 /// while the main window keeps repainting (module docs): the thread's due
 /// timers, then the paints pending in each editor window and the plugin's
-/// view inside it. Both are what winit's loop would dispatch once the main
+/// view inside it. Each due timer runs once. Both are what winit's loop would
+/// dispatch once the main
 /// window let it, only sooner; a timer of a window not a plugin's runs early
 /// too, which is harmless. Only the main thread's own windows are painted: a
 /// child window a plugin made on a thread of its own paints from that
@@ -128,13 +128,29 @@ pub(crate) fn run_held_back_messages() {
         return;
     }
     let mut msg = MSG::default();
+    // Each timer once: a plugin whose draw takes about as long as its
+    // timer's interval (Serum 2's, ~14 ms while notes play) is due again by
+    // the time it returns, and would otherwise be run back-to-back until
+    // `MAX_TIMERS`, holding the frame for 100 ms or more.
+    let mut ran: Vec<(HWND, WPARAM)> = Vec::new();
     for _ in 0..MAX_TIMERS {
         // SAFETY: the main thread, whose messages these are; `msg` is written
         // by `PeekMessageW` before it is dispatched.
         unsafe {
-            if PeekMessageW(&mut msg, null_mut(), WM_TIMER, WM_TIMER, PM_REMOVE) == 0 {
+            if PeekMessageW(&mut msg, null_mut(), WM_TIMER, WM_TIMER, PM_NOREMOVE) == 0
+                || ran.contains(&(msg.hwnd, msg.wParam))
+            {
                 break;
             }
+            ran.push((msg.hwnd, msg.wParam));
+            // The same message: a thread timer's window filter is -1 (only
+            // messages with no window), else its own window.
+            let window = if msg.hwnd.is_null() {
+                -1isize as HWND
+            } else {
+                msg.hwnd
+            };
+            PeekMessageW(&mut msg, window, WM_TIMER, WM_TIMER, PM_REMOVE);
             DispatchMessageW(&msg);
         }
     }
