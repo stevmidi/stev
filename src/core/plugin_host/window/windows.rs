@@ -53,10 +53,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     EnumChildWindows, GWLP_HWNDPARENT, GWLP_USERDATA, GetForegroundWindow, GetWindowLongPtrW,
     GetWindowRect, GetWindowThreadProcessId, HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW, MSG,
-    PM_NOREMOVE, PM_REMOVE, PeekMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DPICHANGED, WM_TIMER,
-    WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_OVERLAPPED, WS_SYSMENU,
+    PM_REMOVE, PeekMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DPICHANGED, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
+    WS_CLIPCHILDREN, WS_OVERLAPPED, WS_SYSMENU,
 };
 use windows_sys::core::BOOL;
 
@@ -70,8 +70,7 @@ use crate::core::plugin_host::editor_keys;
 const STYLE: WINDOW_STYLE = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 /// No extended style: an owned window has no taskbar button of its own.
 const EX_STYLE: WINDOW_EX_STYLE = 0;
-/// The most timers [`run_held_back_messages`] runs in one go, each once: a
-/// bound on the thread's timers, not on how often one runs.
+/// The most timer messages [`run_held_back_messages`] takes in one frame.
 const MAX_TIMERS: usize = 64;
 
 thread_local! {
@@ -107,11 +106,10 @@ pub(super) fn app_active() -> bool {
 
 /// (main thread, once a frame) Runs what Windows holds back from the editors
 /// while the main window keeps repainting (module docs): the thread's due
-/// timers, then the paints pending in each editor window and the plugin's
-/// view inside it. Each due timer runs once. Both are what winit's loop would
-/// dispatch once the main
-/// window let it, only sooner; a timer of a window not a plugin's runs early
-/// too, which is harmless. Only the main thread's own windows are painted: a
+/// timers, each once, then the paints pending in each editor window and the
+/// plugin's view inside it. Both are what winit's loop would dispatch once
+/// the main window let it, only sooner; a timer of a window not a plugin's
+/// runs early too, which is harmless. Only the main thread's own windows are painted: a
 /// child window a plugin made on a thread of its own paints from that
 /// thread's loop, and forcing it would make every frame wait on that thread.
 /// Nothing to do while no editor is open.
@@ -130,65 +128,50 @@ pub(crate) fn run_held_back_messages() {
     let mut msg = MSG::default();
     // Each timer once: a plugin whose draw takes about as long as its
     // timer's interval (Serum 2's, ~14 ms while notes play) is due again by
-    // the time it returns, and would otherwise be run back-to-back until
-    // `MAX_TIMERS`, holding the frame for 100 ms or more.
+    // the time it returns, and would otherwise be run back-to-back, holding
+    // the frame for 100 ms or more. A repeat is dropped, not run: Windows
+    // makes a timer's message afresh when it is next due, so that timer only
+    // misses a tick, and the timers behind it still run.
     let mut ran: Vec<(HWND, WPARAM)> = Vec::new();
     for _ in 0..MAX_TIMERS {
         // SAFETY: the main thread, whose messages these are; `msg` is written
         // by `PeekMessageW` before it is dispatched.
         unsafe {
-            if PeekMessageW(&mut msg, null_mut(), WM_TIMER, WM_TIMER, PM_NOREMOVE) == 0
-                || ran.contains(&(msg.hwnd, msg.wParam))
-            {
+            if PeekMessageW(&mut msg, null_mut(), WM_TIMER, WM_TIMER, PM_REMOVE) == 0 {
                 break;
             }
-            ran.push((msg.hwnd, msg.wParam));
-            // The same message: a thread timer's window filter is -1 (only
-            // messages with no window), else its own window.
-            let window = if msg.hwnd.is_null() {
-                -1isize as HWND
-            } else {
-                msg.hwnd
-            };
-            PeekMessageW(&mut msg, window, WM_TIMER, WM_TIMER, PM_REMOVE);
-            DispatchMessageW(&msg);
+            let timer = (msg.hwnd, msg.wParam);
+            if !ran.contains(&timer) {
+                ran.push(timer);
+                DispatchMessageW(&msg);
+            }
         }
     }
+    // SAFETY: a plain query.
+    let thread = unsafe { GetCurrentThreadId() };
     // A copy: a plugin's paint may call back into the host, which must find
     // the list free.
     for editor in EDITORS.with_borrow(Vec::clone) {
-        let mut windows = vec![editor];
         // SAFETY: a live editor window (it leaves the list before it is
-        // destroyed), whose descendants are collected into `windows`, which
-        // outlives the call.
+        // destroyed), and our own, then each of its descendants.
         unsafe {
-            EnumChildWindows(
-                editor,
-                Some(collect_window),
-                &mut windows as *mut _ as LPARAM,
-            )
-        };
-        // SAFETY: a plain query.
-        let thread = unsafe { GetCurrentThreadId() };
-        for hwnd in windows {
-            // SAFETY: windows of this thread, painted now if they have a
-            // pending update region; `GetWindowThreadProcessId` takes any
-            // handle.
-            unsafe {
-                if GetWindowThreadProcessId(hwnd, null_mut()) == thread {
-                    RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_NOCHILDREN);
-                }
-            }
+            RedrawWindow(editor, null(), null_mut(), RDW_UPDATENOW | RDW_NOCHILDREN);
+            EnumChildWindows(editor, Some(paint_if_ours), thread as LPARAM);
         }
     }
 }
 
-/// `EnumChildWindows`' callback: adds `hwnd` to the `Vec<HWND>` behind
-/// `windows`, and goes on.
-unsafe extern "system" fn collect_window(hwnd: HWND, windows: LPARAM) -> BOOL {
-    // SAFETY: `windows` is the `&mut Vec<HWND>` `run_held_back_messages`
-    // passed, alive for the enumeration.
-    unsafe { (*(windows as *mut Vec<HWND>)).push(hwnd) };
+/// `EnumChildWindows`' callback: paints `hwnd` now if it is a window of the
+/// thread `thread` (the main thread) with a pending update region, and goes
+/// on.
+unsafe extern "system" fn paint_if_ours(hwnd: HWND, thread: LPARAM) -> BOOL {
+    // SAFETY: a window handle from the enumeration; `GetWindowThreadProcessId`
+    // takes any handle, and only the main thread's own windows are painted.
+    unsafe {
+        if GetWindowThreadProcessId(hwnd, null_mut()) == thread as u32 {
+            RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_NOCHILDREN);
+        }
+    }
     1
 }
 
