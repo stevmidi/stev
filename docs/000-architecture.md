@@ -143,6 +143,8 @@ Tests cover pure and pure-logic functions in `src/models/`, `src/core/time.rs`, 
 
 **Capture fixtures** (`fixtures/captures/*.json`, `src/core/sequencer/capture/capture_fixture.rs`): real takes kept as test data for the phrase-start detection. A debug build run with `STEV_CAPTURE_DIR=<dir>` dumps every stopped `/` capture there. After correcting the start with `[` and saving, `STEV_CAPTURE_DIR=<dir> STEV_PROJECT=<file.stev> cargo test extract_picked_starts -- --ignored --nocapture` writes the corrected start into each fixture. Copy the fixtures into `fixtures/captures/`, where `the_detection_picks_every_fixture_start` pins the detection to them (`220`).
 
+**Thrower plugin** (`fixtures/plugins/thrower/`): a hand-built VST3 instrument, no SDK, that throws a C++ exception at the load stage `STEV_THROW_AT` names (`entry`, `factory`, `create`, `initialize`), for testing how the host survives a plugin that throws (#53). `fixtures/plugins/thrower/build.sh [--check] [--install]`; its README has the steps.
+
 **Timing probe** (`src/core/timing_probe.rs`): an ignored release test that measures the `"clock"` timer's jitter and how late the real `"midiout"` loop writes clip messages, idle or under load, into a recorder or through a MIDI loopback. `cargo test --release timing_probe -- --ignored --nocapture`; settings, design and figures in `160-midi-out-offset.md` § Timing.
 
 **Recovery timing** (`src/core/project/recovery_timing.rs`): an ignored release test that times the crash recovery check and write on synthetic projects of growing size. `cargo test --release recovery_timing -- --ignored --nocapture`; the design and the numbers are in `archive/410-crash-recovery.md` § Measurements.
