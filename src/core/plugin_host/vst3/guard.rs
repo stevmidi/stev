@@ -1,32 +1,22 @@
-//! The plugin calls a C++ exception may escape from, made through a C++ shim
-//! that catches it (`guard.cpp`).
-//!
-//! A VST3 plugin is C++, and nothing stops one from letting an exception out
-//! of a call into it: FM8's `bundleEntry` throws when a folder it wants is
-//! missing (#53). Rust cannot catch a foreign exception: one that reaches a
-//! Rust frame unwinds through it without its cleanup and aborts the app at the
-//! first `catch_unwind` it meets, unsaved work and all. So the call has to be
-//! made from C++, inside `try`, and the throw turned into an `Err` there,
-//! before any Rust frame is in its path. Each function here is one such call;
-//! the `Err` names the exception's type and its `what()`.
-//!
-//! Guarded are the calls of a load, all on the main thread: the module entry,
-//! the factory, `createInstance`, `initialize`, `setupProcessing` and
-//! `setActive`. The audio thread's `process` is not: a guard there would cost
-//! every block, and a plugin throwing mid-render is past saving anyway.
-//!
-//! See `docs/180-vst3-host.md` § A plugin that throws.
+//! The plugin calls of a load and a teardown, made from a C++ shim (`guard.cpp`) that
+//! catches a C++ exception the plugin throws and returns it as an `Err`
+//! naming the call, the exception's type and its `what()`, since Rust cannot
+//! catch one (#53). See `docs/180-vst3-host.md` § A plugin that throws.
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, c_void};
 
-use vst3::Steinberg::Vst::{IAudioProcessor, IComponent, ProcessSetup};
-use vst3::Steinberg::{FIDString, FUnknown, IPluginBase, IPluginFactory, TBool, tresult};
+use vst3::Steinberg::Vst::{IAudioProcessor, IComponent, IEditController, ProcessSetup};
+use vst3::Steinberg::{FIDString, FUnknown, IBStream, IPluginBase, IPluginFactory, TBool, tresult};
 
 use super::module::{BundleEntryFn, GetFactoryFn};
 
-/// The bytes the shim may write an exception's description into, its
-/// terminator included.
-const WHAT_LEN: usize = 512;
+/// Where the shim writes what a plugin threw: its type and `what()`,
+/// NUL-terminated. `guard.cpp`'s `Thrown`.
+#[repr(C)]
+struct Thrown {
+    /// The description, cut to fit.
+    text: [u8; 512],
+}
 
 unsafe extern "C" {
     /// `bundleEntry(bundle)`, caught; `guard.cpp`.
@@ -34,16 +24,14 @@ unsafe extern "C" {
         entry: BundleEntryFn,
         bundle: *mut c_void,
         out: *mut bool,
-        what: *mut c_char,
-        what_len: usize,
+        thrown: *mut Thrown,
     ) -> bool;
 
     /// `GetPluginFactory()`, caught; `guard.cpp`.
     fn stev_vst3_get_factory(
         get_factory: GetFactoryFn,
         out: *mut *mut IPluginFactory,
-        what: *mut c_char,
-        what_len: usize,
+        thrown: *mut Thrown,
     ) -> bool;
 
     /// `IPluginFactory::createInstance`, caught; `guard.cpp`.
@@ -59,8 +47,7 @@ unsafe extern "C" {
         iid: FIDString,
         obj: *mut *mut c_void,
         out: *mut tresult,
-        what: *mut c_char,
-        what_len: usize,
+        thrown: *mut Thrown,
     ) -> bool;
 
     /// `IPluginBase::initialize`, caught; `guard.cpp`.
@@ -69,8 +56,7 @@ unsafe extern "C" {
         object: *mut IPluginBase,
         context: *mut FUnknown,
         out: *mut tresult,
-        what: *mut c_char,
-        what_len: usize,
+        thrown: *mut Thrown,
     ) -> bool;
 
     /// `IAudioProcessor::setupProcessing`, caught; `guard.cpp`.
@@ -82,8 +68,34 @@ unsafe extern "C" {
         processor: *mut IAudioProcessor,
         setup: *mut ProcessSetup,
         out: *mut tresult,
-        what: *mut c_char,
-        what_len: usize,
+        thrown: *mut Thrown,
+    ) -> bool;
+
+    /// `IComponent::setState`, caught; `guard.cpp`.
+    fn stev_vst3_component_state(
+        set_state: unsafe extern "system" fn(*mut IComponent, *mut IBStream) -> tresult,
+        component: *mut IComponent,
+        stream: *mut IBStream,
+        out: *mut tresult,
+        thrown: *mut Thrown,
+    ) -> bool;
+
+    /// `IEditController::setComponentState` or `setState`, caught;
+    /// `guard.cpp`.
+    fn stev_vst3_controller_state(
+        set_state: unsafe extern "system" fn(*mut IEditController, *mut IBStream) -> tresult,
+        controller: *mut IEditController,
+        stream: *mut IBStream,
+        out: *mut tresult,
+        thrown: *mut Thrown,
+    ) -> bool;
+
+    /// `IPluginBase::terminate`, caught; `guard.cpp`.
+    fn stev_vst3_terminate(
+        terminate: unsafe extern "system" fn(*mut IPluginBase) -> tresult,
+        object: *mut IPluginBase,
+        out: *mut tresult,
+        thrown: *mut Thrown,
     ) -> bool;
 
     /// `IComponent::setActive`, caught; `guard.cpp`.
@@ -92,26 +104,24 @@ unsafe extern "C" {
         component: *mut IComponent,
         state: TBool,
         out: *mut tresult,
-        what: *mut c_char,
-        what_len: usize,
+        thrown: *mut Thrown,
     ) -> bool;
 }
 
-/// Runs one shim `call`, handing it the buffer for an exception's
-/// description: `Ok` when the plugin returned, else `Err("threw <type>:
-/// <what>")`.
-fn guarded(call: impl FnOnce(*mut c_char, usize) -> bool) -> Result<(), String> {
-    let mut what = [0u8; WHAT_LEN];
-    if call(what.as_mut_ptr().cast(), WHAT_LEN) {
+/// Runs one shim `call` of the plugin's `name`d method: `Ok` when it
+/// returned, else `Err("<name> threw <type>: <what>")`.
+fn guarded(name: &str, call: impl FnOnce(*mut Thrown) -> bool) -> Result<(), String> {
+    let mut thrown = Thrown { text: [0; 512] };
+    if call(&mut thrown) {
         return Ok(());
     }
-    let description = CStr::from_bytes_until_nul(&what)
+    let description = CStr::from_bytes_until_nul(&thrown.text)
         .map(|text| text.to_string_lossy().into_owned())
         .unwrap_or_default();
     Err(if description.is_empty() {
-        "threw an exception".to_string()
+        format!("{name} threw an exception")
     } else {
-        format!("threw {description}")
+        format!("{name} threw {description}")
     })
 }
 
@@ -126,7 +136,9 @@ pub(super) unsafe fn bundle_entry(
 ) -> Result<bool, String> {
     let mut entered = false;
     // SAFETY: the caller's contract; `entered` outlives the call.
-    guarded(|what, len| unsafe { stev_vst3_bundle_entry(entry, bundle, &mut entered, what, len) })?;
+    guarded("bundleEntry", |thrown| unsafe {
+        stev_vst3_bundle_entry(entry, bundle, &mut entered, thrown)
+    })?;
     Ok(entered)
 }
 
@@ -138,7 +150,9 @@ pub(super) unsafe fn bundle_entry(
 pub(super) unsafe fn get_factory(get_factory: GetFactoryFn) -> Result<*mut IPluginFactory, String> {
     let mut factory = std::ptr::null_mut();
     // SAFETY: the caller's contract; `factory` outlives the call.
-    guarded(|what, len| unsafe { stev_vst3_get_factory(get_factory, &mut factory, what, len) })?;
+    guarded("GetPluginFactory", |thrown| unsafe {
+        stev_vst3_get_factory(get_factory, &mut factory, thrown)
+    })?;
     Ok(factory)
 }
 
@@ -159,8 +173,8 @@ pub(super) unsafe fn create_instance(
     let create = unsafe { (*(*factory).vtbl).createInstance };
     let mut result = 0;
     // SAFETY: the caller's contract; `result` outlives the call.
-    guarded(|what, len| unsafe {
-        stev_vst3_create_instance(create, factory, cid, iid, obj, &mut result, what, len)
+    guarded("createInstance", |thrown| unsafe {
+        stev_vst3_create_instance(create, factory, cid, iid, obj, &mut result, thrown)
     })?;
     Ok(result)
 }
@@ -179,24 +193,10 @@ pub(super) unsafe fn initialize(
     // SAFETY: the caller guarantees a live object, whose vtable is read for
     // the method.
     let method = unsafe { (*(*object).vtbl).initialize };
-    // SAFETY: the caller's contract.
-    unsafe { call_initialize(method, object, context) }
-}
-
-/// [`initialize`] with the method given, which is what the tests can give.
-///
-/// # Safety
-///
-/// As [`initialize`], with `method` the object's `initialize`.
-unsafe fn call_initialize(
-    method: unsafe extern "system" fn(*mut IPluginBase, *mut FUnknown) -> tresult,
-    object: *mut IPluginBase,
-    context: *mut FUnknown,
-) -> Result<tresult, String> {
     let mut result = 0;
     // SAFETY: the caller's contract; `result` outlives the call.
-    guarded(|what, len| unsafe {
-        stev_vst3_initialize(method, object, context, &mut result, what, len)
+    guarded("initialize", |thrown| unsafe {
+        stev_vst3_initialize(method, object, context, &mut result, thrown)
     })?;
     Ok(result)
 }
@@ -216,8 +216,8 @@ pub(super) unsafe fn setup_processing(
     let method = unsafe { (*(*processor).vtbl).setupProcessing };
     let mut result = 0;
     // SAFETY: the caller's contract; `setup` and `result` outlive the call.
-    guarded(|what, len| unsafe {
-        stev_vst3_setup_processing(method, processor, setup, &mut result, what, len)
+    guarded("setupProcessing", |thrown| unsafe {
+        stev_vst3_setup_processing(method, processor, setup, &mut result, thrown)
     })?;
     Ok(result)
 }
@@ -237,15 +237,89 @@ pub(super) unsafe fn set_active(
     let method = unsafe { (*(*component).vtbl).setActive };
     let mut result = 0;
     // SAFETY: the caller's contract; `result` outlives the call.
-    guarded(|what, len| unsafe {
-        stev_vst3_set_active(
-            method,
-            component,
-            TBool::from(active),
-            &mut result,
-            what,
-            len,
-        )
+    guarded("setActive", |thrown| unsafe {
+        stev_vst3_set_active(method, component, TBool::from(active), &mut result, thrown)
+    })?;
+    Ok(result)
+}
+
+/// `component->setState(stream)`: the processor's half of a saved preset.
+///
+/// # Safety
+///
+/// `component` is a live, initialised, inactive component and `stream` a live
+/// stream.
+pub(super) unsafe fn component_set_state(
+    component: *mut IComponent,
+    stream: *mut IBStream,
+) -> Result<tresult, String> {
+    // SAFETY: the caller guarantees a live component, whose vtable is read
+    // for the method.
+    let method = unsafe { (*(*component).vtbl).setState };
+    let mut result = 0;
+    // SAFETY: the caller's contract; `result` outlives the call.
+    guarded("setState", |thrown| unsafe {
+        stev_vst3_component_state(method, component, stream, &mut result, thrown)
+    })?;
+    Ok(result)
+}
+
+/// `controller->setComponentState(stream)`: the processor's state, for the
+/// controller to show.
+///
+/// # Safety
+///
+/// `controller` is a live, initialised edit controller and `stream` a live
+/// stream.
+pub(super) unsafe fn controller_set_component_state(
+    controller: *mut IEditController,
+    stream: *mut IBStream,
+) -> Result<tresult, String> {
+    // SAFETY: the caller guarantees a live controller, whose vtable is read
+    // for the method.
+    let method = unsafe { (*(*controller).vtbl).setComponentState };
+    let mut result = 0;
+    // SAFETY: the caller's contract; `result` outlives the call.
+    guarded("setComponentState", |thrown| unsafe {
+        stev_vst3_controller_state(method, controller, stream, &mut result, thrown)
+    })?;
+    Ok(result)
+}
+
+/// `controller->setState(stream)`: the controller's own half of a saved
+/// preset.
+///
+/// # Safety
+///
+/// As [`controller_set_component_state`].
+pub(super) unsafe fn controller_set_state(
+    controller: *mut IEditController,
+    stream: *mut IBStream,
+) -> Result<tresult, String> {
+    // SAFETY: the caller guarantees a live controller, whose vtable is read
+    // for the method.
+    let method = unsafe { (*(*controller).vtbl).setState };
+    let mut result = 0;
+    // SAFETY: the caller's contract; `result` outlives the call.
+    guarded("setState", |thrown| unsafe {
+        stev_vst3_controller_state(method, controller, stream, &mut result, thrown)
+    })?;
+    Ok(result)
+}
+
+/// `object->terminate()`: a component's or an edit controller's.
+///
+/// # Safety
+///
+/// `object` is a live, initialised `IPluginBase`, as in [`initialize`].
+pub(super) unsafe fn terminate(object: *mut IPluginBase) -> Result<tresult, String> {
+    // SAFETY: the caller guarantees a live object, whose vtable is read for
+    // the method.
+    let method = unsafe { (*(*object).vtbl).terminate };
+    let mut result = 0;
+    // SAFETY: the caller's contract; `result` outlives the call.
+    guarded("terminate", |thrown| unsafe {
+        stev_vst3_terminate(method, object, &mut result, thrown)
     })?;
     Ok(result)
 }
@@ -254,60 +328,40 @@ pub(super) unsafe fn set_active(
 mod tests {
     use super::*;
 
-    unsafe extern "system" {
-        /// Throws `std::runtime_error("boom")`; `guard_test.cpp`.
-        fn stev_test_throws_runtime_error(
-            object: *mut IPluginBase,
-            context: *mut FUnknown,
-        ) -> tresult;
-        /// Throws an `int`; `guard_test.cpp`.
-        fn stev_test_throws_int(object: *mut IPluginBase, context: *mut FUnknown) -> tresult;
-        /// Returns 7; `guard_test.cpp`.
-        fn stev_test_returns_seven(object: *mut IPluginBase, context: *mut FUnknown) -> tresult;
-    }
-
     unsafe extern "C" {
-        /// Throws `std::logic_error("no folder")`; `guard_test.cpp`.
-        fn stev_test_entry_throws(bundle: *mut c_void) -> bool;
+        /// Throws `std::runtime_error("boom")`; `guard_test.cpp`.
+        fn stev_test_throws_runtime_error(bundle: *mut c_void) -> bool;
+        /// Throws an `int`; `guard_test.cpp`.
+        fn stev_test_throws_int(bundle: *mut c_void) -> bool;
+        /// Returns true; `guard_test.cpp`.
+        fn stev_test_returns_true(bundle: *mut c_void) -> bool;
     }
 
-    /// Calls `method` through the `initialize` guard with null arguments,
-    /// which the test methods ignore.
-    fn initialize_with(
-        method: unsafe extern "system" fn(*mut IPluginBase, *mut FUnknown) -> tresult,
-    ) -> Result<tresult, String> {
-        // SAFETY: the test methods touch neither argument.
-        unsafe { call_initialize(method, std::ptr::null_mut(), std::ptr::null_mut()) }
+    /// Calls `entry` through the guard with a null bundle, which the test
+    /// entries ignore.
+    fn enter(entry: BundleEntryFn) -> Result<bool, String> {
+        // SAFETY: the test entries touch nothing.
+        unsafe { bundle_entry(entry, std::ptr::null_mut()) }
     }
 
     #[test]
-    fn a_thrown_std_exception_comes_back_with_its_type_and_text() {
+    fn a_thrown_std_exception_comes_back_with_the_call_its_type_and_text() {
         assert_eq!(
-            initialize_with(stev_test_throws_runtime_error),
-            Err("threw std::runtime_error: boom".to_string())
+            enter(stev_test_throws_runtime_error),
+            Err("bundleEntry threw std::runtime_error: boom".to_string())
         );
     }
 
     #[test]
     fn a_thrown_value_that_is_no_std_exception_comes_back_with_its_type() {
         assert_eq!(
-            initialize_with(stev_test_throws_int),
-            Err("threw int".to_string())
+            enter(stev_test_throws_int),
+            Err("bundleEntry threw int".to_string())
         );
     }
 
     #[test]
     fn a_call_that_returns_passes_its_result_through() {
-        assert_eq!(initialize_with(stev_test_returns_seven), Ok(7));
-    }
-
-    #[test]
-    fn a_module_entry_that_throws_is_an_error_not_an_abort() {
-        // SAFETY: the test entry ignores its bundle.
-        let entered = unsafe { bundle_entry(stev_test_entry_throws, std::ptr::null_mut()) };
-        assert_eq!(
-            entered,
-            Err("threw std::logic_error: no folder".to_string())
-        );
+        assert_eq!(enter(stev_test_returns_true), Ok(true));
     }
 }

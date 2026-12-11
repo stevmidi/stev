@@ -126,12 +126,10 @@ pub(super) fn load(
     // module's factory, in the order the VST3 lifecycle requires: create,
     // initialize, connect, configure buses, setupProcessing, setActive. Every
     // out-parameter is a local of the matching type, and every `tresult` is
-    // checked before the value it wrote is used. The lifecycle calls go
-    // through `guard`, so a plugin that throws in one fails the load instead
-    // of the app.
+    // checked before the value it wrote is used.
     unsafe {
         let component: ComPtr<IComponent> = create_instance(module.factory(), &cid)
-            .map_err(|thrown| format!("vst3: '{plugin_id}': createInstance {thrown}"))?
+            .map_err(|thrown| format!("vst3: '{plugin_id}': {thrown}"))?
             .ok_or_else(|| format!("vst3: could not create '{plugin_id}'"))?;
 
         let host_ptr = hosts
@@ -139,7 +137,7 @@ pub(super) fn load(
             .to_com_ptr::<IHostApplication>()
             .ok_or("vst3: host object does not expose IHostApplication")?;
         let initialized = guard::initialize(component.as_ptr().cast(), host_ptr.as_ptr().cast())
-            .map_err(|thrown| format!("vst3: '{plugin_id}': initialize {thrown}"))?;
+            .map_err(|thrown| format!("vst3: '{plugin_id}': {thrown}"))?;
         if initialized != kResultOk {
             return Err(format!("vst3: '{plugin_id}' failed to initialize"));
         }
@@ -168,7 +166,8 @@ pub(super) fn load(
                 controller.as_ref(),
                 controller_is_component,
                 bytes,
-            );
+            )
+            .map_err(|thrown| format!("vst3: '{plugin_id}': {thrown}"))?;
         }
 
         // Needs the controller, so it happens here rather than in the voice.
@@ -245,10 +244,8 @@ unsafe fn activate(
         };
         // SAFETY: the caller's contract; `setup` is a local of the right
         // type.
-        let result = unsafe { guard::setup_processing(processor.as_ptr(), &mut setup) };
-        result
+        unsafe { guard::setup_processing(processor.as_ptr(), &mut setup) }
             .map(|result| result == kResultOk)
-            .map_err(|thrown| format!("setupProcessing {thrown}"))
     };
     let mode = if set_up(mode)? {
         mode
@@ -260,9 +257,7 @@ unsafe fn activate(
     };
     // SAFETY: the caller's contract.
     unsafe {
-        let activated = guard::set_active(component.as_ptr(), true)
-            .map_err(|thrown| format!("setActive {thrown}"))?;
-        if activated != kResultOk {
+        if guard::set_active(component.as_ptr(), true)? != kResultOk {
             return Err("refused to activate".to_string());
         }
         // Left on for the plugin's lifetime rather than toggled with the
@@ -298,9 +293,7 @@ pub(super) unsafe fn reactivate(
     // processing setup changed: only while inactive.
     unsafe {
         processor.setProcessing(0);
-        let deactivated = guard::set_active(component.as_ptr(), false)
-            .map_err(|thrown| format!("setActive {thrown}"))?;
-        if deactivated != kResultOk {
+        if guard::set_active(component.as_ptr(), false)? != kResultOk {
             return Err("refused to deactivate".to_string());
         }
         let setup = activate(component, &processor, activation, max_frames)?;
@@ -368,16 +361,12 @@ unsafe fn obtain_controller(
         return Ok((None, false));
     }
     // SAFETY: the caller guarantees a live factory.
-    let created = unsafe { create_instance::<IEditController>(factory, &cid) }
-        .map_err(|thrown| format!("createInstance {thrown}"))?;
-    let Some(controller) = created else {
+    let Some(controller) = (unsafe { create_instance::<IEditController>(factory, &cid) })? else {
         return Ok((None, false));
     };
     // SAFETY: freshly created, not yet initialised — this is the required call.
-    let initialized =
-        unsafe { guard::initialize(controller.as_ptr().cast(), host.as_ptr().cast()) }
-            .map_err(|thrown| format!("initialize {thrown}"))?;
-    if initialized != kResultOk {
+    if unsafe { guard::initialize(controller.as_ptr().cast(), host.as_ptr().cast()) }? != kResultOk
+    {
         return Ok((None, false));
     }
     Ok((Some(controller), false))

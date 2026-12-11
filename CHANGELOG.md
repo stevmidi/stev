@@ -50,10 +50,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 - Settings opened with `⌘,` from a plugin editor no longer appears behind
   it: the editors step back while Settings is open, as they do for Save As.
-- A VST3 plugin that throws a C++ exception while it loads no longer closes
-  Stev: its track says it could not load, the log names the exception, and
-  the app keeps running (#53). FM8 did this when a folder it wanted was
-  missing.
+- A VST3 plugin that throws a C++ exception while it loads, restores a saved
+  preset or is removed no longer closes Stev: a load fails and its track says
+  it could not load, the log names the exception, and the app keeps running
+  (#53). FM8 did this when a folder it wanted was missing.
 - Plugins are told where the playhead is in time as well as in beats: VST3
   instruments get it in samples and CLAP instruments in seconds. Before, a plugin that reads either saw the
   playhead stuck at the start.

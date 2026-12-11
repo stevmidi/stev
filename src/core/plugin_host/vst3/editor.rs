@@ -29,15 +29,15 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use egui::Pos2;
-use log::{debug, warn};
+use log::{debug, error, warn};
 use vst3::Steinberg::Vst::ViewType::kEditor;
 use vst3::Steinberg::Vst::{
-    IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentTrait, IConnectionPoint,
-    IConnectionPointTrait, IEditController, IEditControllerTrait,
+    IAudioProcessor, IAudioProcessorTrait, IComponent, IConnectionPoint, IConnectionPointTrait,
+    IEditController, IEditControllerTrait,
 };
 use vst3::Steinberg::{
-    IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewTrait, IPluginBaseTrait, ViewRect,
-    kInvalidArgument, kResultFalse, kResultOk, tresult,
+    IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewTrait, ViewRect, kInvalidArgument,
+    kResultFalse, kResultOk, tresult,
 };
 use vst3::{Class, ComPtr, ComRef, ComWrapper};
 
@@ -50,6 +50,7 @@ use crate::core::plugin_host::window::{
 use crate::models::knobs::ParamId;
 
 use super::component::{MainThreadHalf, reactivate};
+use super::guard;
 use super::state;
 use super::voice::Vst3Voice;
 
@@ -257,13 +258,22 @@ impl Vst3Editor {
             if let Some(processor) = self.plugin.component.cast::<IAudioProcessor>() {
                 processor.setProcessing(0);
             }
-            self.plugin.component.setActive(0);
+            // A plugin that throws here is logged and the teardown goes on:
+            // there is nothing left to fail (`180` § A plugin that throws).
+            let deactivated = guard::set_active(self.plugin.component.as_ptr(), false).err();
 
-            if let Some(controller) = &self.plugin.controller {
+            let controller_terminated = self.plugin.controller.as_ref().and_then(|controller| {
                 disconnect(&self.plugin.component, controller);
-                controller.terminate();
+                guard::terminate(controller.as_ptr().cast()).err()
+            });
+            let component_terminated =
+                guard::terminate(self.plugin.component.as_ptr().cast()).err();
+            for thrown in [deactivated, controller_terminated, component_terminated]
+                .into_iter()
+                .flatten()
+            {
+                error!("vst3: {}: teardown: {thrown}", self.title);
             }
-            self.plugin.component.terminate();
         }
     }
 }

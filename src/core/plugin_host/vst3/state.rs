@@ -24,6 +24,7 @@ use vst3::ComWrapper;
 use vst3::Steinberg::Vst::{IComponent, IComponentTrait, IEditController, IEditControllerTrait};
 use vst3::Steinberg::{IBStream, kResultOk};
 
+use super::guard;
 use super::stream::MemoryStream;
 
 /// Identifies a Stev VST3 state blob. Present so a blob from some other
@@ -129,7 +130,10 @@ pub(super) unsafe fn capture(
 /// Restores a plugin's state from a blob produced by [`capture`].
 ///
 /// Must run **before** the component is activated. Returns whether anything was
-/// applied; a blob that fails to decode leaves the plugin at its defaults.
+/// applied; a blob that fails to decode leaves the plugin at its defaults. A
+/// plugin that throws while it reads its state is an `Err`, which fails the
+/// load: it is in no known state after it (`docs/180-vst3-host.md` § A plugin
+/// that throws).
 ///
 /// # Safety
 ///
@@ -140,10 +144,10 @@ pub(super) unsafe fn apply(
     controller: Option<&ComPtr<IEditController>>,
     controller_is_component: bool,
     bytes: &[u8],
-) -> bool {
+) -> Result<bool, String> {
     let Some((component_state, controller_state)) = decode(bytes) else {
         warn!("vst3: ignoring a state blob that is not ours or is truncated");
-        return false;
+        return Ok(false);
     };
 
     let component_stream = ComWrapper::new(MemoryStream::from_bytes(component_state));
@@ -151,13 +155,13 @@ pub(super) unsafe fn apply(
         .as_com_ref::<IBStream>()
         .map(|r| r.as_ptr())
     else {
-        return false;
+        return Ok(false);
     };
 
     // SAFETY: the caller guarantees live, inactive objects on the main thread.
     // Both streams outlive every call they are handed to.
     unsafe {
-        component.setState(component_ptr);
+        guard::component_set_state(component.as_ptr(), component_ptr)?;
 
         // On a single-component plugin the controller *is* the component, so
         // `setState` above has already told the UI everything. Calling
@@ -170,7 +174,7 @@ pub(super) unsafe fn apply(
             // plugin's `setState` will have left the cursor at the end, and a
             // controller handed an exhausted stream silently restores nothing.
             component_stream.rewind();
-            controller.setComponentState(component_ptr);
+            guard::controller_set_component_state(controller.as_ptr(), component_ptr)?;
 
             if !controller_state.is_empty() {
                 let controller_stream = ComWrapper::new(MemoryStream::from_bytes(controller_state));
@@ -178,12 +182,12 @@ pub(super) unsafe fn apply(
                     .as_com_ref::<IBStream>()
                     .map(|r| r.as_ptr())
                 {
-                    controller.setState(ptr);
+                    guard::controller_set_state(controller.as_ptr(), ptr)?;
                 }
             }
         }
     }
-    true
+    Ok(true)
 }
 
 /// Runs `write` against a fresh stream and returns what it wrote, or `None` if

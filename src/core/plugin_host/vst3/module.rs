@@ -156,13 +156,12 @@ fn load_module(bundle_path: &Path) -> Result<Vst3Module, String> {
     };
     match factory {
         Ok(Some(factory)) => Ok(Vst3Module { library, factory }),
-        Ok(None) => {
+        failed => {
             library.unload();
-            Err(format!("vst3: {path} returned a null plugin factory"))
-        }
-        Err(thrown) => {
-            library.unload();
-            Err(format!("vst3: {path}: GetPluginFactory {thrown}"))
+            Err(match failed {
+                Err(thrown) => format!("vst3: {path}: {thrown}"),
+                _ => format!("vst3: {path} returned a null plugin factory"),
+            })
         }
     }
 }
@@ -249,7 +248,7 @@ impl Library {
         match entered {
             Ok(true) => Ok(library),
             Ok(false) => Err(format!("vst3: bundleEntry failed for {path}")),
-            Err(thrown) => Err(format!("vst3: {path}: bundleEntry {thrown}")),
+            Err(thrown) => Err(format!("vst3: {path}: {thrown}")),
         }
     }
 
