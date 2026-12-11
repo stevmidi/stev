@@ -261,7 +261,7 @@ launches, with workers outside any workgroup.
 The join is best effort: a refused one leaves the worker as it was. The
 overrun journal's session header says how many joined
 (`11 workers (11 in the device workgroup)`). `DeviceWorkgroup::default()`
-(tests, other platforms) has no workgroup and joins nobody.
+(tests) has no workgroup and joins nobody.
 
 **Workers get no time-constraint policy, on purpose.** Giving each worker
 `THREAD_TIME_CONSTRAINT_POLICY` (period = the buffer, computation half or all

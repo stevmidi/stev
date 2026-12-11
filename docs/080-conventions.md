@@ -113,6 +113,6 @@ A feature's design lives in its `docs/NNN-*.md` file, reviewed and merged with t
   - needs a design change well outside the diff — record it for later instead.
   - touches `plugin_host`'s hand-asserted `Send` split or its teardown order.
 - **Verify review findings against the code**: review agents' line numbers drift, so check each one before applying it. Bulk regex rewrites must match whole words (`Event::new(` also hits `MidiEvent::new(`). A store that looks redundant may be guarding a race — check who else polls the flag before deleting it.
-- **Intel and Apple Silicon**: CI builds and tests on Apple Silicon; the development Mac is Intel. `cargo check --target x86_64-apple-darwin` (or `aarch64-apple-darwin`) type-checks the other architecture after `rustup target add`.
+- **Intel and Apple Silicon**: CI builds and tests on Apple Silicon and runs clippy for Intel; the development Mac is Intel, so the local gate tests Intel. `cargo check --target x86_64-apple-darwin` (or `aarch64-apple-darwin`) type-checks the other architecture after `rustup target add`.
 - **The completed whole-codebase pass** (2026-09-30) is archived in `archive/230-simplify-pass.md`; read it only for the per-area findings deliberately left.
 - **Agentic File Editing**: When AI agents utilize `.sh` shell scripts (e.g. `awk`, `sed`) to perform robust file parsing or string operations, **all temporary scripts must be explicitly deleted** (`rm patch_*.sh` etc.) immediately after task verification to keep the workspace pristine.

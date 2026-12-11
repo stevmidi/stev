@@ -48,7 +48,8 @@ jobs:
     # Pinned like the toolchain: a `-latest` label moves to a new OS on
     # GitHub's schedule and can fail CI on a day nothing changed. Bump it on
     # purpose when GitHub announces a retirement. macos-26 is Apple Silicon;
-    # Intel is checked by hand (docs/640-macos-only.md decision 1).
+    # Intel gets a clippy pass below; its tests run on the Intel development
+    # Mac (docs/640-macos-only.md decision 1).
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
@@ -67,6 +68,14 @@ jobs:
 
       - name: cargo clippy
         run: cargo clippy --all-targets
+
+      # The universal app's other slice: compile and lint for Intel, so code
+      # behind cfg(target_arch = "x86_64") is checked too. No tests here: the
+      # Intel development Mac's local gate runs them.
+      - name: cargo clippy (Intel)
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo clippy --all-targets --target x86_64-apple-darwin
 
       - name: cargo test
         run: cargo test

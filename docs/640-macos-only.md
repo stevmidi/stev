@@ -11,7 +11,7 @@
 
 ## Decisions
 
-1. **macOS only, on Apple Silicon and Intel.** The release stays a universal app (`release.yml` builds both slices today). CI's gate runs on Apple Silicon (`macos-26`); Intel is checked by hand on the Intel Mac, as now. The minimum macOS version doesn't change here.
+1. **macOS only, on Apple Silicon and Intel.** The release stays a universal app (`release.yml` builds both slices today). CI's gate runs on Apple Silicon (`macos-26`), with a clippy pass for Intel (added 2026-12-11); Intel's tests run on the Intel Mac, as now. The minimum macOS version doesn't change here.
 2. **The other platforms' code is removed, not gated.** Every `cfg(target_os = "windows")` and `cfg(target_os = "linux")` branch goes, with its files (`window/windows.rs`, `editor_keys/windows.rs`, the Windows module loader and scan-child setup, the Windows and Linux bodies in `thread_priority.rs`, `paths.rs`, `midi/port.rs`, `midi_drag.rs`, `workgroup.rs` and the rest), the Windows and Linux dependency tables in `Cargo.toml`, and the code that exists only because another OS needed a seam:
    - `run_held_back_messages` and its call in `pump_instrument_editors`;
    - `window::plugin_scale` (always `None` on macOS) and the scale plumbing behind it in the VST3 and CLAP editors;
@@ -58,7 +58,7 @@ What macOS-only makes possible, each its own design if picked up, added to `280`
 - **CoreMIDI timestamped output.** CoreMIDI schedules a message for a future host time, so the `"midiout"` delay thread and its final-sleep wait (`160`) might give way to handing each message its time. Worth it only if the timing probe shows it beats what is measured now.
 - **Audio Units hosting.** Many macOS-only instruments ship as AU, some only as AU. A large feature, but one only a macOS app can justify, and the format-agnostic host (`130`) was built to take another format.
 - **A signed and notarized app** (#7, already in `280`): simpler with one platform to ship.
-- **Shorter docs.** The agent-oriented docs lose their porting branches, so every session reads less.
+- **Shorter docs.** Done with the two phases: the porting material lived mostly in `260` and `630`, now archived and out of the index; the last asides in the indexed docs and comments went on 2026-12-11.
 
 ## Open questions
 

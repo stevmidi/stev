@@ -626,9 +626,9 @@ pub(super) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// Characters a project name may not hold: path separators (`/`, and `\` /
-/// `:` for Windows and the classic Mac), and the rest of what Windows refuses
-/// in a file name, so a project saved on one platform opens on every other.
+/// Characters a project name may not hold: the path separator `/`, and what
+/// an exFAT or FAT drive or an SMB share refuses in a file name (`\`, `:` and
+/// the rest), so a project copies to a USB stick or a shared folder whole.
 const PROJECT_NAME_FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 /// A typed project name as it is saved (the Save As field): trimmed, and
@@ -837,7 +837,7 @@ mod tests {
     }
 
     /// Nothing the file system or the browser would trip over: blank, a
-    /// hidden dot name, a path separator, a Windows-reserved character, a
+    /// hidden dot name, a path separator, a character exFAT refuses, a
     /// control character, or a name past the limit.
     #[test]
     fn a_project_name_that_is_no_plain_file_name_is_refused() {
