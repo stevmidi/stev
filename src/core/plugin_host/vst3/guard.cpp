@@ -14,7 +14,8 @@
 #include <exception>
 #include <typeinfo>
 
-// What a plugin threw, NUL-terminated and cut to fit; `guard.rs`'s `Thrown`.
+// What a plugin threw, NUL-terminated and cut to fit; `guard.rs`'s `Thrown`,
+// whose `THROWN_LEN` this size must match.
 struct Thrown {
     char text[512];
 };

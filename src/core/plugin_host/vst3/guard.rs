@@ -10,12 +10,15 @@ use vst3::Steinberg::{FIDString, FUnknown, IBStream, IPluginBase, IPluginFactory
 
 use super::module::{BundleEntryFn, GetFactoryFn};
 
+/// The size of [`Thrown`]'s text, which `guard.cpp`'s `Thrown` repeats.
+const THROWN_LEN: usize = 512;
+
 /// Where the shim writes what a plugin threw: its type and `what()`,
 /// NUL-terminated. `guard.cpp`'s `Thrown`.
 #[repr(C)]
 struct Thrown {
     /// The description, cut to fit.
-    text: [u8; 512],
+    text: [u8; THROWN_LEN],
 }
 
 unsafe extern "C" {
@@ -111,7 +114,9 @@ unsafe extern "C" {
 /// Runs one shim `call` of the plugin's `name`d method: `Ok` when it
 /// returned, else `Err("<name> threw <type>: <what>")`.
 fn guarded(name: &str, call: impl FnOnce(*mut Thrown) -> bool) -> Result<(), String> {
-    let mut thrown = Thrown { text: [0; 512] };
+    let mut thrown = Thrown {
+        text: [0; THROWN_LEN],
+    };
     if call(&mut thrown) {
         return Ok(());
     }

@@ -260,20 +260,18 @@ impl Vst3Editor {
             }
             // A plugin that throws here is logged and the teardown goes on:
             // there is nothing left to fail (`180` § A plugin that throws).
-            let deactivated = guard::set_active(self.plugin.component.as_ptr(), false).err();
+            let report = |result: Result<tresult, String>| {
+                if let Err(thrown) = result {
+                    error!("vst3: {}: teardown: {thrown}", self.title);
+                }
+            };
+            report(guard::set_active(self.plugin.component.as_ptr(), false));
 
-            let controller_terminated = self.plugin.controller.as_ref().and_then(|controller| {
+            if let Some(controller) = &self.plugin.controller {
                 disconnect(&self.plugin.component, controller);
-                guard::terminate(controller.as_ptr().cast()).err()
-            });
-            let component_terminated =
-                guard::terminate(self.plugin.component.as_ptr().cast()).err();
-            for thrown in [deactivated, controller_terminated, component_terminated]
-                .into_iter()
-                .flatten()
-            {
-                error!("vst3: {}: teardown: {thrown}", self.title);
+                report(guard::terminate(controller.as_ptr().cast()));
             }
+            report(guard::terminate(self.plugin.component.as_ptr().cast()));
         }
     }
 }
