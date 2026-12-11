@@ -31,8 +31,8 @@ out_dir=$repo/target/macos
 app=$out_dir/Stev.app
 zip=$out_dir/Stev-$version-macos-universal.zip
 
-# The Apple targets stay out of rust-toolchain.toml, which would make the Linux
-# and Windows CI jobs download them for nothing.
+# The Apple targets stay out of rust-toolchain.toml, which would make the CI
+# gate download the Intel target for nothing.
 rustup target add $targets
 
 # 11.0 is the floor for aarch64 anyway, so both slices share it, matching

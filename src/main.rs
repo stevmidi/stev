@@ -230,8 +230,8 @@ fn main() {
     );
 
     // The unified audio engine: one cpal output stream, seeded with the
-    // built-in metronome click. On macOS the plugin host mixer is added below as a
-    // second source.
+    // built-in metronome click. The plugin host mixer is added below as a second
+    // source.
     let audio_prefs = settings.audio_prefs();
     #[cfg_attr(not(plugin_host), allow(unused_mut))]
     let mut audio_engine = start_audio_engine(

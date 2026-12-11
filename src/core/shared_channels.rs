@@ -83,12 +83,12 @@ pub(crate) struct SharedChannels {
     /// [`ClipInstrumentEvent`]s for `TrackOutput::Instrument` tracks' clip
     /// playback (`Sequencer::tick` / `chase_notes` / `release_instrument_notes`),
     /// demuxed to each track's hosted plugin by the audio engine's
-    /// `InstrumentMixer` (macOS only) and scheduled to the sample from each
+    /// `InstrumentMixer` and scheduled to the sample from each
     /// event's `when`. A
     /// dedicated `rtrb` SPSC ring, not a `crossbeam_channel`: the consumer is
     /// drained on the realtime audio callback thread, where a channel's
-    /// internal segment allocate/free isn't safe. Elsewhere the consumer is
-    /// dropped so pushes fail fast (fill the ring, then every push fails).
+    /// internal segment allocate/free isn't safe. With the plugin host disabled
+    /// the consumer is dropped, so pushes fill the ring, then every push fails.
     /// See `130-plugin-host.md`.
     pub(crate) clip_instrument_midi_tx: Producer<ClipInstrumentEvent>,
     /// Receiving half of the pair documented above.
@@ -107,25 +107,26 @@ pub(crate) struct SharedChannels {
     /// Receiving half of the pair documented above.
     pub(crate) metronome_click_rx: Consumer<ClickEvent>,
     /// The audio export's start and end marks from the `"sequencer"` thread's
-    /// tick path to the `InstrumentMixer` (macOS only), stamped like a clip
+    /// tick path to the `InstrumentMixer`, stamped like a clip
     /// event so the mixer cuts the files on those ticks' samples. `rtrb` SPSC
-    /// ring — drained on the realtime audio callback. Elsewhere the consumer
-    /// is dropped. See `130-plugin-host.md` § Audio export.
+    /// ring — drained on the realtime audio callback. With the plugin host
+    /// disabled the consumer is dropped. See `130-plugin-host.md` § Audio export.
     pub(crate) export_mark_tx: Producer<ExportMark>,
     /// Receiving half of the pair documented above.
     pub(crate) export_mark_rx: Consumer<ExportMark>,
     /// The `"sequencer"` thread's export workflow → the `"audio-export"`
-    /// writer thread (macOS only): the files to open before the run plays.
-    /// Elsewhere, or with the plugin host disabled, the receiver is dropped
+    /// writer thread: the files to open before the run plays. With the plugin
+    /// host disabled the receiver is dropped
     /// and the send fails, which is how the workflow knows to refuse.
     pub(crate) audio_export_job_tx: Sender<AudioExportJob>,
     /// Receiving half of the pair documented above.
     pub(crate) audio_export_job_rx: Receiver<AudioExportJob>,
     /// The audio export's offline render (the `"audio-engine"` thread,
-    /// through the plugin host's `ExportRender`; macOS only) → the
+    /// through the plugin host's `ExportRender`) → the
     /// `"sequencer"` thread: play the run's ticks due before a block, each
     /// answered on the step's own channel before the block is rendered
-    /// (`archive/490-offline-export.md` decision 3). Elsewhere the sender is dropped.
+    /// (`archive/490-offline-export.md` decision 3). With the plugin host disabled the sender is
+    /// dropped.
     pub(crate) export_step_tx: Sender<ExportStep>,
     /// Receiving half of the pair documented above.
     pub(crate) export_step_rx: Receiver<ExportStep>,
