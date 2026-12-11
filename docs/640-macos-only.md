@@ -1,6 +1,6 @@
 # macOS Only
 
-**Status: agreed 2026-12-11; nothing built yet. Two phases, then candidates.** Stev becomes a macOS app and nothing else: the Linux and Windows code, their CI jobs and the docs about porting are removed, not just left untested. Intel Macs stay supported beside Apple Silicon. This reverses the goal of 2026-12-10 that Windows be supported like macOS (`630` § Status), and replaces `280` § Platforms' "ports welcome" with "forks welcome".
+**Status: agreed 2026-12-11; nothing built yet. Two phases, then candidates. Issue: #55.** Stev becomes a macOS app and nothing else: the Linux and Windows code, their CI jobs and the docs about porting are removed, not just left untested. Intel Macs stay supported beside Apple Silicon. This reverses the goal of 2026-12-10 that Windows be supported like macOS (`630` § Status), and replaces `280` § Platforms' "ports welcome" with "forks welcome".
 
 ## Why
 
