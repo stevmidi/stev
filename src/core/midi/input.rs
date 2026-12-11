@@ -26,10 +26,8 @@ use std::{
 };
 
 use midir::Ignore;
-#[cfg(unix)]
 use midir::os::unix::VirtualInput;
 
-#[cfg(unix)]
 use crate::core::midi::port::VIRTUAL_PORT_NAME;
 use crate::core::{
     midi::{
@@ -64,7 +62,7 @@ pub(crate) struct MidiInputForwarder {
     midi_out_tx: Sender<MidiOutMessage>,
     /// Note-on records to the `NoteLogger`.
     note_logger_command_tx: Sender<NoteLoggerCommand>,
-    /// Live-input tap for the hosted instrument plugins (macOS), tagged with
+    /// Live-input tap for the hosted instrument plugins, tagged with
     /// `live_instrument_target`. A realtime-safe `rtrb` SPSC ring producer —
     /// wrapped in `Arc<Mutex<_>>` (unlike a `crossbeam_channel::Sender`, an
     /// `rtrb::Producer` isn't `Clone`) purely so each reconnect in
@@ -84,7 +82,7 @@ pub(crate) struct MidiInputForwarder {
     /// MIDI-OUT thru-forward so trigger keys stay silent during performance.
     performance_lane_armed: Arc<AtomicBool>,
     /// The instrument track the live keyboard is routed to (`-1` = none),
-    /// written by `Display`'s macOS plugin host. Used to tag `instrument_midi_tx`
+    /// written by `Display`'s plugin host. Used to tag `instrument_midi_tx`
     /// sends with the right track.
     live_instrument_target: Arc<AtomicI32>,
     /// The running audio export, which keeps the keyboard off the plugins.
@@ -190,7 +188,6 @@ impl MidiInputForwarder {
             router.route(message, tick);
         };
 
-        #[cfg(unix)]
         if port_name == VIRTUAL_PORT_NAME {
             let conn = midi_in.create_virtual(port_name, callback, ())?;
             info!("Created virtual input port: {}", port_name);

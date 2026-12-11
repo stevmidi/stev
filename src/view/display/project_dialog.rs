@@ -65,11 +65,9 @@ use crate::core::project::{
     ProjectAction, ProjectOrigin, UNTITLED, list_project_folders, project_exists,
     project_folder_name_from_input, project_name_from_input, template_exists,
 };
-#[cfg(target_os = "macos")]
 use crate::view::appkit::take_open_document;
 
 use super::Display;
-#[cfg(target_os = "macos")]
 use super::Overlay;
 use super::browser::scroll_to_show;
 use super::fields::{FieldEvent, TextField, field_key};
@@ -720,7 +718,7 @@ impl Display {
         }
     }
 
-    /// Once a frame (macOS): asks to open the `.stev` Finder handed over
+    /// Once a frame: asks to open the `.stev` Finder handed over
     /// (`appkit::take_open_document`), through the unsaved-changes check,
     /// like the browser's Enter. It waits while a project dialog, a field or
     /// the plugin restore has the keyboard; Settings stays up over the
@@ -729,7 +727,6 @@ impl Display {
     /// behind the recovery question too: Discard lets it through, and Restore
     /// drops it, so it never opens over the restored project
     /// (`archive/410-crash-recovery.md` decision 9).
-    #[cfg(target_os = "macos")]
     pub(super) fn sync_open_document(&mut self) {
         if self.keyboard_taken() && self.overlay != Some(Overlay::Settings) {
             return;
@@ -743,7 +740,7 @@ impl Display {
     /// the front and gives it the keyboard — the dialog may have been asked
     /// for from a plugin editor (⌘Q) — and wakes the next frame either way
     /// it changes, whose plugin pump lowers the floating editors under the
-    /// dialog, or floats them again (`InstrumentEditor::pump`, macOS). The raise
+    /// dialog, or floats them again (`InstrumentEditor::pump`). The raise
     /// waits for that next frame: this frame's pump ran before `ui`, so the
     /// editors still float now, and a window raised under them stays there.
     pub(super) fn sync_project_dialog_window(&mut self, ctx: &Context) {
@@ -836,7 +833,6 @@ impl Display {
         folder: Option<String>,
         then: Option<ProjectAction>,
     ) {
-        #[cfg(plugin_host)]
         self.capture_instrument_states();
         self.input_event_tx
             .send(InputEvent::ConfirmFilename {
@@ -853,7 +849,6 @@ impl Display {
     /// presets captured first, as [`save_project_as`](Self::save_project_as)
     /// does. The open project stays as it was.
     fn save_template(&mut self, name: String) {
-        #[cfg(plugin_host)]
         self.capture_instrument_states();
         self.input_event_tx
             .send(InputEvent::SaveTemplate { name })
@@ -1022,11 +1017,8 @@ impl Display {
                 // from now, not only once plugins stage: nothing acts in the
                 // gap before the project is in, and its `ProjectLoaded`
                 // closes it. It draws nothing until there is a staging.
-                #[cfg(target_os = "macos")]
-                {
-                    take_open_document();
-                    self.overlay = Some(Overlay::RestoringInstruments);
-                }
+                take_open_document();
+                self.overlay = Some(Overlay::RestoringInstruments);
                 self.input_event_tx
                     .send(InputEvent::AnswerRecovery { restore: true })
                     .ok();

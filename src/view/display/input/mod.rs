@@ -16,11 +16,9 @@ use crate::core::input_event::{
     CaptureFrame, KeyModifiers, is_marquee_nudge_key, is_pane_focus_key,
 };
 use crate::core::keymap::{Action, Chord, NEW_PROJECT, SAVE, SAVE_AS};
-#[cfg(plugin_host)]
 use crate::core::plugin_host::take_editor_keys;
 use crate::core::project::{ProjectAction, clip_path};
 use crate::core::time::PPQN;
-#[cfg(plugin_host)]
 use crate::view::computer_keyboard::is_note_key_press;
 
 mod gestures;
@@ -601,7 +599,6 @@ impl Display {
         self.input_was_clip_view = in_clip_view;
         let mut events = self.input_poller.take_input_events();
         // Keys from a plugin editor take the same chain as this window's.
-        #[cfg(plugin_host)]
         events.extend(
             take_editor_keys()
                 .into_iter()
@@ -658,7 +655,7 @@ impl Display {
     /// overlay. Keep it in step with that chain — a new handler there that
     /// swallows keys belongs here too, or the computer keyboard plays notes
     /// while the user types. The app menu's clicked items read it too
-    /// (`Display::take_app_menu_request`, macOS).
+    /// (`Display::take_app_menu_request`).
     pub(super) fn keyboard_taken(&self) -> bool {
         self.project_dialog.is_some()
             || self.track_rename.is_some()
@@ -675,7 +672,6 @@ impl Display {
     /// which this window can't see, and a note key of the computer keyboard
     /// while it's on plays from this window only, and must not fire the
     /// command under it.
-    #[cfg(plugin_host)]
     fn drops_editor_key(&self, event: &InputEvent) -> bool {
         let InputEvent::KeyPressed { key, modifiers } = *event else {
             return false;
@@ -693,15 +689,12 @@ impl Display {
         self.overlay.is_some() || self.project_dialog.is_some() || self.progress_panel_up()
     }
 
-    /// Whether a plugin progress panel holds the app (macOS): a project
+    /// Whether a plugin progress panel holds the app: a project
     /// being opened loads its plugins, or an audio restart reactivates them
     /// at a new rate. Every input event is dropped while it is, and the
     /// modal under it shows no hover.
     pub(in crate::view::display) fn progress_panel_up(&self) -> bool {
-        #[cfg(plugin_host)]
-        {
-            self.overlay == Some(Overlay::RestoringInstruments) || self.audio_restart_holds_app()
-        }
+        self.overlay == Some(Overlay::RestoringInstruments) || self.audio_restart_holds_app()
     }
 
     /// The track-header column's keys while it has the keyboard: plain
@@ -786,7 +779,6 @@ impl Display {
         match self.overlay {
             Some(Overlay::Settings) => self.handle_settings_input_event(event),
             // Nothing to do but wait for the last plugin.
-            #[cfg(plugin_host)]
             Some(Overlay::RestoringInstruments) => {}
             None => return false,
         }
@@ -939,7 +931,6 @@ impl Display {
             // `v` — show/hide the selected track's hosted plugin editor.
             // View-local (owns the `!Send` editors), so it never reaches
             // `EventHandlers`. `⌘V` arrives as `InputEvent::Paste`.
-            #[cfg(plugin_host)]
             InputEvent::Action(Action::TogglePluginEditor) => {
                 if let Some(track_idx) = self.selected_track_idx {
                     self.toggle_instrument_editor(track_idx);
@@ -1616,7 +1607,6 @@ impl Display {
             // sequencer's refusals: this is the export's one sender, and
             // another would have to ask the same.
             InputEvent::Action(Action::ExportAudio) => {
-                #[cfg(plugin_host)]
                 if let Some(plugin) = self.real_time_only_instrument() {
                     let message = format!("Can't export: {plugin} needs real time");
                     self.render.status = Some(StatusMessage::new(message));

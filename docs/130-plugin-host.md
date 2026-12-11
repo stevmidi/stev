@@ -3,9 +3,7 @@
 `src/core/plugin_host/` is the host for **instrument** plugins: one
 plugin per sequencer track, chosen from the browser panel's Plugins category, each with its own
 editor window. The AppKit glue is in `window/`, `editor_keys/`,
-`vst3/module/` and `vst3/child/`. The module and what exists because of it
-are still behind `#[cfg(plugin_host)]`, which `build.rs` sets on every build
-until phase 2 of `640-macos-only.md` removes it (`080` § One platform).
+`vst3/module/` and `vst3/child/`.
 
 ## Format-agnostic core, one submodule per format
 
@@ -285,7 +283,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
   tempo-synced arpeggiator / delay / LFO follows the sequencer and start/stop.
 > All the plugin-host fields on the `Display` side are grouped into one
 > `InstrumentHost` struct (`view/display/instrument.rs`), held as
-> `Display::instruments` behind `#[cfg(target_os = "macos")]`. The methods that
+> `Display::instruments`. The methods that
 > drive it stay on `Display` (same module) and reach in through
 > `self.instruments`. Names like `Display::track_instruments` /
 > `Display::plugin_catalog` below are shorthand for
@@ -370,8 +368,8 @@ methods take a track's position and look the slot up in its `tracks` mirror
 | `export_writer.rs` | The `"audio-export"` thread: `start_export_writer`, `ExportWriter::write` (one `WavWriter` per stem plus `Mix.wav`, the engine asked to render the run offline, the rings drained every 5 ms until the mixer has ended that export's id, then `SequencerCommand::AudioExportWritten`), progress into `AudioExportAtomics::written_ms`, `stop_reason` (3 s with nothing from the mixer once the render has begun, 20 s for it to begin, then `ExportShared::give_up`). `ExportRender` is the run as the engine renders it (`audio::OfflineRun`): `advance` sends the `"sequencer"` thread an `ExportStep` and waits for its answer, `is_done` reads the mixer's end. A failed file stops being written but its ring is still drained. It never removes files: a cancelled or stopped run's go in the handler (`event_handlers/audio_export.rs`). Unit-tested: draining across the ring's wrap, a failed write, a written export on disk, an abandoned export's leftovers, `stop_reason`, the render's steps. `offline_tests.rs` (tests only) runs a whole export on one thread, a real `Sequencer` through the engine's offline loop, this mixer and the tap: the length to the sample, Esc. |
 | `ui_wake.rs` | `UiWake` - wakes the reactive UI from the audio thread, which can't take `request_repaint`'s lock: a flag and an `unpark` of the `"plugin-host"` thread, which makes the call. Every CLAP host callback wakes the UI through it, since `request_callback`, `request_resize` and `closed` may come from any thread. Unit-tested. |
 | `shutdown.rs` | `HostShutdown` - app-exit coordination (`requested` + `in_process`), one instance shared by the mixer and the reclaim thread. Unit-tested. |
-| `window/` | `mod.rs`: `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`; positions as `egui::Pos2` in screen coordinates, sizes in points (AppKit scales the view). `macos.rs` is `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. Format-agnostic. |
-| `editor_keys/` | How keys get from an embedded editor to Stev. `mod.rs`: the queue, `take_editor_keys`, `install_editor_keys`, `wake_ui`. `macos.rs`: `forward_unused_key` (from `window/macos.rs`'s `keyDown:`) and an app-wide `NSEvent` local monitor for the project chords both queue a raw `KeyPressed`, read by `take_editor_keys`. See the module doc and the caveat below. Format-agnostic. |
+| `window/` | `mod.rs`: `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`; positions as `egui::Pos2` in screen coordinates, sizes in points (AppKit scales the view). `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. Format-agnostic. |
+| `editor_keys/` | How keys get from an embedded editor to Stev. The queue, `take_editor_keys`, `install_editor_keys`, `wake_ui`; `forward_unused_key` (from `window/`'s `keyDown:`) and an app-wide `NSEvent` local monitor for the project chords both queue a raw `KeyPressed`, read by `take_editor_keys`. See the module doc and the caveat below. Format-agnostic. |
 
 ### `clap/` - the CLAP format
 

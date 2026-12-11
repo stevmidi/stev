@@ -711,7 +711,6 @@ pub(crate) enum SequencerCommand {
     /// From the `"audio-export"` thread: the export's files are finished, or
     /// removed. Ends the run (the transport stopped, the loop state put
     /// back) and says how it went in the footer.
-    #[cfg_attr(not(plugin_host), allow(dead_code))]
     AudioExportWritten(AudioExportOutcome),
     /// Put an imported `.mid`'s clip on a track (`PasteClipsEdit::importing`,
     /// `InputEvent::ImportMidiClip`), one undoable step. Says how it went in
@@ -796,7 +795,6 @@ pub(crate) enum SequencerCommand {
     /// answered on `reply`. The reads change nothing and run whatever else
     /// holds the edit (a take session, an audio export, a modal); a write
     /// then says why it can't run, and otherwise is one undo step.
-    #[cfg_attr(not(unix), allow(dead_code))]
     Agent {
         /// The call.
         request: AgentRequest,

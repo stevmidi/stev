@@ -17,16 +17,13 @@ use std::path::Path;
 
 use eframe::CreationContext;
 use egui::{Event, Pos2, RawInput};
-#[cfg(target_os = "macos")]
 use objc2::rc::Retained;
-#[cfg(target_os = "macos")]
 use objc2_app_kit::NSView;
 
 use crate::core::project::{file_stem, is_midi_file, load_midi_clip};
 use crate::core::time::Meter;
 use crate::metadata::clip_metadata::ClipMetadata;
 use crate::models::clip::Clip;
-#[cfg(target_os = "macos")]
 use crate::view::appkit::content_view;
 use crate::view::display::clip_shape::ClipShape;
 
@@ -150,13 +147,11 @@ impl Display {
 /// The window's native view, kept to read the pointer while files from the
 /// file manager hover the window — winit reports none during a drag. Taken
 /// from eframe's creation context (`Display::attach_drag_pointer`).
-#[cfg(target_os = "macos")]
 pub(crate) struct DragPointer {
     /// eframe's content view, retained for the app's lifetime.
     view: Retained<NSView>,
 }
 
-#[cfg(target_os = "macos")]
 impl DragPointer {
     /// The holder for the new window's content view, or `None` without one.
     pub(crate) fn from_window(cc: &CreationContext<'_>) -> Option<Self> {

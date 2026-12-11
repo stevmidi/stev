@@ -15,7 +15,7 @@
 //!   overlays, the modals.
 //! - `state/` — reconciling the shape lists against `UiEvent`s, scroll, the
 //!   `UiEvent` drain.
-//! - `instrument.rs` (macOS) — the per-track plugin editor host reached
+//! - `instrument.rs` — the per-track plugin editor host reached
 //!   through `self.instruments`; `instrument_restore.rs` the queue a project
 //!   load restores its plugins from, one per frame; `audio_restart.rs` the
 //!   plugins an audio restart reactivates at a new rate, one per frame.
@@ -66,7 +66,6 @@
 //! See `020-views-and-state.md` for the state model and `030-ui-design.md` for
 //! the layout.
 
-#[cfg(plugin_host)]
 mod audio_restart;
 mod browser;
 mod clip_lane;
@@ -78,9 +77,7 @@ mod footer_hint;
 mod gesture_state;
 mod grid;
 mod input;
-#[cfg(plugin_host)]
 mod instrument;
-#[cfg(plugin_host)]
 mod instrument_restore;
 mod knob_panel;
 mod knob_params;
@@ -109,7 +106,6 @@ use self::fields::track_rename::TrackRename;
 use self::gesture_state::GestureState;
 use self::grid::{GridSurface, GridTiers, grid_tiers};
 use self::input::DragPointer;
-#[cfg(plugin_host)]
 use self::instrument::InstrumentHost;
 use self::knob_panel::KnobPanel;
 use self::output_menu::OutputMenuHit;
@@ -150,15 +146,12 @@ use crate::core::audio::{AudioLoad, AudioPrefs, EngineHandle};
 use crate::core::keymap::Keymap;
 use crate::core::midi::input_tick::InputClock;
 use crate::core::midi::message::Midi3;
-#[cfg(plugin_host)]
 use crate::core::plugin_host::PluginAudioHandle;
-#[cfg(plugin_host)]
 use crate::core::plugin_host::catalog::PluginCatalogEntry;
 use crate::core::time::{Meter, pixels_to_ticks, px_per_beat_to_ppt, snap_to_grid};
 use crate::models::clip::{clip_window_with_edge_at, min_window_length};
 use crate::models::markers::{MAX_MARKER, Markers};
 use crate::models::performance_lane::{Hand, KeyLength};
-#[cfg(target_os = "macos")]
 use crate::view::appkit::MainGlContext;
 use crate::{
     core::{
@@ -287,8 +280,8 @@ pub(crate) struct Display {
     browser: BrowserPanel,
     /// The window's native view, read for the pointer during a file drag
     /// from the file manager (`input/midi_drag.rs`); `None` until
-    /// [`attach_drag_pointer`](Self::attach_drag_pointer), and always off
-    /// macOS.
+    /// [`attach_drag_pointer`](Self::attach_drag_pointer), or if the window
+    /// has no AppKit view.
     drag_pointer: Option<DragPointer>,
 
     // --- Arranger selected track ---
@@ -406,16 +399,14 @@ pub(crate) struct Display {
     /// Stamps a hand turn of a knob with the `clock_tick` it landed on.
     input_clock: InputClock,
 
-    // --- macOS instrument plugin host ---
+    // --- Instrument plugin host ---
     /// All plugin-host state — audio-thread handle, per-track editors, pending
     /// teardown queue, plugin catalog + its background scan, repaint context.
     /// See [`InstrumentHost`]. The methods that drive it live in the
     /// `instrument` submodule as `impl Display` and reach in through
     /// `self.instruments`.
-    #[cfg(plugin_host)]
     instruments: InstrumentHost,
     /// eframe's GL context, restored every frame; see [`MainGlContext`].
-    #[cfg(target_os = "macos")]
     main_gl_context: Option<MainGlContext>,
 
     // --- Communication ---
@@ -593,9 +584,7 @@ impl Display {
             computer_keyboard: ComputerKeyboard::default(),
             computer_keys_tx,
             input_clock,
-            #[cfg(plugin_host)]
             instruments: InstrumentHost::new(),
-            #[cfg(target_os = "macos")]
             main_gl_context: None,
             event_handlers,
             input_event_rx,
@@ -608,7 +597,6 @@ impl Display {
     /// Hands over the running plugin-host audio thread. Called once from `main`
     /// on the eframe main thread. Plugins are loaded per-track later, from the
     /// browser panel.
-    #[cfg(plugin_host)]
     pub(crate) fn attach_instrument_audio(
         &mut self,
         handle: PluginAudioHandle,
@@ -639,14 +627,12 @@ impl Display {
 
     /// Hands over the receiving end of the background plugin-catalog scan.
     /// Called once from `main`, alongside `attach_instrument_audio`.
-    #[cfg(plugin_host)]
     pub(crate) fn attach_plugin_catalog_rx(&mut self, rx: Receiver<Vec<PluginCatalogEntry>>) {
         self.instruments.plugin_catalog_rx = Some(rx);
     }
 
     /// Keeps eframe's GL context (current while eframe's app-creation
     /// closure runs) to restore each frame. Called once from `main`.
-    #[cfg(target_os = "macos")]
     pub(crate) fn attach_main_gl_context(&mut self) {
         self.main_gl_context = MainGlContext::capture_current();
     }
@@ -1267,10 +1253,7 @@ impl Display {
     /// True when `track_idx` currently hosts a plugin instrument, so its header
     /// shows volume/pan bars.
     fn track_has_instrument(&self, track_idx: usize) -> bool {
-        #[cfg(plugin_host)]
-        {
-            self.track_instrument(track_idx).is_some()
-        }
+        self.track_instrument(track_idx).is_some()
     }
 
     /// Drops the event marquee box along with any drag in progress. Unlike

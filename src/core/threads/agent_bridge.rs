@@ -1,4 +1,4 @@
-//! The `"agent-bridge"` thread (Unix): the app's end of the agent bridge
+//! The `"agent-bridge"` thread: the app's end of the agent bridge
 //! (`360-mcp-server.md`, `core::agent`). While *Allow AI agents* is on it
 //! listens on the user-only socket, serves one connection at a time, and
 //! hands each tool call to the `"sequencer"` thread as

@@ -49,7 +49,7 @@ use crate::models::{
 ///
 /// `state` is the plugin's last-persisted CLAP `state` blob (the active preset /
 /// knob positions). Empty means "none captured yet" — the plugin loads at its
-/// own default. The macOS CLAP host refreshes it from the live editor on every
+/// own default. The CLAP host refreshes it from the live editor on every
 /// project save and re-applies it after re-instantiating the plugin on load.
 /// See `130-plugin-host.md`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,7 +74,7 @@ pub(crate) enum TrackOutput {
         /// MIDI channel, 0–15.
         channel: u8,
     },
-    /// Route the track's events into a per-track hosted CLAP instrument (macOS).
+    /// Route the track's events into a per-track hosted instrument plugin.
     /// Clip events reach the audio callback via `instrument_midi_tx` tagged
     /// with the track's slot ([`Track::slot`]). See `130-plugin-host.md`.
     Instrument(InstrumentRef),

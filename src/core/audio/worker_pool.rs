@@ -106,7 +106,6 @@ unsafe fn run_nothing(_ctx: *const (), _index: usize) {}
 /// pointer, never as `&mut [T]`: runners dereference disjoint indices
 /// concurrently, so no reference spanning the whole slice may exist while they
 /// run.
-#[cfg_attr(not(plugin_host), allow(dead_code))]
 struct JobCtx<T, F> {
     /// Raw pointer to the item slice (never a `&mut [T]` — runners hold
     /// disjoint `&mut T` into it concurrently).
@@ -123,7 +122,6 @@ struct JobCtx<T, F> {
 /// `ctx` must point at a live `JobCtx<T, F>` whose `items` has at least
 /// `index + 1` elements, and `index` must have been claimed by this runner
 /// alone.
-#[cfg_attr(not(plugin_host), allow(dead_code))]
 unsafe fn run_job<T, F: Fn(usize, &mut T)>(ctx: *const (), index: usize) {
     // SAFETY: the caller's contract — `ctx` is the `JobCtx<T, F>` this `Job`
     // was built from, and it outlives the section.
@@ -252,7 +250,6 @@ impl WorkerPool {
     ///
     /// Returns how long the caller waited at the barrier after its own share,
     /// for workers still rendering — zero when it ran everything inline.
-    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn for_each<T, F>(&self, items: &mut [T], runners: usize, f: F) -> Duration
     where
         T: Send,

@@ -1,6 +1,6 @@
 //! The app's log: the backend behind the `log` macros, writing every line to
-//! stderr and to `stev.log` in the logs folder (`~/Library/Logs/stev/` on
-//! macOS), plus a panic hook that writes a crash there too. From a `.app`,
+//! stderr and to `stev.log` in the logs folder (`~/Library/Logs/stev/`),
+//! plus a panic hook that writes a crash there too. From a `.app`,
 //! stderr goes nowhere, so the file is what a bug report attaches.
 //!
 //! The file is rotated once at launch: the previous run's log is kept as

@@ -32,8 +32,12 @@
 //! Results go to a **file**, not stdout, because plugins print to stdout and
 //! stderr as they initialise and would otherwise corrupt the payload.
 //!
-//! The process setup around that protocol is in `macos`: the child stays out
-//! of the Dock.
+//! The process setup around that protocol keeps the child out of the Dock.
+//! Inside `Stev.app` the child carries the bundle's identity, so a plugin that
+//! brings up AppKit while it is scanned would make it a regular app with a
+//! second Stev icon. The child sets itself to `Prohibited` before scanning,
+//! and the parent sets [`QT_FOREGROUND_TRANSFORM_OFF`], since Qt makes its
+//! process a regular app at startup whatever the policy already is.
 //!
 //! The child ends with [`exit_without_destructors`], never a normal return: a
 //! normal exit runs the loaded plugin's static destructors, which is its own
@@ -46,18 +50,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use serde::{Deserialize, Serialize};
 
 use crate::core::plugin_host::exit_without_destructors;
 
 use super::cache::CachedClass;
 use super::discovery::classes_in_bundle;
-
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(target_os = "macos")]
-use macos::{configure_scan_command, prepare_scan_child};
 
 /// The argument that puts a freshly-launched Stev into scan-child mode.
 /// Checked before anything else in `main`.
@@ -185,6 +185,27 @@ fn result_path(bundle: &Path) -> PathBuf {
     std::env::temp_dir().join(format!("stev-vst3-scan-{}-{stem}.json", std::process::id()))
 }
 
+/// The environment variable that stops Qt from making its process a regular,
+/// Dock-icon app when a Qt-based plugin (Kontakt 8) starts its
+/// `QApplication` during a scan. Set on every scan child.
+const QT_FOREGROUND_TRANSFORM_OFF: &str = "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM";
+
+/// Makes this scan child a `Prohibited` app, with no Dock icon and no menu
+/// bar, before a plugin can touch AppKit. Inside `Stev.app` the default would
+/// be a regular app, so a plugin that creates `NSApplication` during
+/// `bundleEntry` would flash a second Stev icon in the Dock.
+fn prepare_scan_child() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        NSApplication::sharedApplication(mtm)
+            .setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+    }
+}
+
+/// The parent's half: keeps Qt from giving the child a Dock icon.
+fn configure_scan_command(command: &mut Command) {
+    command.env(QT_FOREGROUND_TRANSFORM_OFF, "1");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,5 +239,20 @@ mod tests {
         let text = serde_json::to_string(&ScanResult::default()).unwrap();
         let back: ScanResult = serde_json::from_str(&text).unwrap();
         assert!(back.classes.is_empty());
+    }
+
+    #[test]
+    fn a_scan_child_keeps_qt_from_giving_it_a_dock_icon() {
+        // Without it, Kontakt 8's scan flashed a second Stev icon in the Dock
+        // inside `Stev.app`: Qt makes its process a regular app at startup.
+        let command = scan_command(
+            Path::new("/Applications/Stev.app/Contents/MacOS/Stev"),
+            Path::new("/Library/Audio/Plug-Ins/VST3/Kontakt 8.vst3"),
+            Path::new("/tmp/out.json"),
+        );
+        let set = command
+            .get_envs()
+            .any(|(key, value)| key == QT_FOREGROUND_TRANSFORM_OFF && value.is_some());
+        assert!(set);
     }
 }

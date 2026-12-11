@@ -1,6 +1,6 @@
 //! Where the app keeps things on disk: the user's library under Documents
 //! (`Stev/`, holding only user content — `Projects/`, `Templates/` and the
-//! audio export's `Exports/` today, sibling root folders for forks), app settings and the crash recovery copy (and, on Unix, the agent bridge's socket) in the platform config directory,
+//! audio export's `Exports/` today, sibling root folders for forks), app settings and the crash recovery copy (and the agent bridge's socket) in the platform config directory,
 //! rebuildable caches in the platform cache directory, and logs in the
 //! platform's logs folder. See `060-persistence.md`.
 
@@ -36,11 +36,9 @@ pub(crate) const RECOVERY_LOCK_FILE_NAME: &str = "recovery.lock";
 
 /// File name of the agent bridge's socket, in the config directory
 /// (`360-mcp-server.md` decision 5).
-#[cfg(unix)]
 pub(crate) const AGENT_SOCKET_FILE_NAME: &str = "agent.sock";
 
 /// File name of the VST3 catalog cache.
-#[cfg(plugin_host)]
 pub(crate) const VST3_CACHE_FILE_NAME: &str = "vst3-catalog-cache.json";
 
 /// A fresh folder for a test, emptied of anything an earlier run left. `tag`
@@ -102,7 +100,6 @@ pub(crate) fn config_dir() -> PathBuf {
 
 /// The app's cache directory (`~/Library/Caches/stev`). Only the VST3
 /// catalog cache lives there.
-#[cfg(plugin_host)]
 pub(crate) fn cache_dir() -> PathBuf {
     app_dir(dirs::cache_dir())
 }

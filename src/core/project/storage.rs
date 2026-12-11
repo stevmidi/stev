@@ -25,7 +25,6 @@ use crate::{
     models::clip::Clip,
 };
 
-#[cfg(target_os = "macos")]
 use objc2_foundation::{NSFileManager, NSURL};
 
 use super::{dto::ProjectData, format::parse_project, smf::read_smf};
@@ -429,7 +428,7 @@ pub(crate) fn file_stem(path: &Path) -> String {
 }
 
 /// Whether `path` names a project file (`.stev`, any case): what Finder
-/// hands over when one is double-clicked (macOS), and what
+/// hands over when one is double-clicked, and what
 /// [`library_project`] places.
 pub(crate) fn is_project_file(path: &Path) -> bool {
     path.extension()
@@ -437,14 +436,14 @@ pub(crate) fn is_project_file(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case(PROJECT_EXTENSION))
 }
 
-/// Deletes `folder/name.stev` (`None`: the projects root) — to the Trash on
-/// macOS ([`delete_file`]).
+/// Deletes `folder/name.stev` (`None`: the projects root) — to the Trash
+/// ([`delete_file`]).
 pub(crate) fn delete_project(folder: Option<&str>, name: &str) -> io::Result<()> {
     delete_file(&stev_path(&resolve_dir(folder), name))
 }
 
-/// Deletes the clip `name` (its stem) from the clips folder — to the Trash on
-/// macOS ([`delete_file`]).
+/// Deletes the clip `name` (its stem) from the clips folder — to the Trash
+/// ([`delete_file`]).
 pub(crate) fn delete_clip(name: &str) -> io::Result<()> {
     delete_file(&clip_path(name))
 }
@@ -456,7 +455,6 @@ pub(crate) fn delete_template(name: &str) -> io::Result<()> {
 }
 
 /// Moves the file at `path` to the Trash.
-#[cfg(target_os = "macos")]
 fn delete_file(path: &Path) -> io::Result<()> {
     let url = NSURL::from_file_path(path)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file path"))?;
@@ -464,7 +462,6 @@ fn delete_file(path: &Path) -> io::Result<()> {
 }
 
 /// Moves the file or folder at `url` to the Trash.
-#[cfg(target_os = "macos")]
 fn trash(url: &NSURL) -> io::Result<()> {
     NSFileManager::defaultManager()
         .trashItemAtURL_resultingItemURL_error(url, None)
@@ -574,7 +571,6 @@ fn rename_folder_in(root: &Path, old: &str, new: &str) -> io::Result<()> {
 }
 
 /// Moves the project folder `name`, with everything in it, to the Trash.
-#[cfg(target_os = "macos")]
 pub(crate) fn delete_project_folder(name: &str) -> io::Result<()> {
     let url = NSURL::from_directory_path(resolve_dir(Some(name)))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a folder path"))?;

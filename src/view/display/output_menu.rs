@@ -265,7 +265,6 @@ impl Display {
             TrackRoute::MidiOut { .. } => None,
             TrackRoute::Instrument { name } => Some(name.clone()),
         };
-        #[cfg(plugin_host)]
         self.park_track_instrument(self.tracks[track].slot, self.tracks[track].id);
         self.input_event_tx
             .send(InputEvent::SetTrackOutput {

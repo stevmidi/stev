@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn uid_to_hex_is_a_lowercase_dump_of_all_sixteen_bytes() {
         // Includes the sign boundary: `TUID` is `[c_char; 16]`, i.e. signed on
-        // this platform, so a byte above 0x7f arrives negative and must still
+        // macOS, so a byte above 0x7f arrives negative and must still
         // render as its unsigned hex.
         let cid: TUID = [
             0x00, 0x01, 0x7f, -0x80, -0x01, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x0a, 0x0b,

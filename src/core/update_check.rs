@@ -1,12 +1,8 @@
 //! The About tab's Check for updates: asks GitHub for Stev's latest release
 //! and compares its tag with the running version. The fetch runs
-//! `/usr/bin/curl` on a short-lived `"update-check"` thread (macOS, where the
-//! app ships), only when asked; never on the audio or render path. The
+//! `/usr/bin/curl` on a short-lived `"update-check"` thread, only when asked; never on the audio or render path. The
 //! comparison and the response parsing are pure. See
 //! `archive/330-macos-app.md` § The About tab.
-//!
-//! It builds everywhere, but the About tab offers it only on macOS
-//! (`settings/about_tab.rs`, `UPDATE_CHECK`).
 
 use std::{process::Command, thread};
 

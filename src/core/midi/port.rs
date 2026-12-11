@@ -1,6 +1,5 @@
 //! Shared MIDI port-name helpers used by both the input and output sides.
 
-#[cfg(target_os = "macos")]
 use midir::MidiInput;
 
 /// Name of the virtual CoreMIDI port Stev registers so
@@ -15,7 +14,6 @@ pub(crate) const VIRTUAL_PORT_NAME: &str = "Virtual: Stev";
 /// first as an explicit choice. For the settings modal.
 pub(crate) fn pickable_port_names(names: impl Iterator<Item = String>) -> Vec<String> {
     let mut ports = Vec::new();
-    #[cfg(unix)]
     ports.push(VIRTUAL_PORT_NAME.to_string());
     ports.extend(names.filter(|n| n != VIRTUAL_PORT_NAME));
     ports
@@ -34,7 +32,6 @@ pub(crate) fn matching_port_index(ports: &[String], name: Option<&str>) -> Optio
 /// that created its first client, and only the main thread runs one
 /// (eframe's). If a MIDI thread got there first, a device plugged in after
 /// launch would never appear in any enumeration — no hot-plug, a stale modal.
-#[cfg(target_os = "macos")]
 pub(crate) fn anchor_coremidi_to_main_thread() -> Option<MidiInput> {
     MidiInput::new("Stev notifications").ok()
 }

@@ -45,7 +45,6 @@ fn mark_audio_thread() {
 }
 
 /// Whether the calling thread has been marked by [`enter_render_thread`].
-#[cfg_attr(not(plugin_host), allow(dead_code))]
 pub(crate) fn is_audio_thread() -> bool {
     IS_AUDIO_THREAD.with(Cell::get)
 }

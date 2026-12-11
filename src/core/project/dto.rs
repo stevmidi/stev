@@ -183,7 +183,7 @@ pub(crate) enum TrackOutputData {
         display_name: String,
         /// Base64 of the plugin's opaque state blob (active preset). Empty /
         /// absent for a project saved before plugin state was persisted, or a
-        /// plugin that saves none. macOS plugin host — see `130-plugin-host.md`.
+        /// plugin that saves none. The plugin host — see `130-plugin-host.md`.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         state: String,
     },

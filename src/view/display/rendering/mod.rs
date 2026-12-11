@@ -26,7 +26,6 @@ mod wheel_lane;
 pub(in crate::view::display) use performance_lane::GutterControl;
 
 use std::f32::consts::{FRAC_PI_2, PI};
-#[cfg(plugin_host)]
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -37,11 +36,9 @@ use egui::{
 
 use super::state::scrolled_offset;
 use super::*;
-#[cfg(all(plugin_host, unix))]
 use crate::core::agent::remove_socket;
 use crate::core::audio::meter::{ChannelLevel, amplitude_db};
 use crate::core::config::MAX_TRACKS;
-#[cfg(plugin_host)]
 use crate::core::plugin_host::exit_without_destructors;
 use crate::core::time::monotonic_nanos;
 
@@ -1605,23 +1602,19 @@ impl eframe::App for Display {
     /// (`theme::pin_egui_theme`).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         theme::pin_egui_theme(ctx);
-        #[cfg(plugin_host)]
-        {
-            self.pump_instrument_editors(ctx);
-            self.restore_next_instrument(ctx);
-            self.restart_next_instrument(ctx);
-        }
+        self.pump_instrument_editors(ctx);
+        self.restore_next_instrument(ctx);
+        self.restart_next_instrument(ctx);
     }
 
     /// Feeds egui what AppKit kept from it. While files from the file
     /// manager hover (or land), the OS's pointer: the windowing layer
     /// reports none during a drag, so the cursor line and the import ghost
     /// would otherwise freeze where the pointer last was
-    /// (`input/midi_drag.rs`). On macOS, the app menu's requests, its
+    /// (`input/midi_drag.rs`). And the app menu's requests, its
     /// Settings… `⌘,` among them (`settings/mod.rs`).
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.inject_drag_pointer(ctx, raw_input);
-        #[cfg(target_os = "macos")]
         self.take_app_menu_request(raw_input);
     }
 
@@ -1660,19 +1653,16 @@ impl eframe::App for Display {
         {
             ctx.request_repaint();
         }
-        #[cfg(plugin_host)]
         let was_staging = self.instrument_restore().is_some();
         self.handle_ui_events();
         // A project being opened just queued its plugins: one more frame, for
         // `logic` to load the first after this one has painted the panel.
         // `restore_next_instrument` asks for every frame after that.
-        #[cfg(plugin_host)]
         if !was_staging && self.instrument_restore().is_some() {
             ctx.request_repaint();
         }
         self.in_pane(Pane::Clip, Self::settle_window_edge_commit);
         self.sync_window_close(ctx);
-        #[cfg(target_os = "macos")]
         self.sync_open_document();
         self.sync_project_dialog_window(ctx);
         self.sync_update_check(ctx);
@@ -1859,7 +1849,6 @@ impl eframe::App for Display {
 
                 match self.overlay {
                     Some(Overlay::Settings) => self.draw_settings_view(painter, rect),
-                    #[cfg(plugin_host)]
                     Some(Overlay::RestoringInstruments) => {
                         self.draw_instrument_restore_view(painter, rect);
                     }
@@ -1867,7 +1856,6 @@ impl eframe::App for Display {
                 }
                 // Over any overlay: a rate picked in Settings restarts the
                 // audio with Settings still up.
-                #[cfg(plugin_host)]
                 self.draw_audio_restart_view(painter, rect);
                 self.show_keyboard_search(ui);
                 self.show_project_dialog(ui, rect);
@@ -1921,13 +1909,12 @@ impl eframe::App for Display {
         // editor pump in `logic`, an editor opened from a key press here):
         // eframe paints next and would not notice a plugin's GL context
         // left current (`MainGlContext`).
-        #[cfg(target_os = "macos")]
         if let Some(gl) = &self.main_gl_context {
             gl.restore();
         }
     }
 
-    /// On macOS this is the last thing the process does: it ends with
+    /// This is the last thing the process does: it ends with
     /// [`exit_without_destructors`] rather than returning to AppKit's
     /// `terminate:` (which would call `exit()`) or to `main`. When reached
     /// via `terminate:` — rare now that Dock Quit and logout become a window
@@ -1959,7 +1946,6 @@ impl eframe::App for Display {
     /// Ending without `exit()` matters because `exit()` runs every loaded
     /// module's static destructors, which tear down the leaked instances'
     /// runtimes still in use (Kontakt 8 and FM8 segfaulted on every quit).
-    #[cfg(plugin_host)]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(handle) = &self.instruments.audio {
             handle.shutdown.request_and_wait();
@@ -1978,8 +1964,7 @@ impl eframe::App for Display {
             staging.leak();
         }
         // Nothing listens once the process is gone (`360-mcp-server.md`
-        // decision 5). The agent bridge is Unix-only.
-        #[cfg(unix)]
+        // decision 5).
         remove_socket();
         // `_exit` flushes nothing, so anything still buffered goes now.
         let _ = std::io::stdout().flush();

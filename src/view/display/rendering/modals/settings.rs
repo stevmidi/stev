@@ -6,7 +6,7 @@
 //! Keyboard (the search field over every command and fixed key,
 //! `settings/keyboard_tab.rs`), AI (*Allow AI agents*, what it is and how to connect
 //! a client, `settings/ai_tab.rs`) or About (the version, the links, the VST logo
-//! and, on macOS, Check for updates, `settings/about_tab.rs`). The layout is shared
+//! and Check for updates, `settings/about_tab.rs`). The layout is shared
 //! with the click hit-test ([`settings_hit_at`](Display::settings_hit_at)),
 //! so the two can't drift.
 
@@ -20,7 +20,7 @@ use egui::{Context, Id, Pos2, TextureHandle, Theme, Ui};
 use crate::core::audio::{buffer_ms, khz_number};
 use crate::core::update_check::{CURRENT_VERSION, UpdateCheck};
 use crate::view::display::settings::about_tab::{
-    AboutLink, STEV_LOGO_SIZE, UPDATE_CHECK, UpdateState, VST_LOGO_SIZE,
+    AboutLink, STEV_LOGO_SIZE, UpdateState, VST_LOGO_SIZE,
 };
 use crate::view::display::settings::ai_tab::{AiTab, ClaudeCodeSetup};
 use crate::view::display::settings::audio_tab::{AudioChoice, AudioTab, DEVICE_ROWS};
@@ -441,7 +441,7 @@ impl Display {
 
     /// The About tab in `content`: Stev's logo at the top left with the name,
     /// version and licence beside it, a row's gap, the links, another gap
-    /// and (macOS) Check for updates; the VST logo and the trademark
+    /// and Check for updates; the VST logo and the trademark
     /// sentence along the foot. Pure geometry.
     fn about_tab_layout(content: Rect) -> AboutTabLayout {
         let row_h = Self::SETTINGS_ROW_H;
@@ -656,7 +656,7 @@ impl Display {
             return Some(SettingsHit::Link(AboutLink::LISTED[i]));
         }
         let about = &self.settings.about;
-        if UPDATE_CHECK && layout.check.contains(p) && !about.is_checking() {
+        if layout.check.contains(p) && !about.is_checking() {
             return Some(SettingsHit::CheckForUpdates);
         }
         (layout.status.contains(p) && about.release_url().is_some())
@@ -717,7 +717,7 @@ impl Display {
 
     /// The About tab: Stev's logo beside the name, the version with the
     /// architecture the binary runs as (which tells an Apple Silicon report
-    /// from an Intel one), the licence, the links, (macOS) Check for updates with its
+    /// from an Intel one), the licence, the links, Check for updates with its
     /// answer, and the VST Compatible logo with Steinberg's trademark
     /// sentence — the standard logo on a dark theme, the negative on a
     /// light one, at the screen's scale.
@@ -750,9 +750,7 @@ impl Display {
             let row = layout.links.row(i);
             Self::draw_settings_text(painter, row, link.label(), Self::FONT_LIST, theme::accent());
         }
-        if UPDATE_CHECK {
-            self.draw_update_check(painter, layout);
-        }
+        self.draw_update_check(painter, layout);
 
         let dark = ctx.theme() == Theme::Dark;
         paint_logo(about.vst_logo.vst(ctx, dark, hidpi), layout.vst_logo);
@@ -1107,8 +1105,8 @@ impl Display {
     /// always the cursor; Enter, Space, ↑/↓ or a click flip it, applied at
     /// once — what the feature is, the two steps that connect Claude Code
     /// with the command to run (framed, accented once a click copied it),
-    /// and a link to the README for every other client. Off Unix there is
-    /// no server, so one line says so instead of the steps and the command;
+    /// and a link to the README for every other client. If Stev can't read
+    /// its own path, one line says so instead of the steps and the command;
     /// while macOS runs a translocated copy, step 2 asks for a move to
     /// Applications instead of showing a command that would stop working.
     /// See `360-mcp-server.md`.
@@ -1149,8 +1147,8 @@ impl Display {
         Self::draw_settings_header(painter, header, "CONNECT A CLIENT", false);
         top = header.header.max.y;
         let step_2 = match &ai.setup {
-            ClaudeCodeSetup::Unsupported => {
-                let text = "Not available on this platform yet.";
+            ClaudeCodeSetup::UnknownPath => {
+                let text = "Not available: Stev couldn't read its own path.";
                 Self::draw_settings_paragraph(painter, body, top, text, &list, theme::fg());
                 return Self::draw_agent_setup_link(painter, layout.link);
             }

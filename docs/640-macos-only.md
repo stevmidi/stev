@@ -1,6 +1,6 @@
 # macOS Only
 
-**Status: agreed 2026-12-11; phase 1 built 2026-12-11 (tag `cross-platform-final` pushed), phase 2 not yet. Two phases, then candidates. Issue: #55.** Stev becomes a macOS app and nothing else: the Linux and Windows code, their CI jobs and the docs about porting are removed, not just left untested. Intel Macs stay supported beside Apple Silicon. This reverses the goal of 2026-12-10 that Windows be supported like macOS (`630` § Status), and replaces `280` § Platforms' "ports welcome" with "forks welcome".
+**Status: agreed 2026-12-11; both phases built 2026-12-11 (tag `cross-platform-final` pushed). Two phases, then candidates. Issue: #55.** Stev becomes a macOS app and nothing else: the Linux and Windows code, their CI jobs and the docs about porting are removed, not just left untested. Intel Macs stay supported beside Apple Silicon. This reverses the goal of 2026-12-10 that Windows be supported like macOS (`630` § Status), and replaces `280` § Platforms' "ports welcome" with "forks welcome".
 
 ## Why
 
@@ -44,6 +44,11 @@ In the same change as the code, as the ground rules ask:
 2. **Remove the gates.** Decision 3's remaining part: every `cfg(target_os = "macos")`, `cfg(plugin_host)` and the `allow(dead_code)` attributes they forced, the per-OS file splits folded back (decision 2's last bullet), the macOS dependency table made plain. Mechanical and wide, so it is its own branch: nothing changes in behaviour, and the gate is the test.
 
 Each phase gets the full build gate; neither needs a hand test beyond a launch and a plugin editor opened, since nothing macOS runs changes.
+
+## Changes while building
+
+- **The AI tab's `Unsupported` became `UnknownPath`** (phase 2). With `cfg(unix)` gone, the only way not to show the Claude Code command is a binary path Stev can't read, so the case and its line say that.
+- **Port names match exactly** (phase 1). Stripping the ALSA client:port suffix went with Linux.
 
 ## Candidates
 

@@ -71,18 +71,15 @@ impl PluginCatalogEntry {
     }
 }
 
-/// The standard install roots for `format`: system-wide plus
-/// per-user.
-#[cfg(target_os = "macos")]
+/// The standard install roots for `format`: system-wide plus per-user.
 fn install_roots(format: PluginFormat) -> Vec<PathBuf> {
-    macos_install_roots(format.label(), std::env::var_os("HOME"))
+    install_roots_under(format.label(), std::env::var_os("HOME"))
 }
 
-/// The macOS roots for a format's `subdir` under `Audio/Plug-Ins`, the
-/// format's [`label`](PluginFormat::label) (`CLAP`, `VST3`): `/Library/…`
-/// and, given the user's `home`, `~/Library/…`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn macos_install_roots(subdir: &str, home: Option<OsString>) -> Vec<PathBuf> {
+/// The roots for a format's `subdir` under `Audio/Plug-Ins`, the format's
+/// [`label`](PluginFormat::label) (`CLAP`, `VST3`): `/Library/…` and, given
+/// the user's `home`, `~/Library/…`.
+fn install_roots_under(subdir: &str, home: Option<OsString>) -> Vec<PathBuf> {
     let mut roots = vec![PathBuf::from("/Library/Audio/Plug-Ins").join(subdir)];
     if let Some(home) = home {
         roots.push(
@@ -193,7 +190,7 @@ mod tests {
 
     #[test]
     fn macos_roots_cover_system_and_user() {
-        let roots = macos_install_roots("CLAP", Some("/Users/someone".into()));
+        let roots = install_roots_under("CLAP", Some("/Users/someone".into()));
         assert_eq!(
             roots,
             vec![
@@ -201,7 +198,7 @@ mod tests {
                 PathBuf::from("/Users/someone/Library/Audio/Plug-Ins/CLAP"),
             ]
         );
-        assert_eq!(macos_install_roots("VST3", None).len(), 1);
+        assert_eq!(install_roots_under("VST3", None).len(), 1);
     }
 
     #[test]

@@ -44,9 +44,7 @@ cpal = "0.18"
 # the MidiInputForwarder. See core::plugin_host.
 rtrb = "0.4"
 
-# macOS's own crates, the plugin host's among them (`build.rs` stops a build
-# for any other target).
-[target.'cfg(target_os = "macos")'.dependencies]
+# macOS's own crates, the plugin host's among them.
 # CLAP instrument hosting. See core::plugin_host::clap /
 # docs/130-plugin-host.md.
 clack-host = "0.2"

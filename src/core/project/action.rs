@@ -19,11 +19,10 @@ pub(crate) enum ProjectAction {
         /// Project folder, or the projects root when `None`.
         folder: Option<String>,
     },
-    /// Open the `.stev` at `path`, handed over by Finder (macOS): as
+    /// Open the `.stev` at `path`, handed over by Finder: as
     /// [`Open`](Self::Open) when it is in the library, else copied into the
     /// projects root first (`060-persistence.md` § Opening from Finder).
     /// Only the AppKit glue sends it.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenFile {
         /// The project file, anywhere.
         path: PathBuf,

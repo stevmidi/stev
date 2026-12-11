@@ -54,7 +54,7 @@ pub(crate) struct Sequencer {
     pub(super) midi_out_tx: Sender<MidiOutMessage>,
     /// `ClipInstrumentEvent`s (`track`, a `Midi3`, and `when`) for
     /// `TrackOutput::Instrument` tracks' clip events, demuxed to the per-track
-    /// plugin by the audio-engine callback (macOS only). Live-thru is a
+    /// plugin by the audio-engine callback. Live-thru is a
     /// separate `rtrb` ring, tagged by `MidiInputForwarder` instead — `rtrb` is
     /// strict single-producer, unlike a `crossbeam_channel::Sender`, so the two
     /// feeds can't share one.

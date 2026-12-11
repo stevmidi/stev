@@ -13,7 +13,6 @@ pub(super) mod audio_tab;
 pub(super) mod keyboard_tab;
 pub(super) mod midi_tab;
 
-#[cfg(target_os = "macos")]
 use egui::{Event, Modifiers, RawInput};
 use egui::{Key, pos2};
 
@@ -21,7 +20,6 @@ use crate::core::config;
 use crate::core::input_event::{InputEvent, KeyModifiers};
 use crate::core::settings::clamp_midi_out_offset_ms;
 use crate::models::performance_lane::KeybedSize;
-#[cfg(target_os = "macos")]
 use crate::view::appkit::{AppMenuRequest, take_app_menu_request};
 use crate::view::theme;
 
@@ -119,7 +117,7 @@ pub(super) enum SettingsHit {
     ResetAll,
     /// A link on the About tab, or the AI tab's setup link.
     Link(AboutLink),
-    /// The About tab's Check for updates (macOS, `UPDATE_CHECK`).
+    /// The About tab's Check for updates.
     CheckForUpdates,
     /// Anywhere else inside the panel.
     Panel,
@@ -211,7 +209,6 @@ impl Display {
     /// menu. While a project dialog, a field or a non-settings overlay has
     /// the keyboard (`keyboard_taken`), a clicked item does nothing — the menu
     /// can't end those.
-    #[cfg(target_os = "macos")]
     pub(super) fn take_app_menu_request(&mut self, raw_input: &mut RawInput) {
         let Some(request) = take_app_menu_request() else {
             return;

@@ -10,9 +10,8 @@
 //! untitled project (`archive/340-templates.md`); ⌘R renames one and Delete moves it
 //! to the Trash, as for a project. **Clips** lists the
 //! `.mid` files in the `Clips` folder, where a clip export lands: Enter or a
-//! drag imports one. **Plugins** (macOS only, where the plugin host runs)
-//! lists every installed instrument plugin: Enter puts the selected one on
-//! the selected track, a drag onto a track puts it there. The panel replaced
+//! drag imports one. **Plugins** lists every installed instrument plugin:
+//! Enter puts the selected one on the selected track, a drag onto a track puts it there. The panel replaced
 //! the ⌘O Project modal. `⌘⌥B` toggles it, `⌘O` shows it.
 //!
 //! Its keyboard focus is view-local: while focused it takes the arrows,
@@ -314,7 +313,6 @@ impl PluginListing {
     /// `plugins` as listed — the catalog already sorts by name, ignoring
     /// case, then format, so the same plugin as CLAP and VST3 sits side by
     /// side (`plugin_host::catalog`).
-    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(super) fn new(plugins: Vec<BrowserPlugin>, scanning: bool) -> Self {
         Self { plugins, scanning }
     }
@@ -1241,7 +1239,6 @@ impl Display {
     /// Re-lists the Plugins category from the plugin catalog — on showing
     /// the panel and whenever the background scan reports.
     pub(super) fn sync_browser_plugins(&mut self) {
-        #[cfg(plugin_host)]
         let listing = Some(PluginListing::new(
             self.plugin_catalog()
                 .iter()
@@ -1716,8 +1713,8 @@ impl Display {
         }
     }
 
-    /// Deletes the project, template, clip or folder `item` — to the Trash
-    /// (macOS) — then says how it went in the footer and re-reads the tree.
+    /// Deletes the project, template, clip or folder `item` (to the Trash),
+    /// then says how it went in the footer and re-reads the tree.
     fn delete_browser_item(&mut self, item: &BrowserItem) {
         let Some(name) = item.renamable_name() else {
             return;

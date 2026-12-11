@@ -80,13 +80,10 @@ impl HostShutdown {
 /// `QApplication::~QApplication`. Used by the app on quit (`on_exit`) and by a
 /// VST3 scan child (`vst3::child`).
 pub(crate) fn exit_without_destructors(code: i32) -> ! {
-    #[cfg(target_os = "macos")]
     // SAFETY: `_exit` is async-signal-safe and always valid to call. It ends
     // the process without unwinding, running `atexit` handlers, or invoking
     // static destructors — which is precisely why it is used here.
-    unsafe {
-        libc::_exit(code)
-    }
+    unsafe { libc::_exit(code) }
 }
 
 #[cfg(test)]

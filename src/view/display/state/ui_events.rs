@@ -27,7 +27,6 @@ impl Display {
                 UiEvent::TrackSelected { track_idx } => {
                     self.selected_track_idx = Some(track_idx);
                     self.in_pane(Pane::Arranger, Self::reveal_selected_track);
-                    #[cfg(plugin_host)]
                     self.sync_live_instrument_target();
                 }
                 UiEvent::Status { message } => {
@@ -189,7 +188,6 @@ impl Display {
                     instruments,
                     origin,
                 } => {
-                    #[cfg(plugin_host)]
                     self.sync_instruments_to_tracks(&instruments);
                     // A new or loaded project is a fresh start: it lands in
                     // the arranger with no modal overlay up, and with the
@@ -251,7 +249,6 @@ impl Display {
                         self.follow_track_shift(shift);
                     }
                     // The selected track's slot may be new (a load).
-                    #[cfg(plugin_host)]
                     self.sync_live_instrument_target();
                 }
                 UiEvent::SlotInstrument {
@@ -259,11 +256,9 @@ impl Display {
                     track_id,
                     instrument,
                 } => {
-                    #[cfg(plugin_host)]
                     self.sync_slot_instrument(slot, track_id, instrument.as_ref());
                 }
                 UiEvent::StageProject { name, specs } => {
-                    #[cfg(plugin_host)]
                     self.stage_project(name, specs);
                 }
             }

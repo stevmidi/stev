@@ -763,7 +763,6 @@ impl Display {
         self.input_event_tx
             .send(InputEvent::ReleaseKnob { track_idx, knob })
             .ok();
-        #[cfg(plugin_host)]
         if let Some(slot) = self.tracks.get(track_idx).map(|lane| lane.slot) {
             self.capture_soon(slot);
         }

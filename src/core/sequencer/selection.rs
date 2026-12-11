@@ -74,7 +74,7 @@ impl Sequencer {
     /// engine slot `slot` so the next project save persists the active preset.
     /// No-op if no track holds the slot or it is not routed to an instrument.
     /// Returns whether the stored blob changed, for the crash recovery copy
-    /// (`archive/410-crash-recovery.md` decision 7). macOS plugin host — see
+    /// (`archive/410-crash-recovery.md` decision 7). The plugin host — see
     /// `130-plugin-host.md`.
     pub(crate) fn set_slot_instrument_state(&mut self, slot: usize, state: &Arc<[u8]>) -> bool {
         match self

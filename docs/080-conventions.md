@@ -4,7 +4,7 @@
 
 - **New commands go through channels**: add a variant to the relevant enum (`SequencerCommand`, `TransportCommand`), send via `EventHandlers`, and handle in the sequencer thread's `select!` loop.
 - **No locks on the render path**: UI-visible state must use `Arc<AtomicX>` in `SharedAtomics`, not channels or mutexes.
-- **One platform**: Stev builds on macOS only (`640-macos-only.md`); `build.rs` stops a build for any other target with one line. Write no code for another OS and no new `cfg` for one. The `cfg(target_os = "macos")`, `cfg(plugin_host)` and `cfg(unix)` gates still in the code are always on, and so are the `cfg_attr(not(…), allow(dead_code))` attributes beside them; phase 2 of `640` removes them all, with the macOS dependency table made plain `[dependencies]` and the AppKit glue's per-OS files (`window/`, `editor_keys/`, `vst3/module/`, `vst3/child/`) folded back. `cpal`, `midir`, `eframe` and the other cross-platform crates stay (`640` decision 4).
+- **One platform**: Stev builds on macOS only (`640-macos-only.md`); `build.rs` stops a build for any other target with one line. Write no code for another OS and no `cfg` gate for one, macOS included: there is one platform, so a gate says nothing. (A build for another target also shows `objc2`'s and `mach2`'s own "Apple platforms only" errors beside `build.rs`'s line: Cargo compiles them alongside the build script.) `cpal`, `midir`, `eframe` and the other cross-platform crates stay (`640` decision 4).
 - **Edition 2024**: use current Rust idioms freely.
 
 ## Logging

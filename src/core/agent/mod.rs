@@ -16,27 +16,20 @@
 //! - `reads.rs` — the reading tools.
 //! - `checks.rs` — `check_notes`, a dry run of a write.
 //! - `writes.rs` — the writing tools and the cleanup of what they write.
-//! - `tools.rs` (Unix) — the tool list and the server instructions.
-//! - `protocol.rs` (Unix) — the JSON-RPC methods.
-//! - `stdio.rs` (Unix) — the `--mcp` process and the socket's path.
-//!
-//! The app answers on every platform; the `--mcp` side and the thread are
-//! Unix-only, so off Unix nothing ever asks.
+//! - `tools.rs` — the tool list and the server instructions.
+//! - `protocol.rs` — the JSON-RPC methods.
+//! - `stdio.rs` — the `--mcp` process and the socket's path.
 
 mod checks;
 // The MCP side runs only as `stev --mcp`, which talks to the app over a
-// Unix socket; elsewhere there is none (`360-mcp-server.md` decision 5).
-#[cfg(unix)]
+// Unix socket (`360-mcp-server.md` decision 5).
 mod protocol;
 mod reads;
-#[cfg(unix)]
 mod stdio;
-#[cfg(unix)]
 mod tools;
 mod units;
 mod writes;
 
-#[cfg(unix)]
 pub(crate) use stdio::{remove_socket, run_mcp_server, socket_path};
 pub(crate) use units::{format_position, length_label, span_label};
 
@@ -45,8 +38,8 @@ use serde_json::Value;
 
 use crate::core::sequencer::{Sequencer, SequencerEdit};
 
-/// The command-line flag that makes the binary the MCP server. Defined on
-/// every platform: the settings modal's AI tab shows the command with it.
+/// The command-line flag that makes the binary the MCP server. The settings
+/// modal's AI tab shows the command with it.
 pub(crate) const MCP_FLAG: &str = "--mcp";
 
 /// One tool call, as the `--mcp` process forwards it to the app: a JSON

@@ -3,7 +3,7 @@
 //! Keyboard tab, and inside a tab the arrows move a cursor (the Audio
 //! sections, the MIDI rows, the theme list, the Keyboard tab's rows), Enter
 //! chooses an audio device, rate or buffer, connects a port, records a
-//! shortcut, flips *Allow AI agents* or (About, macOS) checks for updates, and a click or wheel is resolved by
+//! shortcut, flips *Allow AI agents* or (About) checks for updates, and a click or wheel is resolved by
 //! `settings/mod.rs`. The showing tab sees a key before the modal's Esc
 //! and `?` do, so the Keyboard tab's Esc clears a search first and its `?`
 //! is typing; every other key there is the search field's. A Keyboard tab
@@ -12,7 +12,6 @@
 //! See `020-views-and-state.md`.
 
 use crate::view::display::modal_focus::{AudioSettingsFocus, SettingsTab};
-use crate::view::display::settings::about_tab::UPDATE_CHECK;
 use crate::view::display::settings::keyboard_tab::is_keyboard_tab_key;
 use crate::view::display::settings::{is_settings_chord, settings_tab_step};
 
@@ -61,9 +60,9 @@ impl Display {
     }
 
     /// The About tab's keys: Enter checks for updates, as the button does
-    /// (`UPDATE_CHECK`; no keys elsewhere). Returns whether it took the key.
+    /// (no keys elsewhere). Returns whether it took the key.
     fn handle_about_tab_key(&mut self, key: Key) -> bool {
-        if UPDATE_CHECK && key == Key::Enter {
+        if key == Key::Enter {
             self.settings.about.request_check();
             return true;
         }

@@ -55,23 +55,19 @@ fn logical_cpu_count() -> usize {
 /// Physical cores suitable for deadline work — the performance cluster on Apple
 /// Silicon, physical (not logical) cores on Intel. Always at least 1.
 fn performance_core_count() -> usize {
-    #[cfg(target_os = "macos")]
-    {
-        // Highest-performance cluster: P-cores on Apple Silicon, all cores on
-        // a homogeneous Intel Mac. Correct on both.
-        if let Some(cores) = sysctl::read_int(c"hw.perflevel0.physicalcpu") {
-            return cores;
-        }
-        // macOS versions predating the perf-level keys: physical, not logical.
-        if let Some(cores) = sysctl::read_int(c"hw.physicalcpu") {
-            return cores;
-        }
+    // Highest-performance cluster: P-cores on Apple Silicon, all cores on
+    // a homogeneous Intel Mac. Correct on both.
+    if let Some(cores) = sysctl::read_int(c"hw.perflevel0.physicalcpu") {
+        return cores;
+    }
+    // macOS versions predating the perf-level keys: physical, not logical.
+    if let Some(cores) = sysctl::read_int(c"hw.physicalcpu") {
+        return cores;
     }
     logical_cpu_count()
 }
 
 /// Minimal `sysctlbyname` FFI for reading the macOS performance-core count.
-#[cfg(target_os = "macos")]
 mod sysctl {
     use std::ffi::{CStr, c_char, c_int, c_void};
     use std::ptr::null_mut;
@@ -144,13 +140,11 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn hw_physicalcpu_is_readable_on_every_mac() {
         assert!(sysctl::read_int(c"hw.physicalcpu").is_some());
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn an_absent_key_reads_none_rather_than_garbage() {
         assert!(sysctl::read_int(c"hw.no.such.key").is_none());

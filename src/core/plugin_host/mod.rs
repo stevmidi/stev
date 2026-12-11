@@ -1,4 +1,4 @@
-//! macOS-only **instrument** plugin host: one hosted plugin per sequencer
+//! The **instrument** plugin host: one hosted plugin per sequencer
 //! track, each with its own editor window.
 //!
 //! The module is split into a format-agnostic core and one submodule per

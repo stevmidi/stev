@@ -39,9 +39,8 @@ pub(in crate::view::display) struct AiTab {
 /// and if not, why.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::view::display) enum ClaudeCodeSetup {
-    /// No MCP server on this platform (it is Unix-only), or the running
-    /// binary's path couldn't be read.
-    Unsupported,
+    /// The running binary's path couldn't be read.
+    UnknownPath,
     /// macOS runs a translocated copy, whose path would stop working at the
     /// next launch: Stev has to move to Applications first.
     Translocated,
@@ -56,8 +55,8 @@ impl Default for AiTab {
     /// The switch off and no channel, until `main` attaches both.
     fn default() -> Self {
         let setup = match env::current_exe() {
-            Ok(exe) if cfg!(unix) => claude_code_setup(&exe.display().to_string()),
-            _ => ClaudeCodeSetup::Unsupported,
+            Ok(exe) => claude_code_setup(&exe.display().to_string()),
+            Err(_) => ClaudeCodeSetup::UnknownPath,
         };
         AiTab {
             agent_bridge: false,
@@ -91,7 +90,7 @@ impl AiTab {
     pub(in crate::view::display) fn command(&self) -> Option<&str> {
         match &self.setup {
             ClaudeCodeSetup::Command(command) => Some(command),
-            ClaudeCodeSetup::Unsupported | ClaudeCodeSetup::Translocated => None,
+            ClaudeCodeSetup::UnknownPath | ClaudeCodeSetup::Translocated => None,
         }
     }
 

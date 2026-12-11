@@ -21,28 +21,20 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[cfg(target_os = "macos")]
 use std::ffi::{c_int, c_void};
-#[cfg(target_os = "macos")]
 use std::mem::transmute;
-#[cfg(target_os = "macos")]
 use std::ptr::{NonNull, null, null_mut};
 
 use cpal::Device;
-#[cfg(target_os = "macos")]
 use cpal::traits::DeviceTrait;
-#[cfg(target_os = "macos")]
 use libc::{RTLD_DEFAULT, dlsym};
-#[cfg(target_os = "macos")]
 use log::{debug, info};
-#[cfg(target_os = "macos")]
 use objc2_core_audio::{
     AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress,
     kAudioDevicePropertyIOThreadOSWorkgroup, kAudioHardwarePropertyTranslateUIDToDevice,
     kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
     kAudioObjectUnknown,
 };
-#[cfg(target_os = "macos")]
 use objc2_core_foundation::CFString;
 
 /// The opened output device's IO-thread workgroup, where there is one, and how
@@ -51,7 +43,6 @@ use objc2_core_foundation::CFString;
 #[derive(Default)]
 pub(crate) struct DeviceWorkgroup {
     /// The workgroup, retained for this value's life.
-    #[cfg(target_os = "macos")]
     workgroup: Option<Workgroup>,
     /// Joins that succeeded.
     joined: AtomicUsize,
@@ -63,32 +54,26 @@ impl DeviceWorkgroup {
     /// default now; a device or system without one (before macOS 11) gives the
     /// [`Default`].
     pub(crate) fn for_device(device: &Device) -> Self {
-        #[cfg(target_os = "macos")]
-        {
-            let workgroup = device.id().ok().and_then(|id| device_workgroup(id.id()));
-            if workgroup.is_none() {
-                info!("audio engine: no device workgroup; workers stay outside one");
-            }
-            Self {
-                workgroup,
-                joined: AtomicUsize::new(0),
-            }
+        let workgroup = device.id().ok().and_then(|id| device_workgroup(id.id()));
+        if workgroup.is_none() {
+            info!("audio engine: no device workgroup; workers stay outside one");
+        }
+        Self {
+            workgroup,
+            joined: AtomicUsize::new(0),
         }
     }
 
     /// Joins the **calling thread**, if there is a workgroup and it accepts.
     /// The returned [`Joined`] leaves again when dropped.
     pub(crate) fn join(self: &Arc<Self>) -> Option<Joined> {
-        #[cfg(target_os = "macos")]
-        {
-            let token = self.workgroup.as_ref()?.join()?;
-            self.joined.fetch_add(1, Ordering::Relaxed);
-            Some(Joined {
-                group: self.clone(),
-                token,
-                _thread_bound: PhantomData,
-            })
-        }
+        let token = self.workgroup.as_ref()?.join()?;
+        self.joined.fetch_add(1, Ordering::Relaxed);
+        Some(Joined {
+            group: self.clone(),
+            token,
+            _thread_bound: PhantomData,
+        })
     }
 
     /// How many threads have joined (and not left on their thread's exit).
@@ -100,13 +85,10 @@ impl DeviceWorkgroup {
 /// One thread's membership of a [`DeviceWorkgroup`]; leaves on drop. The
 /// leave must run on the thread that joined, so it is neither `Send` nor
 /// `Sync`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct Joined {
     /// The group joined; keeps the workgroup alive until the leave.
-    #[cfg(target_os = "macos")]
     group: Arc<DeviceWorkgroup>,
     /// The token `os_workgroup_join` filled in.
-    #[cfg(target_os = "macos")]
     token: Box<JoinToken>,
     /// Ties the membership to the joining thread.
     _thread_bound: PhantomData<*const ()>,
@@ -114,7 +96,6 @@ pub(crate) struct Joined {
 
 impl Drop for Joined {
     fn drop(&mut self) {
-        #[cfg(target_os = "macos")]
         if let Some(workgroup) = &self.group.workgroup {
             workgroup.leave(&mut self.token);
             self.group.joined.fetch_sub(1, Ordering::Relaxed);
@@ -124,7 +105,6 @@ impl Drop for Joined {
 
 /// `struct os_workgroup_join_token_opaque_s` on LP64 (`os/workgroup_base.h`):
 /// filled by `os_workgroup_join`, handed back to `os_workgroup_leave`.
-#[cfg(target_os = "macos")]
 #[repr(C)]
 struct JoinToken {
     /// The header's signature word.
@@ -134,20 +114,16 @@ struct JoinToken {
 }
 
 /// `os_workgroup_join`'s signature.
-#[cfg(target_os = "macos")]
 type JoinFn = unsafe extern "C" fn(*mut c_void, *mut JoinToken) -> c_int;
 /// `os_workgroup_leave`'s signature.
-#[cfg(target_os = "macos")]
 type LeaveFn = unsafe extern "C" fn(*mut c_void, *mut JoinToken);
 
-#[cfg(target_os = "macos")]
 unsafe extern "C" {
     /// Releases an `os_object` (`os/object.h`, macOS 10.12+).
     fn os_release(object: *mut c_void);
 }
 
 /// A retained `os_workgroup_t`, released on drop.
-#[cfg(target_os = "macos")]
 struct Workgroup {
     /// The workgroup object, +1 retained.
     raw: NonNull<c_void>,
@@ -162,12 +138,9 @@ struct Workgroup {
 // SAFETY: `os_workgroup_t` is a reference-counted `os_object`, safe to retain,
 // join and release from any thread; joining and leaving are per-thread calls
 // that take the object by pointer.
-#[cfg(target_os = "macos")]
 unsafe impl Send for Workgroup {}
-#[cfg(target_os = "macos")]
 unsafe impl Sync for Workgroup {}
 
-#[cfg(target_os = "macos")]
 impl Workgroup {
     /// Takes ownership of a +1 retained workgroup. `None` on a system without
     /// the join functions (before macOS 11), releasing it.
@@ -216,7 +189,6 @@ impl Workgroup {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl Drop for Workgroup {
     fn drop(&mut self) {
         // SAFETY: we own the +1 retain taken when the property was read.
@@ -225,7 +197,6 @@ impl Drop for Workgroup {
 }
 
 /// The IO-thread workgroup of the device whose CoreAudio UID is `uid`.
-#[cfg(target_os = "macos")]
 fn device_workgroup(uid: &str) -> Option<Workgroup> {
     let device = device_for_uid(uid)?;
     let address = global_address(kAudioDevicePropertyIOThreadOSWorkgroup);
@@ -252,7 +223,6 @@ fn device_workgroup(uid: &str) -> Option<Workgroup> {
 
 /// The `AudioObjectID` of the device whose UID is `uid`, via
 /// `kAudioHardwarePropertyTranslateUIDToDevice`.
-#[cfg(target_os = "macos")]
 fn device_for_uid(uid: &str) -> Option<AudioObjectID> {
     let uid = CFString::from_str(uid);
     let qualifier: *const CFString = &*uid;
@@ -275,7 +245,6 @@ fn device_for_uid(uid: &str) -> Option<AudioObjectID> {
 }
 
 /// A global-scope, main-element address for `selector`.
-#[cfg(target_os = "macos")]
 fn global_address(selector: u32) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress {
         mSelector: selector,

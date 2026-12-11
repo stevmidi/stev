@@ -1,5 +1,5 @@
 //! The settings modal's About tab: its links (and the log file's), the
-//! textures of Stev's logo and the VST Compatible logo, and (macOS) the
+//! textures of Stev's logo and the VST Compatible logo, and the
 //! update check's progress, which the frame steps
 //! (`Display::sync_update_check`). The app menu's About and Check for
 //! Updates items open this tab (`view/appkit.rs`). Drawing and the hit-test
@@ -18,11 +18,6 @@ use crate::core::logging::log_path;
 use crate::core::update_check::{UpdateCheck, start_update_check};
 
 use crate::view::display::Display;
-
-/// Whether the About tab offers Check for updates: only on macOS, the one
-/// platform a binary ships for. Everything else about the check compiles on
-/// every platform; this decides whether its button is drawn, hit and keyed.
-pub(in crate::view::display) const UPDATE_CHECK: bool = cfg!(target_os = "macos");
 
 /// A logo pre-rendered to raw, unpremultiplied RGBA by
 /// `scripts/make-logos.sh`, because egui can't draw SVG: its files, one per

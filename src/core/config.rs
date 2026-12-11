@@ -134,7 +134,7 @@ pub const PROJECT_NAME_MAX_CHARS: usize = 64;
 /// implementation described in `archive/010-keypad.md`.
 #[allow(dead_code)]
 pub const CONTROLLER_DEVICE_NAME: &str = "Pico MIDI Controller";
-/// Capacity of each `rtrb` SPSC ring feeding the macOS instrument mixer with
+/// Capacity of each `rtrb` SPSC ring feeding the instrument mixer with
 /// per-track [`Midi3`](crate::core::midi::message::Midi3) events (one ring for clip playback, one for
 /// live keyboard input — see `130-plugin-host.md`). Sized with generous headroom
 /// over a realistic worst-case burst (an all-tracks `chase_notes` on

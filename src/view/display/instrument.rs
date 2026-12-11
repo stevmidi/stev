@@ -1,4 +1,4 @@
-//! macOS instrument plugin host — the `Display`-side glue: per-track plugin
+//! The instrument plugin host — the `Display`-side glue: per-track plugin
 //! load / teardown, editor visibility (`v`), and the per-frame editor pump.
 //!
 //! All the `Display`-side plugin state is grouped into [`InstrumentHost`], held
@@ -51,11 +51,11 @@ const RESTORE_SCAN_POLL: Duration = Duration::from_millis(100);
 /// is captured once it settles, not every frame.
 const CAPTURE_QUIET: Duration = Duration::from_secs(1);
 
-/// The macOS CLAP instrument host state, grouped out of [`Display`] — the
-/// running audio-thread handle, the per-track `!Send` editor instances, the
-/// pending-teardown queue and the background plugin-catalog scan. `Display` holds exactly one of these behind
-/// `#[cfg(plugin_host)]`; every method that drives it stays on
-/// `Display` (in this module) and reaches in through `self.instruments`.
+/// The instrument host state, grouped out of [`Display`] — the running
+/// audio-thread handle, the per-track `!Send` editor instances, the
+/// pending-teardown queue and the background plugin-catalog scan. `Display`
+/// holds exactly one of these; every method that drives it stays on `Display`
+/// (in this module) and reaches in through `self.instruments`.
 pub(super) struct InstrumentHost {
     /// Handle to the running plugin host. `Some` once `main` has started it via
     /// [`Display::attach_instrument_audio`]. Used to load plugins and

@@ -2,19 +2,15 @@
 //! `000-architecture.md`), hand `eframe` the [`Display`](crate::view::display)
 //! app. `native_options()` owns the window config.
 
-#[cfg(unix)]
 use std::env;
 use std::sync::{Arc, OnceLock, atomic::Ordering};
 
 use eframe::NativeOptions;
 use egui::{Context, IconData, ViewportBuilder};
-#[cfg(plugin_host)]
 use log::error;
 use log::warn;
 
-#[cfg(unix)]
 use crate::core::agent::{MCP_FLAG, run_mcp_server};
-#[cfg(unix)]
 use crate::core::threads::start_agent_bridge_thread;
 use crate::core::{
     event_handlers::{RecoveryKeeper, Storage},
@@ -34,15 +30,12 @@ use crate::core::{
     },
 };
 
-#[cfg(target_os = "macos")]
 use crate::core::midi::port::anchor_coremidi_to_main_thread;
-#[cfg(plugin_host)]
 use crate::core::plugin_host::{
     install_editor_keys, run_if_scan_child, start_plugin_catalog_scan, start_plugin_host,
 };
 
 use crate::models::performance_lane::KeybedSize;
-#[cfg(target_os = "macos")]
 use crate::view::appkit::{install_open_documents_handler, wire_app_menu};
 use crate::view::theme;
 use crate::view::theme::fonts::font_definitions;
@@ -81,7 +74,6 @@ mod core {
     pub mod midi;
     pub mod note_logger;
     pub mod paths;
-    #[cfg(plugin_host)]
     pub mod plugin_host;
     pub mod project;
     pub mod sequencer;
@@ -101,9 +93,8 @@ mod core {
     pub mod xorshift;
 }
 /// The UI: the `Display` eframe app, input polling, the computer keyboard,
-/// the colour theme, and (macOS) the AppKit glue for the main window.
+/// the colour theme, and the AppKit glue for the main window.
 mod view {
-    #[cfg(target_os = "macos")]
     pub mod appkit;
     pub mod computer_keyboard;
     pub mod display;
@@ -135,13 +126,11 @@ fn main() {
     // having done nothing, on an ordinary launch; putting anything before it
     // would have every scan child open an audio device, MIDI ports and a
     // window of its own.
-    #[cfg(plugin_host)]
     run_if_scan_child();
 
     // `stev --mcp`, launched by an AI client: the MCP server, which only
     // talks to the running app over its socket, so it starts nothing — no
     // log, no window (`360-mcp-server.md`).
-    #[cfg(unix)]
     if env::args().nth(1).as_deref() == Some(MCP_FLAG) {
         run_mcp_server();
         return;
@@ -152,12 +141,10 @@ fn main() {
 
     // Before any MIDI thread starts, or hot-plugged devices never show up —
     // see `anchor_coremidi_to_main_thread`. Held until `main` returns.
-    #[cfg(target_os = "macos")]
     let _coremidi_anchor = anchor_coremidi_to_main_thread();
 
     // Before eframe runs: a `.stev` double-clicked in Finder that launches
     // Stev is handed over during the launch (`view::appkit`).
-    #[cfg(target_os = "macos")]
     install_open_documents_handler();
 
     // Filled in once `eframe::run_native` hands over the real context below —
@@ -233,7 +220,6 @@ fn main() {
     // built-in metronome click. The plugin host mixer is added below as a second
     // source.
     let audio_prefs = settings.audio_prefs();
-    #[cfg_attr(not(plugin_host), allow(unused_mut))]
     let mut audio_engine = start_audio_engine(
         shared_channels.metronome_click_rx,
         audio_prefs.clone(),
@@ -243,13 +229,11 @@ fn main() {
     display.attach_audio_engine(&audio_engine, audio_prefs);
     display.attach_agent_bridge(shared_channels.agent_bridge_tx, settings.agent_bridge);
 
-    // macOS instrument plugin host: hand the mixer to the running engine. Plugins
+    // The instrument plugin host: hand the mixer to the running engine. Plugins
     // are loaded per-track later, from the browser panel (see
     // `Display::load_slot_instrument`). Any failure disables the whole feature
     // and drops the MIDI receivers so sends fail fast.
-    #[cfg(plugin_host)]
     let mut plugin_host_started = false;
-    #[cfg(plugin_host)]
     match start_plugin_host(
         &mut audio_engine,
         shared_channels.clip_instrument_midi_rx,
@@ -329,7 +313,6 @@ fn main() {
 
     // The app's end of the MCP server; it holds the socket only while
     // *Allow AI agents* is on (`360-mcp-server.md`).
-    #[cfg(unix)]
     start_agent_bridge_thread(
         settings.agent_bridge,
         shared_channels.agent_bridge_rx,
@@ -365,17 +348,14 @@ fn main() {
             // eframe's GL context is current here; kept so each frame can
             // take it back from plugin code that switched to its own
             // (`view::appkit::MainGlContext`).
-            #[cfg(target_os = "macos")]
             display.attach_main_gl_context();
             // Must run after AppKit/NSApplication is up, which this creation
             // closure guarantees — installing it any earlier is unsafe. See
             // `core::plugin_host::editor_keys`.
-            #[cfg(plugin_host)]
             install_editor_keys(repaint_ctx.clone());
             // ⌘Q closes the window rather than terminating, so quitting goes
             // through the unsaved-changes check, and About opens the About
             // tab (`view::appkit`).
-            #[cfg(target_os = "macos")]
             wire_app_menu(cc);
             // The plugin catalog scan starts here, for the same reason, and it
             // is not optional: a VST3 `bundleEntry` starts the plugin's real
@@ -387,7 +367,6 @@ fn main() {
             // is a light entry-point registration and never provoked this,
             // which is why the scan used to start earlier. See
             // `180-vst3-host.md`.
-            #[cfg(plugin_host)]
             if plugin_host_started {
                 display.attach_plugin_catalog_rx(start_plugin_catalog_scan());
             }
@@ -397,7 +376,6 @@ fn main() {
     .unwrap();
     // Fallback only: `App::on_exit` normally ends the process itself. Dropping
     // `main`'s locals would drop the plugin voices left to leak on purpose.
-    #[cfg(plugin_host)]
     std::process::exit(0);
 }
 

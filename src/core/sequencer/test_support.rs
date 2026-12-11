@@ -24,7 +24,6 @@ use crate::models::{
     track::{InstrumentRef, Track, TrackOutput},
 };
 
-#[cfg(plugin_host)]
 use super::ExportMark;
 use super::{ClipInstrumentEvent, Sequencer};
 
@@ -97,7 +96,6 @@ pub(super) fn drain(rx: &mut Consumer<ClipInstrumentEvent>) -> Vec<[u8; 3]> {
 
 /// A stopped sequencer and the far ends of both feeds the plugin host's
 /// mixer reads from it: the clip events and the audio export's marks.
-#[cfg(plugin_host)]
 pub(crate) fn sequencer_with_mixer_feeds() -> (
     Sequencer,
     Consumer<ClipInstrumentEvent>,

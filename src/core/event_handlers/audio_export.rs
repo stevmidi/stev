@@ -358,7 +358,6 @@ mod tests {
     use undo::Record;
 
     use crate::core::input_event::{InputEvent, KeyModifiers};
-    #[cfg(plugin_host)]
     use crate::core::sequencer::test_support::clip_at;
     use crate::core::sequencer::test_support::rect;
     use crate::core::sequencer::{AudioExportPlan, StemPlan};
@@ -399,7 +398,6 @@ mod tests {
         h.sequencer.finish_audio_export().unwrap()
     }
 
-    #[cfg(plugin_host)]
     #[test]
     fn no_selection_says_where_to_make_one() {
         let mut h = harness();
@@ -420,7 +418,6 @@ mod tests {
         assert_eq!(h.transport_commands.try_iter().count(), 0);
     }
 
-    #[cfg(plugin_host)]
     #[test]
     fn nothing_to_hear_refuses_before_touching_the_transport() {
         let mut h = harness();

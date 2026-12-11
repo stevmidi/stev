@@ -12,13 +12,9 @@
 //! (`170-multicore-scheduling.md`).
 
 use log::warn;
-#[cfg(target_os = "macos")]
 use mach2::kern_return::KERN_SUCCESS;
-#[cfg(target_os = "macos")]
 use mach2::mach_init::mach_thread_self;
-#[cfg(target_os = "macos")]
 use mach2::mach_time::{mach_timebase_info, mach_timebase_info_data_t};
-#[cfg(target_os = "macos")]
 use mach2::thread_policy::{
     THREAD_TIME_CONSTRAINT_POLICY, THREAD_TIME_CONSTRAINT_POLICY_COUNT, thread_policy_set,
     thread_policy_t, thread_time_constraint_policy,
@@ -31,7 +27,6 @@ pub(crate) const PRIORITY_REFUSED: &str = "timing priority refused";
 /// A timing thread's time-constraint request, in nanoseconds. Each caller
 /// builds its own beside the constants it is derived from (`core/timer.rs`,
 /// `core/threads/midi_output.rs`).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct TimeConstraint {
     /// How often the thread wants to run; 0 for a thread with no period.
     pub(crate) period: u64,
@@ -59,7 +54,6 @@ pub(crate) fn raise_timing_priority(wanted: TimeConstraint) {
 }
 
 /// The time-constraint policy.
-#[cfg(target_os = "macos")]
 fn raise(wanted: TimeConstraint) -> Result<(), String> {
     let mut info = mach_timebase_info_data_t { numer: 0, denom: 0 };
     unsafe { mach_timebase_info(&mut info) };
@@ -88,7 +82,6 @@ fn raise(wanted: TimeConstraint) -> Result<(), String> {
 /// Converts nanoseconds into mach absolute time units using the timebase
 /// ratio `numer/denom` (`ns = mach * numer / denom`), in one rational step:
 /// computing `numer/denom` first truncates Apple Silicon's 125/3 to 41.
-#[cfg(target_os = "macos")]
 fn nanos_to_mach(ns: u64, numer: u32, denom: u32) -> u32 {
     if numer == 0 {
         return ns as u32;
@@ -96,7 +89,7 @@ fn nanos_to_mach(ns: u64, numer: u32, denom: u32) -> u32 {
     ((u128::from(ns) * u128::from(denom)) / u128::from(numer)) as u32
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

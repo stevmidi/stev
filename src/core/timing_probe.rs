@@ -37,7 +37,6 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Sender, unbounded};
 use log::{Level, LevelFilter, Log, Metadata, Record, set_logger, set_max_level};
-#[cfg(unix)]
 use midir::os::unix::VirtualInput;
 use midir::{MidiIO, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
@@ -60,7 +59,6 @@ const IN_VAR: &str = "STEV_PROBE_IN";
 /// The threads that ask for a raised priority, by name.
 const TIMING_THREADS: [&str; 2] = ["clock", "midiout"];
 /// The name of the probe's own virtual input (`STEV_PROBE_OUT=virtual`).
-#[cfg(unix)]
 const VIRTUAL_LOOPBACK_NAME: &str = "Stev Probe Loopback";
 
 /// The clock period the app runs, in milliseconds.
@@ -91,7 +89,6 @@ enum ProbeMode {
         input: String,
     },
     /// The output looped into the probe's own virtual input.
-    #[cfg(unix)]
     VirtualLoopback,
 }
 
@@ -99,7 +96,6 @@ impl ProbeMode {
     /// The mode the environment asks for.
     fn from_env() -> Self {
         match (env::var(OUT_VAR).ok(), env::var(IN_VAR).ok()) {
-            #[cfg(unix)]
             (Some(out), _) if out.eq_ignore_ascii_case("virtual") => ProbeMode::VirtualLoopback,
             (Some(out), Some(input)) => ProbeMode::Loopback { out, input },
             _ => ProbeMode::Recorder,
@@ -111,7 +107,6 @@ impl ProbeMode {
         match self {
             ProbeMode::Recorder => "recorder".to_string(),
             ProbeMode::Loopback { out, input } => format!("loopback {out} -> {input}"),
-            #[cfg(unix)]
             ProbeMode::VirtualLoopback => "loopback via virtual port".to_string(),
         }
     }
@@ -340,7 +335,6 @@ fn open_input(wanted: &str) -> LoopbackInput {
 }
 
 /// The probe's own virtual input, stamping arrivals.
-#[cfg(unix)]
 fn open_virtual_input() -> LoopbackInput {
     MidiInput::new("Stev Probe In")
         .expect("MIDI input client")
@@ -360,7 +354,6 @@ fn open_ports(mode: &ProbeMode) -> (ProbeSink, Option<LoopbackInput>) {
             let input = open_input(input);
             (open_output(out), Some(input))
         }
-        #[cfg(unix)]
         ProbeMode::VirtualLoopback => {
             let input = open_virtual_input();
             (open_output(VIRTUAL_LOOPBACK_NAME), Some(input))

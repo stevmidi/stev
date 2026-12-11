@@ -42,7 +42,6 @@ pub(crate) use recent::{follow_recent, note_recent, remove_recent};
 pub(crate) use recovery::{RecoveryCopy, read_recovery_copy, recovery_path, take_recovery_lock};
 pub(crate) use smf::write_smf;
 pub(crate) use staged::StagedProject;
-#[cfg(target_os = "macos")]
 pub(crate) use storage::is_project_file;
 pub(crate) use storage::{
     Followed, LibraryChange, MIX_FILE_NAME, ProjectOrigin, UNTITLED, clip_path, copy_project,

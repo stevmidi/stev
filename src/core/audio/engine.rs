@@ -41,8 +41,8 @@ use super::{
 };
 use crate::core::config::MAX_TRACKS;
 
-/// Capacity of the ring carrying late-added sources (only the macOS instrument
-/// mixer in practice) to the running mixer.
+/// Capacity of the ring carrying late-added sources (only the instrument mixer
+/// in practice) to the running mixer.
 const ADD_SOURCE_RING_CAPACITY: usize = 4;
 
 /// How often the engine thread looks at the system default output (to follow
@@ -98,7 +98,6 @@ pub(crate) struct EngineHandle {
     add_source_tx: Producer<Box<dyn AudioSource>>,
 }
 
-#[cfg_attr(not(plugin_host), allow(dead_code))]
 impl EngineHandle {
     /// Hands an additional source to the running mixer. Returns `Err` if the
     /// engine thread is gone or the ring is full.
@@ -126,7 +125,6 @@ impl AudioControl {
 
     /// Has the engine render `run` offline: the stream is dropped for it and
     /// opened again after. With the engine thread gone, nothing renders it.
-    #[cfg_attr(not(plugin_host), allow(dead_code))]
     pub(crate) fn render_offline(&self, run: Box<dyn OfflineRun>) {
         self.tx.send(EngineCommand::Render(run)).ok();
     }
@@ -147,7 +145,6 @@ enum EngineCommand {
     Configure(AudioPrefs),
     /// An offline run to render with the stream down
     /// (`archive/490-offline-export.md` decision 3).
-    #[cfg_attr(not(plugin_host), allow(dead_code))]
     Render(Box<dyn OfflineRun>),
 }
 
@@ -1282,7 +1279,7 @@ fn pick_buffer_size(supported: &SupportedBufferSize, desired: u32) -> BufferSize
 /// Renders `run` offline through a mixer of `sources`, as the engine thread
 /// does once it has its mixer back: for a test of a source's offline
 /// behaviour from outside this module (the plugin host's).
-#[cfg(all(test, plugin_host))]
+#[cfg(test)]
 pub(crate) fn render_offline_for_test(
     sources: Vec<Box<dyn AudioSource>>,
     run: &mut dyn OfflineRun,
