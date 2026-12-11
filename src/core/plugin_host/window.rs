@@ -5,6 +5,8 @@
 //! ones, so the host has to provide a parent view. `PluginWindow` is the
 //! smallest thing that works: a plain titled window whose content view is
 //! handed to the plugin (CLAP `gui.set_parent`, VST3 `IPlugView::attached`).
+//! It must be built and used on the main thread (`NSWindow` is
+//! `MainThreadOnly`): [`PluginWindow::new`] returns `None` off it.
 //! Plugin-initiated resizes (e.g. zooming the editor) are forwarded here via
 //! `set_content_size` when the plugin asks for one — from the CLAP editor's
 //! `pump` after `request_resize`, from inside VST3's `IPlugFrame::resizeView`.
@@ -28,12 +30,6 @@
 //! as [`Pos2`], in screen coordinates, so the formats' editors
 //! carry no AppKit type. Sizes cross it in points, which VST3 and CLAP share:
 //! AppKit scales the view, so the editors convert nothing.
-//!
-//! The window itself is a plain titled `NSWindow` whose level is raised and
-//! lowered, and whose `contentView` is handed to the plugin (CLAP
-//! `gui.set_parent`, VST3 `IPlugView::attached`). It must be constructed and
-//! used on the main thread (`NSWindow` is `MainThreadOnly`);
-//! [`PluginWindow::new`] returns `None` off the main thread.
 
 use core::ffi::c_void;
 use std::cell::Cell;

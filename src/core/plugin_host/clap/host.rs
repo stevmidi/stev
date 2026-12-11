@@ -224,14 +224,9 @@ impl HostParamsImplShared for ClapHostShared {
     }
 }
 
-/// Whether this is the process's main thread, for CLAP's thread check.
-fn is_main_thread() -> bool {
-    MainThreadMarker::new().is_some()
-}
-
 impl HostThreadCheckImpl for ClapHostShared {
     fn is_main_thread(&self) -> bool {
-        is_main_thread()
+        MainThreadMarker::new().is_some()
     }
 
     fn is_audio_thread(&self) -> bool {

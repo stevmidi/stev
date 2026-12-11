@@ -49,8 +49,8 @@ obligation. Most advice online predates this and should be disregarded.
 | File | Responsibility |
 |---|---|
 | `mod.rs` | `scan_catalog()` — VST3's single entry point into the shared catalog. |
-| `module/` | `Vst3Module` (a loaded module + its `IPluginFactory`), `with_module` (load, use, unload; the scan), `cached_module` (load and keep; instantiation), `module_file` (the file holding a bundle's code, the cache's key). The loading itself is `Library` (`CFBundle`, `bundleEntry`/`bundleExit`). |
-| `child/` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup keeps the child out of the Dock (`prepare_scan_child`, `configure_scan_command`). |
+| `module.rs` | `Vst3Module` (a loaded module + its `IPluginFactory`), `with_module` (load, use, unload; the scan), `cached_module` (load and keep; instantiation), `module_file` (the file holding a bundle's code, the cache's key). The loading itself is `Library` (`CFBundle`, `bundleEntry`/`bundleExit`). |
+| `child.rs` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup keeps the child out of the Dock (`prepare_scan_child`, `configure_scan_command`). |
 | `cache.rs` | `ScanCache` — the on-disk record of what each bundle yielded, keyed by its code's mtime and size, so a cold scan happens once per plugin install rather than once per launch. |
 | `discovery.rs` | `scan_catalog()` (cache-or-spawn per bundle), `classes_in_bundle` (the child's actual work), the three-tier `getClassInfo*` fallback, the instrument filter, `uid_to_hex` / `uid_from_hex`. |
 | `enums.rs` | The C-enum constants the host uses (bus directions and media types, process modes, the sample size, the `ProcessContext` flags) at the type the API takes (`int32`; the bindings type them `u32`). |

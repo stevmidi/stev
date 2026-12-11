@@ -16,7 +16,7 @@
    - `run_held_back_messages` and its call in `pump_instrument_editors`;
    - `window::plugin_scale` (always `None` on macOS) and the scale plumbing behind it in the VST3 and CLAP editors;
    - the keymap's reading of `⌘` as `Ctrl` off macOS, and the README line saying so (the Keyboard tab's spelled-out labels, `⌘` as `Cmd+`, stay: the bundled fonts have no `⌘` glyph);
-   - the per-OS split of `window/`, `editor_keys/`, `vst3/module/`, `vst3/child/` and `catalog::install_roots`, folded back into single files.
+   - the per-OS split of `window/`, `editor_keys/`, `vst3/module/`, `vst3/child/` and `catalog::install_roots`, folded back into single files (each now a plain `.rs`, its folder gone).
 3. **No gate is left for macOS itself.** With one platform, `cfg(target_os = "macos")` and `cfg(plugin_host)` say nothing: they are removed, with the `cfg_attr(not(…), allow(dead_code))` attributes they forced. `build.rs` stops setting `plugin_host` and instead fails a build for any other target with one clear line ("Stev builds on macOS only, see `docs/640-macos-only.md`"), so a Linux or Windows user gets that message instead of a wall of `objc2` errors. The macOS dependency table becomes plain `[dependencies]`.
 4. **Cross-platform libraries stay.** cpal, midir, eframe/winit, `dirs` and the rest cost almost nothing and work well on macOS. Removing *our* cross-platform code doesn't mean replacing them. One is replaced only when a native API solves a problem that is measured or felt in use (§ Candidates).
 5. **What came out of the Windows work and is better on macOS too, stays:**
