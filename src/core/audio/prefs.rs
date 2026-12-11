@@ -23,7 +23,7 @@ const LOWEST_MUSIC_RATE: u32 = 44_100;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AudioDevice {
     /// cpal's persistent device ID as a string (`DeviceId`'s `Display`:
-    /// the host, then on macOS the CoreAudio UID), which survives a replug
+    /// the host, then the CoreAudio UID), which survives a replug
     /// and a reboot.
     pub(crate) id: String,
     /// The name macOS shows, for the list and for a device that isn't

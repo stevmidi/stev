@@ -71,7 +71,7 @@ impl PluginCatalogEntry {
     }
 }
 
-/// The standard install roots for `format` on this OS: system-wide plus
+/// The standard install roots for `format`: system-wide plus
 /// per-user.
 #[cfg(target_os = "macos")]
 fn install_roots(format: PluginFormat) -> Vec<PathBuf> {

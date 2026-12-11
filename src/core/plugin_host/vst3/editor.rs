@@ -471,8 +471,8 @@ unsafe fn view_size(view: &ComPtr<IPlugView>) -> Option<(f64, f64)> {
 }
 
 /// Width and height of a `ViewRect`, in the plugin's units (points). Clamped
-/// at zero: the fields are independent `int32`s and nothing stops a plugin reporting a
-/// reversed rect.
+/// at zero: the fields are independent `int32`s and nothing stops a plugin
+/// reporting a reversed rect.
 fn rect_size(rect: &ViewRect) -> (f64, f64) {
     (
         f64::from((rect.right - rect.left).max(0)),

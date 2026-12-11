@@ -47,7 +47,7 @@ use objc2_core_foundation::CFString;
 
 /// The opened output device's IO-thread workgroup, where there is one, and how
 /// many threads joined it. Built once per engine and shared by the pool's
-/// workers; [`Default`] is no workgroup (tests, and every platform but macOS).
+/// workers; [`Default`] is no workgroup (tests, or a device without one).
 #[derive(Default)]
 pub(crate) struct DeviceWorkgroup {
     /// The workgroup, retained for this value's life.

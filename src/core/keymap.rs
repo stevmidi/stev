@@ -406,7 +406,7 @@ impl From<Chord> for ChordDto {
 }
 
 impl ChordDto {
-    /// The chord, normalized for this platform; `None` for a key name egui
+    /// The chord, normalized; `None` for a key name egui
     /// doesn't know (an edited file).
     fn to_chord(&self) -> Option<Chord> {
         let modifiers = KeyModifiers {

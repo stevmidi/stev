@@ -633,7 +633,8 @@ pub(in crate::view::display) fn chords_label(chords: &[Chord]) -> String {
                     ..chord
                 }))
         })
-        .map(|&chord| chord_label(chord))
+        .copied()
+        .map(chord_label)
         .collect::<Vec<_>>()
         .join("  ")
 }

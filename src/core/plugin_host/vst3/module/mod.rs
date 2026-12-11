@@ -164,35 +164,23 @@ fn load_module(bundle_path: &Path) -> Result<Vst3Module, String> {
     }
 }
 
-/// The file holding a `.vst3`'s code: the one whose changes mean the plugin
-/// changed, which is what the scan cache keys on
-/// (`archive/630-windows-vst3-host.md` decision 12). `None` if the bundle has
-/// none to be found.
+/// The file holding a `.vst3`'s code, which the scan cache keys on: its
+/// changes mean the plugin changed. That is the bundle's executable,
+/// `Contents/MacOS/Name`, named after the bundle as it nearly always is, else
+/// the one file in `Contents/MacOS`; `None` for none or several. Reading
+/// `CFBundleExecutable` from `Info.plist` would be exact, but it means parsing
+/// a plist for what the name already says.
 pub(super) fn module_file(bundle: &Path) -> Option<PathBuf> {
-    macos_executable(bundle)
-}
-
-/// The executable of a macOS `.vst3` bundle: `Contents/MacOS/Name`, named
-/// after the bundle as it nearly always is, else the one file in
-/// `Contents/MacOS`. Reading `CFBundleExecutable` from `Info.plist` would be
-/// exact, but it means parsing a plist for what the name already says.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(super) fn macos_executable(bundle: &Path) -> Option<PathBuf> {
     let dir = bundle.join("Contents").join("MacOS");
     let named = dir.join(bundle.file_stem()?);
     if named.is_file() {
         return Some(named);
     }
-    only_file(&dir, |_| true)
-}
-
-/// The one file in `dir` that `keep` accepts, or `None` for none or several.
-fn only_file(dir: &Path, keep: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let mut files = fs::read_dir(dir)
+    let mut files = fs::read_dir(&dir)
         .ok()?
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_file() && keep(path));
+        .filter(|path| path.is_file());
     match (files.next(), files.next()) {
         (Some(only), None) => Some(only),
         _ => None,
@@ -211,12 +199,12 @@ mod tests {
         let dir = bundle.join("Contents").join("MacOS");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("Repro-5"), b"").unwrap();
-        assert_eq!(macos_executable(&bundle), Some(dir.join("Repro-5")));
+        assert_eq!(module_file(&bundle), Some(dir.join("Repro-5")));
         // Renamed, its one executable is still found.
         let renamed = root.join("Renamed.vst3");
         fs::rename(&bundle, &renamed).unwrap();
         let dir = renamed.join("Contents").join("MacOS");
-        assert_eq!(macos_executable(&renamed), Some(dir.join("Repro-5")));
+        assert_eq!(module_file(&renamed), Some(dir.join("Repro-5")));
         fs::remove_dir_all(&root).unwrap();
     }
 }

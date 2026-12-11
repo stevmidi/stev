@@ -238,13 +238,10 @@ impl AboutTab {
     }
 }
 
-/// macOS's opener: hands a URL to the browser, or a file to Finder, and
-/// exits at once, so it is left to finish on its own.
-const OPENER: &str = "open";
-
-/// Runs the opener with `args`.
+/// Runs `open` with `args`: it hands a URL to the browser, or a file to
+/// Finder, and exits at once, so it is left to finish on its own.
 fn open_with(args: &[&OsStr]) {
-    if let Err(err) = Command::new(OPENER).args(args).spawn() {
+    if let Err(err) = Command::new("open").args(args).spawn() {
         warn!("couldn't open {args:?}: {err}");
     }
 }

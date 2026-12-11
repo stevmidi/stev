@@ -1177,9 +1177,9 @@ impl Mixer {
 
 /// Expands `$body` with `$T` bound to the sample type for `$format`, or
 /// evaluates `$unsupported` for a format the engine doesn't render. `F32` is
-/// what CoreAudio's virtual format gives on macOS; the integer and `F64` arms
-/// cover what `default_output_config` can hand back elsewhere (since cpal 0.18
-/// it ranks `I32`/`I24` above `I16`). One list, so the probe and the real
+/// what CoreAudio's virtual format gives; the integer and `F64` arms cover a
+/// device whose `default_output_config` is another (since cpal 0.18 it ranks
+/// `I32`/`I24` above `I16`). One list, so the probe and the real
 /// stream can't disagree on which formats exist.
 macro_rules! with_sample_type {
     ($format:expr, $T:ident => $body:expr, _ => $unsupported:expr) => {

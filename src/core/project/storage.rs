@@ -107,7 +107,7 @@ pub(crate) enum LibraryChange {
         /// Its new name.
         new: String,
     },
-    /// The project was deleted (to the Trash on macOS).
+    /// The project was moved to the Trash.
     Deleted(ProjectOrigin),
     /// The project folder was deleted with its projects.
     FolderDeleted(String),
@@ -450,7 +450,7 @@ pub(crate) fn delete_clip(name: &str) -> io::Result<()> {
 }
 
 /// Deletes the template `name` (its stem) from the templates folder — to the
-/// Trash on macOS ([`delete_file`]).
+/// Trash ([`delete_file`]).
 pub(crate) fn delete_template(name: &str) -> io::Result<()> {
     delete_file(&template_path(name))
 }

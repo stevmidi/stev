@@ -279,8 +279,7 @@ pub(crate) enum UiEvent {
     /// whose plugin `Display` swapped before asking. Otherwise the plugin
     /// there keeps its live state under `track_id` and goes, and
     /// `instrument` (if any) reloads, editor closed, from the live state kept
-    /// for it, else from its blob — the project-load path. macOS only;
-    /// harmless elsewhere.
+    /// for it, else from its blob — the project-load path.
     SlotInstrument {
         /// The track's engine slot.
         slot: usize,

@@ -1504,10 +1504,6 @@ impl Display {
         piano_keys::note_at_row(row)
     }
 
-    /// How the pointer is held during the octave-legend zoom drag: locked in
-    /// place. The drag runs on raw motion.
-    const ZOOM_DRAG_GRAB: CursorGrab = CursorGrab::Locked;
-
     /// Whether a drag owns the pointer: the octave-legend zoom drag, the
     /// arranger overview drag, the BPM chip drag or a knob drag. The pointer
     /// is held and hidden (`sync_pointer_grab`), the drag runs on
@@ -1538,8 +1534,9 @@ impl Display {
             return;
         }
         self.gesture.pointer_grabbed = dragging;
+        // Locked in place while dragging: the drag runs on raw motion.
         let grab = if dragging {
-            Self::ZOOM_DRAG_GRAB
+            CursorGrab::Locked
         } else {
             CursorGrab::None
         };
