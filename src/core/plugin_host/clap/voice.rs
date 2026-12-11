@@ -291,10 +291,11 @@ impl InstrumentVoice for ClapVoice {
 
 /// Builds the CLAP transport info for a block — tempo, playhead (tick-granular:
 /// `playback_tick` only moves once per sequencer tick), loop bounds and the
-/// project's meter.
+/// project's meter. Positions go on both timelines, beats and seconds.
 fn transport_event(t: &BlockTransport) -> TransportEvent {
     let mut flags = TransportFlags::HAS_TEMPO
         | TransportFlags::HAS_BEATS_TIMELINE
+        | TransportFlags::HAS_SECONDS_TIMELINE
         | TransportFlags::HAS_TIME_SIGNATURE;
     if t.running {
         flags |= TransportFlags::IS_PLAYING;
@@ -307,13 +308,13 @@ fn transport_event(t: &BlockTransport) -> TransportEvent {
         header: EventHeader::new_core(0, EventFlags::empty()),
         flags,
         song_pos_beats: BeatTime::from_float(ticks_to_beats_f64(t.playback_tick)),
-        song_pos_seconds: SecondsTime::default(),
+        song_pos_seconds: SecondsTime::from_float(t.seconds_at(t.playback_tick)),
         tempo: t.bpm(),
         tempo_inc: 0.0,
         loop_start_beats: BeatTime::from_float(ticks_to_beats_f64(t.region_start)),
         loop_end_beats: BeatTime::from_float(ticks_to_beats_f64(t.region_end)),
-        loop_start_seconds: SecondsTime::default(),
-        loop_end_seconds: SecondsTime::default(),
+        loop_start_seconds: SecondsTime::from_float(t.seconds_at(t.region_start)),
+        loop_end_seconds: SecondsTime::from_float(t.seconds_at(t.region_end)),
         bar_start: BeatTime::from_float(t.bar_start_beats()),
         bar_number: t.bar_number(),
         time_signature_numerator: t.meter.numerator().into(),
@@ -400,6 +401,10 @@ mod tests {
         assert!((ev.bar_start.to_float() - 8.0).abs() < 1e-9);
         assert!((ev.loop_start_beats.to_float() - 4.0).abs() < 1e-9);
         assert!((ev.loop_end_beats.to_float() - 8.0).abs() < 1e-9);
+        // The same positions in seconds, at half a second per quarter.
+        assert!((ev.song_pos_seconds.to_float() - 4.0).abs() < 1e-6);
+        assert!((ev.loop_start_seconds.to_float() - 2.0).abs() < 1e-6);
+        assert!((ev.loop_end_seconds.to_float() - 4.0).abs() < 1e-6);
         assert_eq!(ev.time_signature_numerator, 4);
         assert_eq!(ev.time_signature_denominator, 4);
     }
@@ -430,6 +435,7 @@ mod tests {
         // The always-on capability flags are independent of transport state.
         assert!(stopped.flags.contains(TransportFlags::HAS_TEMPO));
         assert!(stopped.flags.contains(TransportFlags::HAS_BEATS_TIMELINE));
+        assert!(stopped.flags.contains(TransportFlags::HAS_SECONDS_TIMELINE));
         assert!(stopped.flags.contains(TransportFlags::HAS_TIME_SIGNATURE));
     }
 

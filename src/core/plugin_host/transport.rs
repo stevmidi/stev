@@ -15,6 +15,9 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU16, Ordering};
 
 use crate::core::time::{MICROSECONDS_PER_MINUTE, Meter, ticks_to_beats_f64};
 
+/// Microseconds in a second, for [`BlockTransport::seconds_at`].
+const MICROSECONDS_PER_SECOND: f64 = 1_000_000.0;
+
 /// The transport atomics the mixer reads (once per sub-block). All live in
 /// `SharedAtomics`; cloned in here so the audio thread never locks.
 pub(crate) struct TransportState {
@@ -76,6 +79,14 @@ impl BlockTransport {
     /// than the µs-per-quarter the app stores.
     pub(crate) fn bpm(&self) -> f64 {
         f64::from(MICROSECONDS_PER_MINUTE) / f64::from(self.tempo_us)
+    }
+
+    /// Where `tick` falls in seconds from the start of the arrangement. Exact:
+    /// a project has one tempo, so a quarter note always lasts `tempo_us`.
+    /// The formats that also count positions in time (VST3's
+    /// `projectTimeSamples`, CLAP's seconds timeline) read it.
+    pub(crate) fn seconds_at(&self, tick: i32) -> f64 {
+        ticks_to_beats_f64(tick) * f64::from(self.tempo_us) / MICROSECONDS_PER_SECOND
     }
 
     /// Zero-based bar the playhead is in, in the project's meter. Floors
@@ -143,6 +154,34 @@ mod tests {
         // 500_000 µs per quarter is the canonical 120 BPM.
         assert!((TransportState::for_test(500_000, 0).snapshot().bpm() - 120.0).abs() < 1e-9);
         assert!((TransportState::for_test(1_000_000, 0).snapshot().bpm() - 60.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn seconds_at_follows_the_tempo() {
+        // Eight quarters: four seconds at 120 BPM, eight at 60.
+        let tick = 8 * 960;
+        assert!(
+            (TransportState::for_test(500_000, 0)
+                .snapshot()
+                .seconds_at(tick)
+                - 4.0)
+                .abs()
+                < 1e-9
+        );
+        assert!(
+            (TransportState::for_test(1_000_000, 0)
+                .snapshot()
+                .seconds_at(tick)
+                - 8.0)
+                .abs()
+                < 1e-9
+        );
+    }
+
+    #[test]
+    fn seconds_at_is_negative_before_the_start() {
+        let snap = TransportState::for_test(500_000, 0).snapshot();
+        assert!((snap.seconds_at(-960) - -0.5).abs() < 1e-9);
     }
 
     #[test]

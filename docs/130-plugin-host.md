@@ -283,7 +283,9 @@ methods take a track's position and look the slot up in its `tracks` mirror
   `SharedAtomics` (`TransportState` in `mixer.rs`): tempo (exact, from the
   `tempo` µs-per-quarter atomic), playhead (`song_pos_beats` /`bar_number`,
   tick-granular — `playback_tick` only advances once per sequencer tick),
-  `IS_PLAYING`, the loop region as `IS_LOOP_ACTIVE` + `loop_*_beats`, and the
+  `IS_PLAYING`, the loop region as `IS_LOOP_ACTIVE` + `loop_*_beats`, the
+  playhead and loop bounds in seconds too (`HAS_SECONDS_TIMELINE`,
+  `BlockTransport::seconds_at`: exact, as a project has one tempo), and the
   project's meter (`time_signature_*`, with `bar_number` / `bar_start` in its
   bars; positions stay in quarter notes in every meter). So a plugin's
   tempo-synced arpeggiator / delay / LFO follows the sequencer and start/stop.
@@ -1071,9 +1073,11 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
   block offset 0, no worse than the pre-scheduling behavior. **Live keyboard
   events skip the delay entirely** (offset 0, lowest playing latency), so clip
   and live can sit up to ~5.3 ms apart from each other — an accepted tradeoff.
-- **Song position is tick-granular.** The `TransportEvent`'s `song_pos_beats` is
-  derived from `playback_tick`, which only advances once per sequencer tick, so
-  a plugin polling the playhead sees it step, not glide. `tempo` is exact.
+- **Song position is tick-granular.** The `TransportEvent`'s `song_pos_beats`
+  and `song_pos_seconds` (and VST3's `projectTimeMusic` and
+  `projectTimeSamples`) are derived from `playback_tick`, which only advances
+  once per sequencer tick, so a plugin polling the playhead sees it step, not
+  glide. `tempo` is exact.
 - **Only the main output port feeds the mix.** `engine::load` queries the
   plugin's full audio-port layout (`audio-ports` extension → `AudioIoLayout`)
   and `ClapVoice::new` allocates a buffer set that matches it — every input

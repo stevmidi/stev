@@ -39,7 +39,7 @@ use crate::models::knobs::ParamId;
 use super::component::process_mode;
 use super::enums::SAMPLE_32;
 use super::enums::state_flags::{
-    CYCLE_ACTIVE, PLAYING, PROJECT_TIME_MUSIC_VALID, TEMPO_VALID, TIME_SIG_VALID,
+    CONT_TIME_VALID, CYCLE_ACTIVE, PLAYING, PROJECT_TIME_MUSIC_VALID, TEMPO_VALID, TIME_SIG_VALID,
 };
 use super::events::{MidiMap, Translated, displaced_note_off, translate};
 use super::host::HostEventList;
@@ -213,7 +213,7 @@ impl InstrumentVoice for Vst3Voice {
         self.wake();
     }
 
-    fn render_block(&mut self, frames: usize, _steady: u64, transport: &BlockTransport) -> bool {
+    fn render_block(&mut self, frames: usize, steady: u64, transport: &BlockTransport) -> bool {
         self.bufs.prepare_outputs(frames);
 
         let Some(events) = self.events.to_com_ptr::<IEventList>() else {
@@ -234,7 +234,7 @@ impl InstrumentVoice for Vst3Voice {
         let mut out_buses = [EMPTY_BUS; MAX_BUSES];
         let num_inputs = fill_buses(&mut self.bufs.inputs, &mut in_ptrs, &mut in_buses);
         let num_outputs = fill_buses(&mut self.bufs.outputs, &mut out_ptrs, &mut out_buses);
-        let mut context = process_context(transport, self.setup.sample_rate);
+        let mut context = process_context(transport, self.setup.sample_rate, steady);
 
         let mut data = ProcessData {
             processMode: process_mode(self.setup.mode),
@@ -381,16 +381,20 @@ fn fill_buses(
 }
 
 /// Builds the VST3 transport context for a block, from the format-neutral
-/// snapshot the mixer took. 4/4 is assumed, matching the rest of the app.
+/// snapshot the mixer took, whose first frame is `steady` in the engine's
+/// sample timeline.
 ///
-/// `sample_rate` has no validity flag of its own — unlike every other field
-/// here, the spec treats it as always required, not something a plugin may
-/// only trust when a `state` bit says so. Leaving it zeroed (as `mem::zeroed`
-/// would) invites exactly the kind of internal divide-by-zero this host has
-/// hit: a plugin computing samples from musical time via the sample rate it
-/// was just handed.
-fn process_context(t: &BlockTransport, sample_rate: f64) -> ProcessContext {
-    let mut state = TEMPO_VALID | TIME_SIG_VALID | PROJECT_TIME_MUSIC_VALID;
+/// `sample_rate` and `projectTimeSamples` have no validity flag of their own —
+/// unlike every other field here, the spec treats them as always required,
+/// not something a plugin may only trust when a `state` bit says so. Leaving
+/// them zeroed (as `mem::zeroed` would) invites exactly the kind of internal
+/// divide-by-zero this host has hit with the rate: a plugin computing samples
+/// from musical time via the sample rate it was just handed. The playhead in
+/// samples follows `playback_tick`, so it steps per sequencer tick as
+/// `projectTimeMusic` does; `continousTimeSamples` (the SDK's spelling) is the
+/// engine's own clock, which only ever moves forward.
+fn process_context(t: &BlockTransport, sample_rate: f64, steady: u64) -> ProcessContext {
+    let mut state = TEMPO_VALID | TIME_SIG_VALID | PROJECT_TIME_MUSIC_VALID | CONT_TIME_VALID;
     if t.running {
         state |= PLAYING;
     }
@@ -403,6 +407,8 @@ fn process_context(t: &BlockTransport, sample_rate: f64) -> ProcessContext {
     let mut context: ProcessContext = unsafe { std::mem::zeroed() };
     context.state = state;
     context.sampleRate = sample_rate;
+    context.projectTimeSamples = (t.seconds_at(t.playback_tick) * sample_rate).round() as i64;
+    context.continousTimeSamples = steady as i64;
     context.projectTimeMusic = ticks_to_beats_f64(t.playback_tick);
     context.barPositionMusic = t.bar_start_beats();
     context.cycleStartMusic = ticks_to_beats_f64(t.region_start);
@@ -712,14 +718,35 @@ mod tests {
             region_start: PPQN * 4,
             region_end: PPQN * 8,
         };
-        let c = process_context(&t, 48_000.0);
+        let c = process_context(&t, 48_000.0, 0);
         assert!((c.tempo - 120.0).abs() < 1e-9);
         assert!((c.projectTimeMusic - 8.0).abs() < 1e-9);
+        // Eight quarters at 120 BPM: four seconds.
+        assert_eq!(c.projectTimeSamples, 4 * 48_000);
         assert!((c.barPositionMusic - 8.0).abs() < 1e-9);
         assert!((c.cycleStartMusic - 4.0).abs() < 1e-9);
         assert!((c.cycleEndMusic - 8.0).abs() < 1e-9);
         assert_eq!(c.timeSigNumerator, 4);
         assert_eq!(c.sampleRate, 48_000.0);
+    }
+
+    #[test]
+    fn the_continuous_clock_is_the_engine_sample_counter_running_or_not() {
+        // The engine's clock keeps counting while the transport is stopped
+        // and the playhead stands still.
+        let c = process_context(&stopped_transport(), 48_000.0, 123_456);
+        assert_eq!(c.continousTimeSamples, 123_456);
+    }
+
+    #[test]
+    fn the_playhead_in_samples_follows_the_tempo_and_rate() {
+        // One quarter at 60 BPM is a second: 44,100 samples at 44.1 kHz.
+        let t = BlockTransport {
+            tempo_us: 1_000_000,
+            playback_tick: PPQN,
+            ..stopped_transport()
+        };
+        assert_eq!(process_context(&t, 44_100.0, 0).projectTimeSamples, 44_100);
     }
 
     #[test]
@@ -734,7 +761,7 @@ mod tests {
             region_start: 0,
             region_end: PPQN * 8,
         };
-        let c = process_context(&t, 48_000.0);
+        let c = process_context(&t, 48_000.0, 0);
         assert_eq!(c.timeSigNumerator, 7);
         assert_eq!(c.timeSigDenominator, 8);
         assert!((c.barPositionMusic - 7.0).abs() < 1e-9);
@@ -743,13 +770,14 @@ mod tests {
     #[test]
     fn process_context_state_flags_follow_running_and_looping() {
         let base = stopped_transport();
-        let stopped = process_context(&base, 48_000.0);
+        let stopped = process_context(&base, 48_000.0, 0);
         assert_eq!(stopped.state & PLAYING, 0);
         assert_eq!(stopped.state & CYCLE_ACTIVE, 0);
         // The validity flags are unconditional — they say which fields we filled
         // in, not what the transport is doing.
         assert_ne!(stopped.state & TEMPO_VALID, 0);
         assert_ne!(stopped.state & PROJECT_TIME_MUSIC_VALID, 0);
+        assert_ne!(stopped.state & CONT_TIME_VALID, 0);
 
         let rolling = process_context(
             &BlockTransport {
@@ -758,6 +786,7 @@ mod tests {
                 ..base
             },
             48_000.0,
+            0,
         );
         assert_ne!(rolling.state & PLAYING, 0);
         assert_ne!(rolling.state & CYCLE_ACTIVE, 0);
