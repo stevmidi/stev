@@ -58,12 +58,13 @@ pub(crate) struct Sequencer {
     /// separate `rtrb` ring, tagged by `MidiInputForwarder` instead — `rtrb` is
     /// strict single-producer, unlike a `crossbeam_channel::Sender`, so the two
     /// feeds can't share one.
-    /// Elsewhere the consumer is dropped, so pushes here fill the ring once
-    /// and fail from then on. See `130-plugin-host.md`.
+    /// If the plugin host didn't start the consumer is dropped, so pushes here
+    /// fill the ring once and fail from then on. See `130-plugin-host.md`.
     pub(super) instrument_midi_tx: Producer<ClipInstrumentEvent>,
     /// The audio export's start and end marks to the plugin host's mixer
     /// (`audio_export.rs`), on their own `rtrb` ring beside the clip feed.
-    /// Elsewhere the consumer is dropped, as for `instrument_midi_tx`.
+    /// If the plugin host didn't start the consumer is dropped, as for
+    /// `instrument_midi_tx`.
     pub(super) export_mark_tx: Producer<ExportMark>,
     /// Which notes each instrument track's plugin currently has sounding, so
     /// [`release_instrument_notes`](Self::release_instrument_notes) can release

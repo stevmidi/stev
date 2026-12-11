@@ -1,7 +1,7 @@
 //! Loading one `.vst3` module and getting at its plugin factory.
 //!
 //! Every VST3 module exports `GetPluginFactory` (the class factory) and a pair
-//! of lifecycle calls. The loading itself is a bundle loaded
+//! of lifecycle calls. The loading itself is [`Library`]: a bundle loaded
 //! through `CFBundle`, with `bundleEntry` / `bundleExit`. Not a bare `dlopen`,
 //! because `bundleEntry` is *handed the `CFBundleRef`*: that is how a plugin
 //! locates its own resources (JUCE-based plugins in particular rely on it),

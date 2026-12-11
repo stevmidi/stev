@@ -1,7 +1,7 @@
-//! The modal screens — the settings modal, the plugin-restore overlay and the project dialogs (Save As, the
-//! unsaved-changes prompt) — overlays `Display` owns, each drawn over the view
-//! underneath. One file per modal; this file holds the shared modal-frame
-//! chrome.
+//! The modal screens — the settings modal, the plugin-restore overlay and the
+//! project dialogs (Save As, the unsaved-changes prompt) — overlays `Display`
+//! owns, each drawn over the view underneath. One file per modal; this file
+//! holds the shared modal-frame chrome.
 
 mod instrument_restore;
 mod project_dialog;

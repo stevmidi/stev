@@ -3,8 +3,7 @@
 //! can't drive anything, a parameter's name, default and value, setting it,
 //! what the plugin's own editor reports — a turn's start, which assigns an
 //! armed knob, and a turn of a knob's parameter, the hand's as a drag is —
-//! and playback's moves, which the editor is told. Plugins are hosted only
-//! where the plugin host is built; without it every track reads as having none.
+//! and playback's moves, which the editor is told.
 
 use crate::core::input_event::InputEvent;
 use crate::core::plugin_host::editor::ParameterGesture;

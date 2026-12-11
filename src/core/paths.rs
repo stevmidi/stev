@@ -1,8 +1,9 @@
 //! Where the app keeps things on disk: the user's library under Documents
 //! (`Stev/`, holding only user content — `Projects/`, `Templates/` and the
-//! audio export's `Exports/` today, sibling root folders for forks), app settings and the crash recovery copy (and the agent bridge's socket) in the platform config directory,
-//! rebuildable caches in the platform cache directory, and logs in the
-//! platform's logs folder. See `060-persistence.md`.
+//! audio export's `Exports/` today, sibling root folders for forks), app
+//! settings and the crash recovery copy (and the agent bridge's socket) in the
+//! platform config directory, rebuildable caches in the platform cache
+//! directory, and logs in the platform's logs folder. See `060-persistence.md`.
 
 use std::{fs, path::PathBuf};
 

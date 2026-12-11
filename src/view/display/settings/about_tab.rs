@@ -1,7 +1,6 @@
 //! The settings modal's About tab: its links (and the log file's), the
-//! textures of Stev's logo and the VST Compatible logo, and the
-//! update check's progress, which the frame steps
-//! (`Display::sync_update_check`). The app menu's About and Check for
+//! textures of Stev's logo and the VST Compatible logo, and the update
+//! check's progress, which the frame steps (`Display::sync_update_check`). The app menu's About and Check for
 //! Updates items open this tab (`view/appkit.rs`). Drawing and the hit-test
 //! are `rendering/modals/settings.rs`. See `030-ui-design.md` § Settings
 //! modal and `archive/330-macos-app.md` § The About tab.

@@ -1,18 +1,18 @@
-//! The browser side panel: a toggleable panel on the left, its width dragged
-//! by its right edge, with five categories. **Recent** lists the
-//! projects opened or saved most recently, from every folder
-//! (`archive/350-recent-projects.md`); a row opens and renames as the
-//! project's own row, and Delete takes it off the list, leaving the file.
-//! **Projects** holds the project
-//! folders under `paths::project_dir()`, each expandable to its `.stev`
-//! files, then the loose projects at the projects root. **Templates** lists
-//! the `.stev` files in `paths::templates_dir()`: Enter opens one as a new,
-//! untitled project (`archive/340-templates.md`); ⌘R renames one and Delete moves it
-//! to the Trash, as for a project. **Clips** lists the
-//! `.mid` files in the `Clips` folder, where a clip export lands: Enter or a
-//! drag imports one. **Plugins** lists every installed instrument plugin:
-//! Enter puts the selected one on the selected track, a drag onto a track puts it there. The panel replaced
-//! the ⌘O Project modal. `⌘⌥B` toggles it, `⌘O` shows it.
+//! The browser side panel: a toggleable panel on the left, its width dragged by
+//! its right edge, with five categories. **Recent** lists the projects opened
+//! or saved most recently, from every folder
+//! (`archive/350-recent-projects.md`); a row opens and renames as the project's
+//! own row, and Delete takes it off the list, leaving the file. **Projects**
+//! holds the project folders under `paths::project_dir()`, each expandable to
+//! its `.stev` files, then the loose projects at the projects root.
+//! **Templates** lists the `.stev` files in `paths::templates_dir()`: Enter
+//! opens one as a new, untitled project (`archive/340-templates.md`); ⌘R
+//! renames one and Delete moves it to the Trash, as for a project. **Clips**
+//! lists the `.mid` files in the `Clips` folder, where a clip export lands:
+//! Enter or a drag imports one. **Plugins** lists every installed instrument
+//! plugin: Enter puts the selected one on the selected track, a drag onto a
+//! track puts it there. The panel replaced the ⌘O Project modal. `⌘⌥B` toggles
+//! it, `⌘O` shows it.
 //!
 //! Its keyboard focus is view-local: while focused it takes the arrows,
 //! Enter, Delete/Backspace, Esc and the clipboard chords (⌘C copies a
