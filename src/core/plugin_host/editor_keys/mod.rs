@@ -29,14 +29,11 @@
 //! `130-plugin-host.md`; most plugins don't support it) owns its own native
 //! window, not an `EditorWindow`, so neither route reaches it.
 //!
-//! The queue, and waking the UI for it, are shared; the two routes are per-OS
-//! (`macos`, and `windows`, which has none until phase 3 of
-//! `630-windows-vst3-host.md` probes what Windows plugins pass up).
+//! The queue, and waking the UI for it, are here; the two routes are in
+//! `macos`.
 
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(target_os = "windows")]
-mod windows;
 
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
@@ -49,8 +46,6 @@ use crate::core::input_event::{InputEvent, KeyModifiers};
 pub(super) use macos::forward_unused_key;
 #[cfg(target_os = "macos")]
 use macos::install;
-#[cfg(target_os = "windows")]
-use windows::install;
 
 thread_local! {
     /// Key presses from editor windows, waiting for [`take_editor_keys`].

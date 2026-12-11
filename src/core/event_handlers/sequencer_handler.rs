@@ -789,7 +789,7 @@ mod tests {
         project_action(ProjectAction::Quit, false)
     }
 
-    /// ⌘/Ctrl+N, checked or (the prompt's Don't Save) not.
+    /// ⌘+N, checked or (the prompt's Don't Save) not.
     fn new_project(discard_changes: bool) -> SequencerCommand {
         project_action(ProjectAction::New, discard_changes)
     }

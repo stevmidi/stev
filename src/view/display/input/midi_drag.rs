@@ -9,7 +9,7 @@
 //! Panel.
 //!
 //! The windowing layer reports no pointer positions while the OS runs a file
-//! drag, so on macOS [`DragPointer`] reads the pointer from AppKit and
+//! drag, so [`DragPointer`] reads the pointer from AppKit and
 //! `Display::raw_input_hook` hands it to egui as an ordinary pointer move
 //! each frame the files hover.
 
@@ -176,24 +176,6 @@ impl DragPointer {
             self.view.bounds().size.height - point.y
         };
         Some(Pos2::new(point.x as f32 / zoom, y as f32 / zoom))
-    }
-}
-
-/// Off macOS there is no native pointer read: during a file drag the pointer
-/// is whatever the windowing layer reports (see `docs/260-porting.md` § Smoke test).
-#[cfg(not(target_os = "macos"))]
-pub(crate) struct DragPointer;
-
-#[cfg(not(target_os = "macos"))]
-impl DragPointer {
-    /// Always `None` off macOS.
-    pub(crate) fn from_window(_cc: &CreationContext<'_>) -> Option<Self> {
-        None
-    }
-
-    /// Never called: no holder exists off macOS.
-    fn pointer(&self, _zoom: f32) -> Option<Pos2> {
-        None
     }
 }
 

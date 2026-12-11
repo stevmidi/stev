@@ -305,7 +305,7 @@ impl EventHandlers {
                 // republishing.
                 self.publish_event_selection(sequencer);
 
-                // ⌘/Ctrl+D over the piano roll's duplicate span, or its undo
+                // ⌘+D over the piano roll's duplicate span, or its undo
                 // or redo: the cursor and span follow the copy, as Duplicate
                 // Clips' marquee does.
                 if let Some((start, end)) = duplicate_span {

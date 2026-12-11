@@ -37,55 +37,16 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # so `debug!` compiles away there; `fern` is the backend, the one new crate.
 log = { version = "0.4", features = ["release_max_level_info"] }
 fern = "0.7"
-# Built-in audio metronome click (all platforms). See core::audio_metronome.
+# Built-in audio metronome click. See core::audio_metronome.
 cpal = "0.18"
 # Realtime-safe SPSC ring buffer for the plugin host's audio-callback-side MIDI
-# feeds and command channel (macOS only, but the producer halves are held by
-# cross-platform Sequencer/MidiInputForwarder code). See core::plugin_host.
+# feeds and command channel; the producer halves are held by the Sequencer and
+# the MidiInputForwarder. See core::plugin_host.
 rtrb = "0.4"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# `default-features = false` above also drops eframe's window-system backends,
-# which Linux needs at least one of (macOS and Windows have only one, built in).
-# These are eframe's own default pair, so a plain `cargo build` works on Linux.
-eframe = { version = "0.36", default-features = false, features = [
-    "glow",
-    "x11",
-    "wayland",
-] }
-# `SCHED_FIFO` for the timing threads (`core::thread_priority`). Already in the
-# tree on Linux, so this pulls no new crates.
-libc = "0.2.189"
-
-[target.'cfg(target_os = "windows")'.dependencies]
-# MMCSS for the timing threads and the 1 ms system timer, and the plugin host
-# (`core::thread_priority`). This version is already in the tree via eframe
-# and dirs, so this pulls no new crates.
-windows-sys = { version = "0.61", features = [
-    "Win32_Foundation",
-    "Win32_Media",
-    "Win32_System_Threading",
-    # The plugin host (`docs/630-windows-vst3-host.md` decision 5): loading a
-    # module, COM, and the scan child's crash dialogs.
-    "Win32_System_LibraryLoader",
-    "Win32_System_Com",
-    "Win32_System_Ole",
-    "Win32_System_Diagnostics_Debug",
-    # The plugin editor's window, owned by eframe's and told the monitor's
-    # scale (decisions 16–18).
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_UI_HiDpi",
-    "Win32_Graphics_Gdi",
-] }
-# eframe's window, which owns the plugin editors' (`core::plugin_host::window`).
-# Already in the tree via eframe/winit, so this pulls no new crates.
-raw-window-handle = "0.6"
-
-# The plugin host's own crates, on the platforms that build it. Cargo's target
-# tables can't read the `plugin_host` cfg, so this OS list must match the one
-# in `build.rs` (`docs/630-windows-vst3-host.md` decision 3). Per-OS glue stays
-# in the `target_os` tables.
-[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+# macOS's own crates, the plugin host's among them (`build.rs` stops a build
+# for any other target).
+[target.'cfg(target_os = "macos")'.dependencies]
 # CLAP instrument hosting. See core::plugin_host::clap /
 # docs/130-plugin-host.md.
 clack-host = "0.2"
@@ -106,8 +67,6 @@ clack-extensions = { version = "0.2", features = [
 # layer, not the `clack-host` layer — the host itself is `core::plugin_host::vst3`.
 # See `docs/180-vst3-host.md`.
 vst3 = "0.3"
-
-[target.'cfg(target_os = "macos")'.dependencies]
 # The timing threads' time-constraint policy (`core::thread_priority`).
 mach2 = "0.7"
 # Native NSWindow for the (embedded) plugin editor, the app menu's Quit
@@ -167,6 +126,3 @@ objc2-core-audio = { version = "0.3", default-features = false, features = [
     "std",
     "AudioHardware",
 ] }
-
-[workspace.metadata.cross.target.aarch64-unknown-linux-gnu]
-image = "aarch64-unknown-linux-gnu:tmjorud"

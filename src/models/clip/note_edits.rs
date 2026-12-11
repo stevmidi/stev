@@ -345,7 +345,7 @@ impl Clip {
             .collect()
     }
 
-    /// `⌘/Ctrl+D` in the clip view: copies of the selected notes
+    /// `⌘+D` in the clip view: copies of the selected notes
     /// ([`note_copies`](Self::note_copies)) `shift` ticks later — the length
     /// of the time span a piano-roll marquee leaves, so the notes keep their
     /// place in it — or, with none, flush after the selection, the earliest

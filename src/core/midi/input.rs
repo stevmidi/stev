@@ -70,9 +70,7 @@ pub(crate) struct MidiInputForwarder {
     /// `rtrb::Producer` isn't `Clone`) purely so each reconnect in
     /// `forward_messages_to_named` can move a fresh handle into its callback
     /// closure. The lock is only ever taken on this MIDI-input thread — never
-    /// on the realtime audio thread that pops the other end. The consumer is
-    /// dropped on other platforms, so pushes there just fill the ring once
-    /// and fail from then on.
+    /// on the realtime audio thread that pops the other end.
     instrument_midi_tx: SharedInstrumentMidiProducer,
 
     // State
@@ -126,7 +124,7 @@ impl MidiInputForwarder {
     }
 
     /// Names of the available MIDI input ports, minus our own virtual endpoints,
-    /// with the virtual port first on Unix. For the settings modal.
+    /// with the virtual port first. For the settings modal.
     pub(crate) fn in_port_names() -> Vec<String> {
         let Ok(midi_in) = MidiInput::new("MIDI Input") else {
             return Vec::new();

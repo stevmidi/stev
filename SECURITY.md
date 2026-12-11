@@ -39,6 +39,5 @@ imported into Stev, the plugin scan cache, and incoming MIDI.
   Stev *hosts* plugins that a well-behaved plugin can trigger is in scope.
 - A plain crash from a malformed file with no further impact. It's still worth
   fixing, so report it as an ordinary [issue](https://github.com/stevmidi/stev/issues).
-- Linux and Windows builds, which are untested (see
-  [CONTRIBUTING.md](CONTRIBUTING.md#linux-and-windows)). Reports are welcome,
-  but fixes may be slow.
+- Forks, and builds for other platforms: Stev is a macOS app (see
+  [CONTRIBUTING.md](CONTRIBUTING.md#linux-and-windows)).

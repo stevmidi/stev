@@ -345,7 +345,7 @@ impl EventHandlers {
         self.send_lead_clip_changed_ui_event(sequencer.current_clip_view());
     }
 
-    /// `⌘/Ctrl+⇧+E`: writes the lead clip to a `.mid` in the `Clips` folder
+    /// `⌘+⇧+E`: writes the lead clip to a `.mid` in the `Clips` folder
     /// (a shown browser re-reads the tree) and says so in the footer — the
     /// file name, why nothing was exported, or the write error. Never silent.
     pub(super) fn export_clip_workflow(

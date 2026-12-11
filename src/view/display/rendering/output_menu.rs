@@ -61,7 +61,7 @@ pub(super) fn draw_hover_wash(painter: &Painter, rect: Rect) {
 impl Display {
     /// Paints `track_idx`'s output chip: `Ch 3` on a MIDI track, the plugin's
     /// name (cut short) on a plugin track — in italics when the plugin isn't
-    /// loaded (not installed, or off macOS). Trough-filled like an off S/M
+    /// loaded (not installed). Trough-filled like an off S/M
     /// button; the label brightens while its menu is open.
     pub(super) fn draw_output_chip(&self, painter: &Painter, track_idx: usize, chip: Rect) {
         let (label, italics) = match &self.tracks[track_idx].route {
@@ -205,8 +205,6 @@ impl Display {
         if let Some(loaded) = self.track_instrument(track_idx) {
             return loaded.entry.format.label();
         }
-        #[cfg(not(plugin_host))]
-        let _ = track_idx;
         "not loaded"
     }
 }

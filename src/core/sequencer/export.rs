@@ -1,4 +1,4 @@
-//! The MIDI clip export (`⌘/Ctrl+⇧+E`): which clip goes out, and its `.mid`
+//! The MIDI clip export (`⌘+⇧+E`): which clip goes out, and its `.mid`
 //! bytes. The file write and the footer message are the handler's
 //! (`060-persistence.md` § MIDI clip export).
 

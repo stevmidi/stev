@@ -78,21 +78,6 @@ fn install_roots(format: PluginFormat) -> Vec<PathBuf> {
     macos_install_roots(format.label(), std::env::var_os("HOME"))
 }
 
-/// The standard install roots for `format` on this OS: system-wide plus
-/// per-user. CLAP joins in phase 4 of `630-windows-vst3-host.md`; until then
-/// a Windows build lists no CLAP plugin.
-#[cfg(target_os = "windows")]
-fn install_roots(format: PluginFormat) -> Vec<PathBuf> {
-    match format {
-        PluginFormat::Vst3 => windows_install_roots(
-            format.label(),
-            std::env::var_os("COMMONPROGRAMFILES"),
-            std::env::var_os("LOCALAPPDATA"),
-        ),
-        PluginFormat::Clap => Vec::new(),
-    }
-}
-
 /// The macOS roots for a format's `subdir` under `Audio/Plug-Ins`, the
 /// format's [`label`](PluginFormat::label) (`CLAP`, `VST3`): `/Library/…`
 /// and, given the user's `home`, `~/Library/…`.
@@ -103,32 +88,6 @@ fn macos_install_roots(subdir: &str, home: Option<OsString>) -> Vec<PathBuf> {
         roots.push(
             PathBuf::from(home)
                 .join("Library/Audio/Plug-Ins")
-                .join(subdir),
-        );
-    }
-    roots
-}
-
-/// The Windows roots for a format's `subdir` (`VST3`, `CLAP`), from the
-/// environment as the spec gives them, never a hard-coded drive letter
-/// (`630` decision 11): `%COMMONPROGRAMFILES%\<subdir>`, where nearly every
-/// installer puts plugins, and the per-user
-/// `%LOCALAPPDATA%\Programs\Common\<subdir>`.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn windows_install_roots(
-    subdir: &str,
-    common_program_files: Option<OsString>,
-    local_app_data: Option<OsString>,
-) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    if let Some(common) = common_program_files {
-        roots.push(PathBuf::from(common).join(subdir));
-    }
-    if let Some(local) = local_app_data {
-        roots.push(
-            PathBuf::from(local)
-                .join("Programs")
-                .join("Common")
                 .join(subdir),
         );
     }
@@ -243,27 +202,6 @@ mod tests {
             ]
         );
         assert_eq!(macos_install_roots("VST3", None).len(), 1);
-    }
-
-    #[test]
-    fn windows_roots_come_from_the_environment() {
-        let roots = windows_install_roots(
-            "VST3",
-            Some(r"D:\Program Files\Common Files".into()),
-            Some(r"C:\Users\someone\AppData\Local".into()),
-        );
-        assert_eq!(
-            roots,
-            vec![
-                PathBuf::from(r"D:\Program Files\Common Files").join("VST3"),
-                PathBuf::from(r"C:\Users\someone\AppData\Local")
-                    .join("Programs")
-                    .join("Common")
-                    .join("VST3"),
-            ]
-        );
-        // A variable that isn't set adds no root, rather than a relative one.
-        assert!(windows_install_roots("VST3", None, None).is_empty());
     }
 
     #[test]

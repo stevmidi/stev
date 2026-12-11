@@ -16,7 +16,7 @@ use super::{CarveBuckets, detach, detached_clone};
 
 /// Pastes the session clipboard (see `sequencer/clipboard.rs`) at the cursor
 /// tick, Ableton-style. Each clipboard piece is re-anchored to the cursor and,
-/// when the clipboard carries a track anchor (plain `⌘/Ctrl+C`/`X`) and a
+/// when the clipboard carries a track anchor (plain `⌘+C`/`X`) and a
 /// track is selected, onto the selected track with the marquee's shape
 /// (`ClipClipboard::target_track`); otherwise it goes back on the absolute
 /// track it was copied from. Pieces that would land past the last track are
@@ -67,7 +67,7 @@ impl PasteLead {
 }
 
 impl PasteClipsEdit {
-    /// `⌘/Ctrl+V`: paste the session clipboard at the cursor tick, on the
+    /// `⌘+V`: paste the session clipboard at the cursor tick, on the
     /// selected track when the clipboard is track-anchored (`None` then
     /// with no selected track, the performance lane selected:
     /// `ClipClipboard::target_track`).
@@ -86,9 +86,9 @@ impl PasteClipsEdit {
     /// — its absolute source track unless the clipboard is track-anchored,
     /// which needs a `target_track` (`None` without one). Shared by `⌘V` (`from_sequencer`, real
     /// clipboard + cursor + selected track), `DuplicateTimeEdit`
-    /// (`Shift+⌘/Ctrl+D`, a throwaway `Sequencer::clipboard_snapshot` + the
+    /// (`Shift+⌘+D`, a throwaway `Sequencer::clipboard_snapshot` + the
     /// selection's `end` as anchor) and `DuplicateClipsEdit` (plain
-    /// `⌘/Ctrl+D`, a throwaway track-scoped `copy_range_to_clipboard` + the
+    /// `⌘+D`, a throwaway track-scoped `copy_range_to_clipboard` + the
     /// same anchor); both Duplicates' copies have no track anchor, so they
     /// stay on the source tracks regardless of the selection.
     pub(in crate::core::sequencer::edit) fn from_clipboard_at(

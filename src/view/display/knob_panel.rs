@@ -3,7 +3,7 @@
 //! of the clip view, under the track headers, each driving one parameter of
 //! the selected track's plugin. Mouse only — a turn never takes the
 //! keyboard. A vertical drag on a dial turns it (⇧ for fine steps) once it
-//! has moved past a small dead zone, a ⌘/Ctrl-click puts it back to the
+//! has moved past a small dead zone, a ⌘-click puts it back to the
 //! parameter's default: each new value goes straight to the plugin, its
 //! sound and its editor alike (`Display::set_knob_param_value`), and to the
 //! sequencer as a hand turn for the unsaved prompt
@@ -594,7 +594,7 @@ impl Display {
 
     /// A press in the knob panel selects the knob there on the press
     /// (`archive/400-parameter-knobs.md` decision 14), the panel taking the
-    /// keyboard, and on the dial starts its drag too; with ⌘/Ctrl a dial
+    /// keyboard, and on the dial starts its drag too; with ⌘ a dial
     /// instead goes back to its parameter's default, selecting nothing and
     /// starting no drag — the track header bars' reset gesture.
     pub(super) fn handle_knob_panel_click(&mut self, x: f32, y: f32, command: bool) {

@@ -1,5 +1,5 @@
 //! The `Display` drag state machines — one `begin_*` / `extend_*` pair per
-//! gesture: arranger time selection, event marquee, ⌘/Ctrl+drag velocity, note
+//! gesture: arranger time selection, event marquee, ⌘+drag velocity, note
 //! move / resize, clip edge resize, clip band move, track-header volume/pan.
 //! Each `Some`
 //! drag-state field doubles as the drag-active flag. See
@@ -52,7 +52,7 @@ impl Display {
     /// returns to *both* the tick and track anchor. A pure vertical drag
     /// (tick unchanged, track row moved) is kept as a real, zero-tick-width
     /// selection rather than collapsing — this is what lets a marquee select
-    /// "these tracks, at this instant" for `⌘/Ctrl+E` (Split) without also
+    /// "these tracks, at this instant" for `⌘+E` (Split) without also
     /// carving out a time range. The content-editing ops (`Delete`/`M`/
     /// `⌘C`/`⌘X`/`⌘D`) already guard `end <= start` at their own
     /// construction, so a zero-width range harmlessly no-ops there instead of
@@ -213,7 +213,7 @@ impl Display {
             .ok();
     }
 
-    /// Anchors a new ⌘/Ctrl+drag velocity gesture at the screen-space press
+    /// Anchors a new ⌘+drag velocity gesture at the screen-space press
     /// point. Called only once `MouseClicked` has already confirmed the
     /// modifier was held and `hit_id` is a real hit — this method just
     /// resolves the target set and stores the drag state.
@@ -264,7 +264,7 @@ impl Display {
     }
 
     /// Begins a note move / resize drag, decided at press time by
-    /// `note_hit_at` — a plain press on a note (⌘/Ctrl is the velocity drag):
+    /// `note_hit_at` — a plain press on a note (⌘ is the velocity drag):
     /// the body moves, an edge resizes. Targets follow
     /// [`drag_targets`](Self::drag_targets), like the velocity drag.
     ///
@@ -563,7 +563,7 @@ impl Display {
 
     /// Updates which part of a note (if any) is under the pointer, for the
     /// resize cursor on an edge, or the velocity cursor anywhere on it while
-    /// ⌘/Ctrl is held (read live at paint time, so pressing ⌘ with the
+    /// ⌘ is held (read live at paint time, so pressing ⌘ with the
     /// pointer still shows it at once). A no-op while a note drag is live;
     /// `None` outside the clip pane's grid and during the other clip-pane
     /// drags.
@@ -964,14 +964,14 @@ impl Display {
         });
     }
 
-    /// `⌘/Ctrl+←`/`→`: arms or extends a keyboard-driven marquee nudge, one grid
+    /// `⌘+←`/`→`: arms or extends a keyboard-driven marquee nudge, one grid
     /// step per press — the keyboard sibling of `begin_clip_move_drag` +
     /// `extend_clip_move_drag`, sharing the exact same `ClipMoveDrag` /ghost
     /// / `finish_clip_move_drag` machinery so the preview and commit are
     /// identical to a mouse drag. No-op when there's no real-tick-width
     /// marquee, or when a *mouse* drag already owns `clip_move_drag` (an
     /// unrelated in-progress band drag must not be stomped on by a stray
-    /// `⌘/Ctrl+←`/`→`).
+    /// `⌘+←`/`→`).
     ///
     /// The first press arms a new drag straight into `dragging: true` — a
     /// keypress is already a deliberate act, unlike a mouse press that could
@@ -1042,7 +1042,7 @@ impl Display {
     /// `extend_time_selection`). **Sends nothing** — the ghost is
     /// view-local until release.
     ///
-    /// A keyboard-armed drag (`via_keyboard`, `⌘/Ctrl+←`/`→`) is left alone: the
+    /// A keyboard-armed drag (`via_keyboard`, `⌘+←`/`→`) is left alone: the
     /// pointer only ever drives a drag the *button* started, and a nudge
     /// has no button held — it is armed straight into `dragging`, so without
     /// this guard the first stray pointer motion would skip the threshold
@@ -1358,7 +1358,7 @@ impl Display {
         self.in_pane(Pane::Arranger, |display| display.reveal_track(next_track));
     }
 
-    /// `⌘/Ctrl+A`: marquees every clip in the arranger at once — the
+    /// `⌘+A`: marquees every clip in the arranger at once — the
     /// selection becomes the hull of every clip shape on both axes (earliest
     /// start → latest end, lowest → highest track holding a clip), exactly
     /// the rect a mouse drag from the first clip's top-left corner to the
@@ -1397,7 +1397,7 @@ impl Display {
 
     /// Anchors a new track-header volume/pan drag. Called only once
     /// `MouseClicked` has confirmed the press landed on a bar (and was not a
-    /// ⌘/Ctrl-modified reset click). Records the parameter's value at press
+    /// ⌘-modified reset click). Records the parameter's value at press
     /// time so `extend_track_mix_drag` can recompute an absolute value each
     /// move rather than accumulating deltas — the drift rule every other
     /// extender follows. Arranger only.

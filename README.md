@@ -18,11 +18,9 @@ Website: [stevmidi.com](https://stevmidi.com)
 
 ![Stev: tracks of captured clips in the arranger, with the clip panel open on a synth part and its mod wheel curve](docs/images/arranger.png)
 
-> **Status:** 0.20.1. Developed and tested on macOS, with a prebuilt app from
-> 0.6.0 on ([Download](#download)). Windows 11 passes a hand smoke test and
-> its MIDI Out timing is measured; Linux builds in CI but is untested. Both are
-> MIDI Out only, with no plugin host, and build from source. Supporting them is
-> not planned, but [ports are welcome](CONTRIBUTING.md#linux-and-windows).
+> **Status:** 0.20.1. A macOS app, for Apple Silicon and Intel, with a
+> prebuilt app from 0.6.0 on ([Download](#download)). Linux and Windows are not
+> supported, and [forks are welcome](CONTRIBUTING.md#linux-and-windows).
 
 ## Download
 
@@ -99,7 +97,7 @@ Then:
    track or another (`↑` `↓`), and commit again.
 5. **`⌘Z`** undoes anything, a commit included.
 
-**`?`** shows every key on one page. On Linux and Windows, `⌘` is `Ctrl`.
+**`?`** shows every key on one page.
 
 ## Capture
 
@@ -128,14 +126,12 @@ the transport runs.
 Stev makes no sound of its own apart from the metronome (`K`). Each track sends
 its notes to one of two places:
 
-- **An instrument plugin** (macOS). Open the browser (`⌘⌥B`) and drag a CLAP or
+- **An instrument plugin**. Open the browser (`⌘⌥B`) and drag a CLAP or
   VST3 instrument from **Plugins** onto a track. `v` opens its editor.
 - **MIDI Out**, to a DAW or a hardware synth. Pick the output port under
   **Settings**; each track sends on its own channel, which the chip on its
-  header changes. On macOS and Linux, Stev also offers a virtual port,
-  `Virtual: Stev`, for routing into other apps without any hardware. Windows
-  can't create one, but [loopMIDI](docs/260-porting.md#windows-a-virtual-port-with-loopmidi)
-  provides the same.
+  header changes. Stev also offers a virtual port, `Virtual: Stev`, for
+  routing into other apps without any hardware.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/vst/VST_Compatible_Logo_Steinberg_negative.svg">
@@ -206,8 +202,8 @@ the [roadmap](docs/280-roadmap.md):
   velocity
 - more than 16 tracks, track reordering, track groups
 - control-surface or DAW sync (Mackie Control and the like)
-- Linux and Windows support, unless someone takes on a
-  [port](CONTRIBUTING.md#linux-and-windows)
+- Linux and Windows: Stev is a macOS app ([fork it](CONTRIBUTING.md#linux-and-windows)
+  to take it elsewhere)
 - VST2, ever: only VST3 and newer formats
 
 Forks that take it somewhere else are welcome.
@@ -219,9 +215,8 @@ cargo run --release
 ```
 
 The toolchain is pinned in `rust-toolchain.toml`, so `rustup` fetches the right
-version on the first build. On macOS you need the Xcode Command Line Tools; on
-Linux, the ALSA headers and `pkg-config` (`libasound2-dev pkg-config` on
-Debian/Ubuntu).
+version on the first build. You need macOS and the Xcode Command Line Tools;
+a build for any other platform stops with a line saying so.
 
 ## Working on the code
 

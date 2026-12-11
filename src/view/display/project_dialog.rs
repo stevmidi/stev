@@ -1,12 +1,12 @@
 //! The project dialogs, each centred over the canvas and holding the
 //! keyboard while open — every key, nothing falls through:
 //!
-//! - **Save As** (⌘/Ctrl+⇧+S, and ⌘/Ctrl+S on a project never saved): a name
+//! - **Save As** (⌘+⇧+S, and ⌘+S on a project never saved): a name
 //!   field, the open project's name (or [`UNTITLED`]) selected, and a
 //!   "Save in" dropdown for the destination folder (a click, or ↑/↓ or Space
 //!   while it has the keyboard, opens its list; Enter or a click picks, Esc
 //!   closes it), with a `+` beside it
-//!   (or the new-folder chord, ⌘/Ctrl+⇧+N) that turns the box into a field
+//!   (or the new-folder chord, ⌘+⇧+N) that turns the box into a field
 //!   for a new folder's name (Enter chooses it, Esc goes back; the folder is
 //!   made by the save, so a cancelled Save As leaves nothing on disk). Tab
 //!   moves the keyboard name → dropdown → `+` (Enter or Space presses it),
@@ -16,7 +16,7 @@
 //!   name there, makes it the open project and its folder the default one;
 //!   Esc cancels. Over another project of that name, Enter asks first (the
 //!   replace prompt, below).
-//! - **Save as template** (⌘/Ctrl+⌥+S, the browser's TEMPLATES `+`): Save
+//! - **Save as template** (⌘+⌥+S, the browser's TEMPLATES `+`): Save
 //!   As with `template` set — the same name field, but "Save in" is the
 //!   fixed text `Templates`, with no dropdown or `+`, so the name is the
 //!   only stop. Enter writes the open project into the templates folder
@@ -25,11 +25,11 @@
 //!   project keeps its name, its file and its unsaved state
 //!   (`archive/340-templates.md`).
 //! - **Unsaved changes**: asked for by the sequencer (`UiEvent::UnsavedChanges`)
-//!   when ⌘/Ctrl+N, opening a project from the browser or quitting would
+//!   when ⌘+N, opening a project from the browser or quitting would
 //!   throw away changes. ←/→ move the selection between its buttons (Save
 //!   to start with) and Enter presses the selected one; Save saves first (as
-//!   ⌘/Ctrl+S would — through Save As for a project never saved, the action
-//!   waiting on it). `D` (or ⌘/Ctrl+D) goes on without saving and Esc
+//!   ⌘+S would — through Save As for a project never saved, the action
+//!   waiting on it). `D` (or ⌘+D) goes on without saving and Esc
 //!   cancels, whatever is selected; each is also a button.
 //!
 //! - **Replace**: Save As's Enter on a name another project (or template)
@@ -767,7 +767,7 @@ impl Display {
         TextField::new(text)
     }
 
-    /// Opens Save as template (⌘/Ctrl+⌥+S, the TEMPLATES row's `+`) with
+    /// Opens Save as template (⌘+⌥+S, the TEMPLATES row's `+`) with
     /// the open project's name selected.
     pub(super) fn open_save_template(&mut self) {
         let save_as = SaveAs::new(self.save_as_name(), vec![None], 0, None, true);
@@ -861,7 +861,7 @@ impl Display {
     }
 
     /// Saves under the open project's name — or opens Save As for a project
-    /// never saved — then asks for `then`: ⌘/Ctrl+S (`None`), the prompt's
+    /// never saved — then asks for `then`: ⌘+S (`None`), the prompt's
     /// Save (its action).
     pub(super) fn save_project(&mut self, then: Option<ProjectAction>) {
         match self.project.open().cloned() {

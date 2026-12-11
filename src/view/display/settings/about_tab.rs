@@ -15,7 +15,6 @@ use egui::{ColorImage, Context, TextureHandle, TextureOptions, Vec2, vec2};
 use log::warn;
 
 use crate::core::logging::log_path;
-use crate::core::paths::logs_dir;
 use crate::core::update_check::{UpdateCheck, start_update_check};
 
 use crate::view::display::Display;
@@ -122,8 +121,7 @@ impl AboutLink {
             AboutLink::Website => "stevmidi.com",
             AboutLink::Repository => "github.com/stevmidi/stev",
             AboutLink::Release => "View the release",
-            AboutLink::Log if cfg!(target_os = "macos") => "Show log in Finder",
-            AboutLink::Log => "Show log folder",
+            AboutLink::Log => "Show log in Finder",
             AboutLink::AgentSetup => "Claude Desktop and other clients: see the README",
         }
     }
@@ -240,15 +238,9 @@ impl AboutTab {
     }
 }
 
-/// The platform's opener: hands a URL to the browser, or a folder to the
-/// file manager, and exits at once, so it is left to finish on its own.
-const OPENER: &str = if cfg!(target_os = "macos") {
-    "open"
-} else if cfg!(target_os = "windows") {
-    "explorer"
-} else {
-    "xdg-open"
-};
+/// macOS's opener: hands a URL to the browser, or a file to Finder, and
+/// exits at once, so it is left to finish on its own.
+const OPENER: &str = "open";
 
 /// Runs the opener with `args`.
 fn open_with(args: &[&OsStr]) {
@@ -257,14 +249,9 @@ fn open_with(args: &[&OsStr]) {
     }
 }
 
-/// Shows this run's log file: selected in a Finder window on macOS
-/// (`open -R`), its folder opened elsewhere.
+/// Shows this run's log file, selected in a Finder window (`open -R`).
 fn show_log() {
-    if cfg!(target_os = "macos") {
-        open_with(&[OsStr::new("-R"), log_path().as_os_str()]);
-    } else {
-        open_with(&[logs_dir().as_os_str()]);
-    }
+    open_with(&[OsStr::new("-R"), log_path().as_os_str()]);
 }
 
 impl Display {

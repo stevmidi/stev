@@ -363,7 +363,7 @@ pub(in crate::view::display) struct ShortcutRow {
     pub(in crate::view::display) category: &'static str,
     /// What the keys do.
     pub(in crate::view::display) label: &'static str,
-    /// The keys, spelled out for this platform ([`key_label`]); [`UNBOUND`]
+    /// The keys, spelled out ([`key_label`]); [`UNBOUND`]
     /// for a command with none, which the search then finds too.
     pub(in crate::view::display) keys: String,
     /// The command, or `None` for a key that is not one: listed, never
@@ -571,7 +571,7 @@ const FIXED: &[FixedGroup] = &[
     ),
 ];
 
-/// `?` with no ⌘/Ctrl or ⌥ — opens Settings on the Keyboard tab. Fixed, so
+/// `?` with no ⌘ or ⌥ — opens Settings on the Keyboard tab. Fixed, so
 /// the tab is always reachable. ⇧ is ignored: it is part of typing `?` on
 /// most layouts, and egui-winit reports the logical key, so this is `⇧/` on
 /// US layouts and `⇧+` on Nordic ones.
@@ -579,37 +579,25 @@ pub(in crate::view::display) fn is_keyboard_tab_key(key: Key, modifiers: KeyModi
     Chord::from_press(key, modifiers).opens_keyboard_tab()
 }
 
-/// `keys` as shown on this platform ([`key_label_for`]).
-fn key_label(keys: &str) -> String {
-    key_label_for(keys, cfg!(target_os = "macos"))
-}
-
-/// `keys` with its modifier glyphs spelled out: `⌘` as `Cmd+` on macOS and
-/// `Ctrl+` elsewhere, `⌥` as `Opt+` / `Alt+`, `⇧` as `Shift+`, `⌃` (macOS's
-/// Control) as `Ctrl+`. Spelled out on macOS too: the bundled fonts have no
-/// `⌥`, and a mix of glyphs and words reads worse than words.
+/// `keys` with its modifier glyphs spelled out: `⌘` as `Cmd+`, `⌥` as
+/// `Opt+`, `⇧` as `Shift+`, `⌃` (Control) as `Ctrl+`. Spelled out: the
+/// bundled fonts have no `⌥`, and a mix of glyphs and words reads worse than
+/// words.
 ///
-/// The two delete keys take the name printed on the keyboard: `⌫` is
-/// `Delete` on a Mac and `Backspace` elsewhere, `⌦` (forward delete, fn+⌫
-/// on a laptop) `Fwd Delete` on a Mac and `Delete` elsewhere.
-fn key_label_for(keys: &str, mac: bool) -> String {
+/// The two delete keys take the name printed on a Mac keyboard: `⌫` is
+/// `Delete`, `⌦` (forward delete, fn+⌫ on a laptop) `Fwd Delete`.
+fn key_label(keys: &str) -> String {
     let mut label = String::with_capacity(keys.len() + 8);
     let mut chars = keys.chars().peekable();
     while let Some(c) = chars.next() {
         let name = match c {
             '⌫' | '⌦' => {
-                label.push_str(match (c, mac) {
-                    ('⌫', true) => "Delete",
-                    ('⌫', false) => "Backspace",
-                    (_, true) => "Fwd Delete",
-                    (_, false) => "Delete",
-                });
+                label.push_str(if c == '⌫' { "Delete" } else { "Fwd Delete" });
                 continue;
             }
-            '⌘' if mac => "Cmd",
-            '⌘' | '⌃' => "Ctrl",
-            '⌥' if mac => "Opt",
-            '⌥' => "Alt",
+            '⌘' => "Cmd",
+            '⌃' => "Ctrl",
+            '⌥' => "Opt",
             '⇧' => "Shift",
             c => {
                 label.push(c);
@@ -626,38 +614,26 @@ fn key_label_for(keys: &str, mac: bool) -> String {
     label
 }
 
-/// `chord` as shown on this platform: `Cmd+Shift+Z`, `\`.
+/// `chord` as shown: `Cmd+Shift+Z`, `\`.
 pub(in crate::view::display) fn chord_label(chord: Chord) -> String {
-    chord_label_for(chord, cfg!(target_os = "macos"))
+    key_label(&chord_glyphs(chord))
 }
 
-/// [`chord_label`] for `mac` or not.
-fn chord_label_for(chord: Chord, mac: bool) -> String {
-    key_label_for(&chord_glyphs(chord), mac)
-}
-
-/// A command's `chords` as shown on this platform, two spaces apart:
-/// `\  /`. The tab's rows and the footer's hints.
+/// A command's `chords` as shown, two spaces apart: `\  /`. The tab's rows
+/// and the footer's hints. A forward-delete chord whose `⌫` twin is also
+/// bound is left out: `⌫` is the Mac's delete key and the pair is one key
+/// there, so Delete the selection reads `Delete`, not `Delete  Fwd Delete`.
 pub(in crate::view::display) fn chords_label(chords: &[Chord]) -> String {
-    chords_label_for(chords, cfg!(target_os = "macos"))
-}
-
-/// [`chords_label`] for `mac` or not. On a Mac a forward-delete chord whose
-/// `⌫` twin is also bound is left out: `⌫` is the Mac's delete key and the
-/// pair is one key there, so Delete the selection reads `Delete`, not
-/// `Delete  Fwd Delete`. Elsewhere they are two keys and both are listed.
-fn chords_label_for(chords: &[Chord], mac: bool) -> String {
     chords
         .iter()
         .filter(|&&chord| {
-            !(mac
-                && chord.key == Key::Delete
+            !(chord.key == Key::Delete
                 && chords.contains(&Chord {
                     key: Key::Backspace,
                     ..chord
                 }))
         })
-        .map(|&chord| chord_label_for(chord, mac))
+        .map(|&chord| chord_label(chord))
         .collect::<Vec<_>>()
         .join("  ")
 }
@@ -679,7 +655,7 @@ fn chord_glyphs(chord: Chord) -> String {
     glyphs.push_str(match chord.key {
         // egui's symbol is U+2212, a minus sign; the key prints a hyphen.
         Key::Minus => "-",
-        // Named per platform by `key_label_for`.
+        // Named by `key_label`.
         Key::Backspace => "⌫",
         Key::Delete => "⌦",
         key => key.symbol_or_name(),
@@ -848,8 +824,8 @@ mod tests {
 
     use super::{
         FIXED, KeyboardFocus, KeyboardTab, Recording, ShortcutLine, ShortcutRow, TabClick, TabKey,
-        TextField, chord_glyphs, chords_label_for, is_keyboard_tab_key, key_label_for,
-        recorded_chord, row_lines, scroll_to_show_line, shortcut_lines, shortcut_rows,
+        TextField, chord_glyphs, chords_label, is_keyboard_tab_key, key_label, recorded_chord,
+        row_lines, scroll_to_show_line, shortcut_lines, shortcut_rows,
     };
     use crate::core::input_event::{InputEvent, KeyModifiers};
     use crate::core::keymap::{ACTIONS, Action, Chord, Keymap};
@@ -862,7 +838,7 @@ mod tests {
         ctrl: false,
     };
 
-    /// ⌘/Ctrl held.
+    /// ⌘ held.
     const CMD: KeyModifiers = KeyModifiers {
         command: true,
         ..NONE
@@ -946,36 +922,28 @@ mod tests {
     }
 
     #[test]
-    fn modifier_glyphs_are_spelled_out_per_platform() {
-        assert_eq!(key_label_for("⌘⇧S", true), "Cmd+Shift+S");
-        assert_eq!(key_label_for("⌘⇧S", false), "Ctrl+Shift+S");
-        assert_eq!(key_label_for("⇧⌥←  →", true), "Shift+Opt+←  →");
-        assert_eq!(key_label_for("⌥Space", false), "Alt+Space");
-        assert_eq!(key_label_for("⌃M", true), "Ctrl+M");
-        assert_eq!(key_label_for("⇧ arrows", false), "Shift arrows");
-        assert_eq!(key_label_for("⌘ drag", true), "Cmd drag");
-        assert_eq!(key_label_for("Q", true), "Q");
-        assert_eq!(key_label_for("⌘⌫", true), "Cmd+Delete");
-        assert_eq!(key_label_for("⌘⌫", false), "Ctrl+Backspace");
-        assert_eq!(key_label_for("⌦", true), "Fwd Delete");
-        assert_eq!(key_label_for("⌦", false), "Delete");
+    fn modifier_glyphs_are_spelled_out() {
+        assert_eq!(key_label("⌘⇧S"), "Cmd+Shift+S");
+        assert_eq!(key_label("⇧⌥←  →"), "Shift+Opt+←  →");
+        assert_eq!(key_label("⌥Space"), "Opt+Space");
+        assert_eq!(key_label("⌃M"), "Ctrl+M");
+        assert_eq!(key_label("⇧ arrows"), "Shift arrows");
+        assert_eq!(key_label("⌘ drag"), "Cmd drag");
+        assert_eq!(key_label("Q"), "Q");
+        assert_eq!(key_label("⌘⌫"), "Cmd+Delete");
+        assert_eq!(key_label("⌦"), "Fwd Delete");
     }
 
-    /// On a Mac a `⌦`/`⌫` pair is one key, `Delete`; elsewhere both are
-    /// listed. A forward delete bound alone stays listed on a Mac.
+    /// A `⌦`/`⌫` pair is one key on a Mac, `Delete`. A forward delete bound
+    /// alone stays listed.
     #[test]
     fn a_delete_pair_is_one_key_on_a_mac() {
         let pair = [Chord::plain(Key::Delete), Chord::plain(Key::Backspace)];
-        assert_eq!(chords_label_for(&pair, true), "Delete");
-        assert_eq!(chords_label_for(&pair, false), "Delete  Backspace");
+        assert_eq!(chords_label(&pair), "Delete");
         let time = [Chord::cmd(Key::Delete), Chord::cmd(Key::Backspace)];
-        assert_eq!(chords_label_for(&time, true), "Cmd+Delete");
-        assert_eq!(
-            chords_label_for(&time, false),
-            "Ctrl+Delete  Ctrl+Backspace"
-        );
+        assert_eq!(chords_label(&time), "Cmd+Delete");
         let forward = [Chord::cmd(Key::Delete)];
-        assert_eq!(chords_label_for(&forward, true), "Cmd+Fwd Delete");
+        assert_eq!(chords_label(&forward), "Cmd+Fwd Delete");
     }
 
     #[test]
@@ -987,7 +955,7 @@ mod tests {
             shift: true,
             ctrl: false,
         };
-        assert_eq!(key_label_for(&chord_glyphs(redo), true), "Cmd+Shift+Z");
+        assert_eq!(key_label(&chord_glyphs(redo)), "Cmd+Shift+Z");
         let stretch = Chord {
             key: Key::Minus,
             command: false,
@@ -995,7 +963,7 @@ mod tests {
             shift: false,
             ctrl: false,
         };
-        assert_eq!(key_label_for(&chord_glyphs(stretch), false), "Alt+-");
+        assert_eq!(key_label(&chord_glyphs(stretch)), "Opt+-");
         let commit = Chord {
             key: Key::Backslash,
             command: false,
@@ -1090,10 +1058,7 @@ mod tests {
 
     #[test]
     fn the_search_matches_the_label_or_the_keys_case_blind() {
-        #[cfg(target_os = "macos")]
         let by_keys = "cmd+l";
-        #[cfg(not(target_os = "macos"))]
-        let by_keys = "ctrl+l";
         for query in ["loop", "LOOP", by_keys] {
             let lines = lines(query);
             assert!(

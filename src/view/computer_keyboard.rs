@@ -1,6 +1,6 @@
 //! The computer keyboard: the letter rows played as a piano, the common DAW
 //! "computer MIDI keyboard" (Ableton's layout), for a machine with no MIDI
-//! keyboard attached. Toggled by `⌘/Ctrl+K` or the header's keyboard chip.
+//! keyboard attached. Toggled by `⌘+K` or the header's keyboard chip.
 //!
 //! While it is on, the note keys below are taken by physical position (the
 //! key's place on a US layout, whatever the active layout prints on it), so
@@ -92,7 +92,7 @@ fn key_role(key: Key) -> Option<KeyRole> {
 
 /// The physical key of an egui key event the keyboard takes while it is on,
 /// `None` for one that goes on to the usual bindings. A press is taken
-/// plain or with Shift; with ⌘/Ctrl or ⌥ it stays a chord (`⌘Z` is still
+/// plain or with Shift; with ⌘ or ⌥ it stays a chord (`⌘Z` is still
 /// undo). A release is taken whatever the modifiers, so a key let go while
 /// ⌘ is down still ends its note.
 pub(crate) fn takes_key_event(
@@ -111,7 +111,7 @@ pub(crate) fn is_note_key_press(key: Key, modifiers: KeyModifiers) -> bool {
 }
 
 /// Whether a press of a layout key with `modifiers` plays: plain or with
-/// Shift; with ⌘/Ctrl, ⌃ or ⌥ it stays a chord.
+/// Shift; with ⌘, ⌃ or ⌥ it stays a chord.
 fn plays_with(modifiers: KeyModifiers) -> bool {
     !(modifiers.command || modifiers.ctrl || modifiers.alt)
 }

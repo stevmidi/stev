@@ -74,20 +74,14 @@ const FAILED_OPEN_RETRY: Duration = Duration::from_secs(5);
 ///   is what stops a quiet block from engaging anyone. See
 ///   [`topology`](super::topology).
 /// - **`MAX_TRACKS - 1`** — the only source with per-item-independent work is
-///   the macOS instrument mixer, one item per instrument track, so no more helpers can
+///   the instrument mixer, one item per instrument track, so no more helpers can
 ///   ever be used.
-/// - **0 off macOS** — nothing to parallelise there, so the pool stays empty
-///   rather than parking threads that would never run.
 fn worker_thread_count() -> usize {
-    if !cfg!(plugin_host) {
-        return 0;
-    }
     max_dsp_threads().saturating_sub(1).min(MAX_TRACKS - 1)
 }
 
-/// Handle to the running engine, kept by `main`. `add_source` is only used
-/// where a second source is added at runtime — currently macOS (the plugin
-/// host).
+/// Handle to the running engine, kept by `main`. `add_source` is used where
+/// a second source is added at runtime: the plugin host.
 pub(crate) struct EngineHandle {
     /// The running stream's rate, measured buffer and latency: the plugin
     /// host builds its plugin processors at the rate, the audio export
@@ -100,7 +94,7 @@ pub(crate) struct EngineHandle {
     /// Where the Audio tab sends the user's choices.
     pub(crate) control: AudioControl,
     /// Ring for handing a new [`AudioSource`] to the running mixer (the
-    /// instrument mixer, on macOS).
+    /// instrument mixer).
     add_source_tx: Producer<Box<dyn AudioSource>>,
 }
 
@@ -1318,15 +1312,11 @@ mod tests {
             workers < MAX_TRACKS,
             "{workers} workers cannot all be used with {MAX_TRACKS} tracks"
         );
-        if cfg!(plugin_host) {
-            let threads = max_dsp_threads();
-            assert!(
-                workers < threads,
-                "{workers} workers of a {threads}-thread ceiling leaves none for the callback"
-            );
-        } else {
-            assert_eq!(workers, 0, "no source parallelises off macOS");
-        }
+        let threads = max_dsp_threads();
+        assert!(
+            workers < threads,
+            "{workers} workers of a {threads}-thread ceiling leaves none for the callback"
+        );
     }
 
     fn opened(name: &str, sample_rate: u32) -> RunningAudio {

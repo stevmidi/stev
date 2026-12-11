@@ -532,7 +532,7 @@ impl EventHandlers {
         self.record_edit(sequencer, undo_record, edit);
     }
 
-    /// Cut (`Shift+⌘/Ctrl+X`): fill the session clipboard exactly like
+    /// Cut (`Shift+⌘+X`): fill the session clipboard exactly like
     /// `CopyClips` (non-undoable), then carve
     /// `[start, end)` out across all tracks (`DeleteInRangeEdit`, the same
     /// carve `Delete`/`Backspace` use) so undo restores it. Marquee-only,
@@ -555,8 +555,8 @@ impl EventHandlers {
         );
     }
 
-    /// Cut, scoped to the marquee rectangle — the plain `⌘/Ctrl+X` binding
-    /// (distinct from `cut_clips_workflow`, `Shift+⌘/Ctrl+X`'s all-track
+    /// Cut, scoped to the marquee rectangle — the plain `⌘+X` binding
+    /// (distinct from `cut_clips_workflow`, `Shift+⌘+X`'s all-track
     /// sibling that bypasses the marquee's track range). Same copy-then-delete
     /// shape, the delete being `delete_rect_workflow` — exactly what
     /// `Delete`/`Backspace` do. Marquee-only, no selected-clip fallback.
@@ -581,7 +581,7 @@ impl EventHandlers {
     }
 
     /// After a copy fills the clip or note clipboard, prime the OS text
-    /// clipboard with `CLIP_CLIPBOARD_SENTINEL` so the next ⌘/Ctrl+V reliably
+    /// clipboard with `CLIP_CLIPBOARD_SENTINEL` so the next ⌘+V reliably
     /// fires `egui::Event::Paste` (egui-winit only emits it when the OS
     /// clipboard holds non-empty text). The real payload stays in memory. Same
     /// cross-thread wake pattern as `110-performance-lane.md`.

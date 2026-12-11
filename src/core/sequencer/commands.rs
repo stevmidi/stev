@@ -69,7 +69,7 @@ pub(crate) enum SequencerCommand {
     /// over the marquee's tick range on every track it spans when
     /// `time_bounds` has one, otherwise one bar from the cursor on the
     /// selected track. A no-op when any of them would overlap a clip (all or
-    /// nothing, as in Ableton). Backs `⇧⌘/Ctrl+M` in the Arranger.
+    /// nothing, as in Ableton). Backs `⇧⌘+M` in the Arranger.
     InsertEmptyClip {
         /// The marquee selection, or `None` for one bar at the cursor.
         time_bounds: Option<TimeSelectionRect>,
@@ -90,7 +90,7 @@ pub(crate) enum SequencerCommand {
     /// tick range and actually contains the cursor; `None` splits just the
     /// selected clip, no-op if nothing is selected or the cursor isn't
     /// strictly inside it — the one remaining range-or-selected-clip
-    /// binding. Backs `⌘/Ctrl+E`.
+    /// binding. Backs `⌘+E`.
     SplitClips {
         /// The marquee selection, or `None` to fall back to the selected clip.
         time_bounds: Option<TimeSelectionRect>,
@@ -118,7 +118,7 @@ pub(crate) enum SequencerCommand {
         /// End tick of the range.
         end: i32,
     },
-    /// Ableton-style "Duplicate Time" — the **Shift+⌘/Ctrl+D** global form:
+    /// Ableton-style "Duplicate Time" — the **Shift+⌘+D** global form:
     /// inserts `end - start` ticks of empty time at `end` — pushing every
     /// clip at or after `end` right on every track, splitting any straddler
     /// (`InsertSilenceEdit`) — then drops a copy of the `[start, end)` slice
@@ -133,7 +133,7 @@ pub(crate) enum SequencerCommand {
         /// End tick of the range.
         end: i32,
     },
-    /// Plain **⌘/Ctrl+D** — "Duplicate Clips" (`DuplicateClipsEdit`, a
+    /// Plain **⌘+D** — "Duplicate Clips" (`DuplicateClipsEdit`, a
     /// `PasteClipsEdit` anchored at the marquee's `end`): pastes the
     /// `[start, end)` slice of every overlapping clip on the marqueed tracks
     /// at `original + width`, carving out whatever already sits in the
@@ -146,7 +146,7 @@ pub(crate) enum SequencerCommand {
         /// The marquee selection driving the track/tick span duplicated.
         rect: TimeSelectionRect,
     },
-    /// **⌘/Ctrl+J** — "Merge Clips" (`PasteClipsEdit::merging`, Ableton's
+    /// **⌘+J** — "Merge Clips" (`PasteClipsEdit::merging`, Ableton's
     /// Consolidate): bakes the marquee into one clip per marqueed track,
     /// spanning exactly its tick range, carving what it replaces.
     /// Marquee-only: no selected-clip fallback. No-ops if the marquee
@@ -158,7 +158,7 @@ pub(crate) enum SequencerCommand {
     /// Copies the portion of every clip on every track intersecting the time
     /// selection into the session clipboard (see `sequencer/clipboard.rs`).
     /// Bypasses the marquee's track range — always every track
-    /// (`Shift+⌘/Ctrl+C`). Marquee-only, like `RemoveClips`: there is no
+    /// (`Shift+⌘+C`). Marquee-only, like `RemoveClips`: there is no
     /// selected-clip fallback, the view never sends this without a time
     /// selection. Not undoable — copying is not a data mutation.
     CopyClips {
@@ -170,7 +170,7 @@ pub(crate) enum SequencerCommand {
     /// Cut: copies the time selection into the session clipboard exactly like
     /// `CopyClips` with `Some` bounds, then carves `[start, end)` out across
     /// all tracks (`DeleteInRangeEdit`). Bypasses the marquee's track range,
-    /// like `CopyClips` (`Shift+⌘/Ctrl+X`). Marquee-only, like `RemoveClips`:
+    /// like `CopyClips` (`Shift+⌘+X`). Marquee-only, like `RemoveClips`:
     /// there is no selected-clip fallback, the view never sends this without
     /// a time selection. The clipboard fill is not undoable; the deletion is.
     CutClips {
@@ -179,20 +179,20 @@ pub(crate) enum SequencerCommand {
         /// Grid-snapped, normalized time selection end tick (exclusive).
         end: i32,
     },
-    /// Plain `⌘/Ctrl+C`: copies the tick-range intersection of every clip on
+    /// Plain `⌘+C`: copies the tick-range intersection of every clip on
     /// the marqueed tracks into the session clipboard (see
     /// `sequencer/clipboard.rs::copy_clips_scoped_to_clipboard`). Distinct
-    /// from `CopyClips` (`Shift+⌘/Ctrl+C`), which always spans every track
+    /// from `CopyClips` (`Shift+⌘+C`), which always spans every track
     /// regardless of the marquee. Marquee-only, like `RemoveClips`: no
     /// selected-clip fallback. Not undoable.
     CopyClipsScoped {
         /// The marquee selection.
         rect: TimeSelectionRect,
     },
-    /// Plain `⌘/Ctrl+X`: copies exactly like `CopyClipsScoped`, then carves
+    /// Plain `⌘+X`: copies exactly like `CopyClipsScoped`, then carves
     /// the marquee rectangle out of the marqueed tracks
     /// (`DeleteInRangeEdit::from_track_span`, the exact edit `RemoveClips`
-    /// uses). Distinct from `CutClips` (`Shift+⌘/Ctrl+X`), which always
+    /// uses). Distinct from `CutClips` (`Shift+⌘+X`), which always
     /// carves across every track. Marquee-only, like `RemoveClips`: no
     /// selected-clip fallback. The clipboard fill is not undoable; the
     /// deletion is.
@@ -278,14 +278,14 @@ pub(crate) enum SequencerCommand {
         /// `None` lays the copies flush after the selection.
         span: Option<(i32, i32)>,
     },
-    /// `⌘/Ctrl+C` in the clip view: copies the selected notes into the note
+    /// `⌘+C` in the clip view: copies the selected notes into the note
     /// clipboard (see `sequencer/clipboard.rs`). A no-op with nothing
     /// selected. Not undoable — copying is not a data mutation.
     CopyNotes,
-    /// `⌘/Ctrl+X` in the clip view: `CopyNotes`, then deletes the selected
+    /// `⌘+X` in the clip view: `CopyNotes`, then deletes the selected
     /// notes (`DeleteSelectedEventsEdit`, undoable).
     CutNotes,
-    /// `⌘/Ctrl+V` in the clip view: pastes the note clipboard into the lead
+    /// `⌘+V` in the clip view: pastes the note clipboard into the lead
     /// clip with its earliest note at the clip cursor (`InsertNotesEdit`,
     /// undoable).
     PasteNotes,
@@ -336,7 +336,7 @@ pub(crate) enum SequencerCommand {
     /// Drop the whole event selection, and publish the empty selection
     /// (`SharedAtomics::has_event_selection`).
     ClearEventSelection,
-    /// ⌘/Ctrl+drag velocity gesture: nudges the velocity of exactly
+    /// ⌘+drag velocity gesture: nudges the velocity of exactly
     /// `event_ids` (not necessarily the current selection — see
     /// `Display::begin_velocity_drag`) by a relative amount. Sent
     /// continuously while the drag is in progress; `drag_id` lets the undo

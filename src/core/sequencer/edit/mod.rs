@@ -68,7 +68,7 @@ pub(crate) use undo_step::{StepOutput, UndoStep, ViewSnapshot, top_step};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PasteLead {
     /// The pasted clip under the cursor on the selected track, if any — the
-    /// cursor rule `⌘/Ctrl+V` and Paste Time share with a split.
+    /// cursor rule `⌘+V` and Paste Time share with a split.
     CursorRule,
     /// This clip, wherever the cursor sits (Merge Clips: the merged clip on
     /// the selected track, or the lead it already had).
@@ -183,7 +183,7 @@ pub(crate) enum EditResult {
     /// cleared whole. Nothing shifts — a gap is left. Carries selection
     /// context (`selected_track_idx`/`selected_clip_id`) in case the selected
     /// clip was cleared. `DeleteInRangeEdit::from_track_span` also produces
-    /// this — the plain `⌘/Ctrl+X` marquee-scoped carve is the exact same
+    /// this — the plain `⌘+X` marquee-scoped carve is the exact same
     /// edit type, just constructed with a narrower track range.
     RangeDeleted {
         /// Existing clips whose bounds changed (ids kept).
@@ -259,7 +259,7 @@ pub(crate) enum EditResult {
         /// The pasted clips being removed again (undo).
         unpasted: Vec<ClipMetadata>,
     },
-    /// Forward direction of plain `⌘/Ctrl+D` "Duplicate Clips"
+    /// Forward direction of plain `⌘+D` "Duplicate Clips"
     /// (`DuplicateClipsEdit`): exactly `ClipsPasted`'s buckets — it *is* a
     /// `PasteClipsEdit` anchored at the marquee's `end` — plus
     /// `new_selection`, the marquee slid right by its own width, which the
@@ -360,14 +360,14 @@ pub(crate) enum EditResult {
         /// Range-delete: clips cleared whole.
         carve_removed: Vec<ClipMetadata>,
     },
-    /// Forward direction of `Shift+⌘/Ctrl+D` "Duplicate Time" (`DuplicateTimeEdit`):
+    /// Forward direction of `Shift+⌘+D` "Duplicate Time" (`DuplicateTimeEdit`):
     /// `shifted`/`split_updated`/`split_added` are the `InsertSilenceEdit` half
     /// (clips pushed right / split to open the gap at the selection end),
     /// `pasted` is the `PasteClipsEdit` half (the copied slice dropped into the
     /// freed span — its carve buckets are always empty because the gap is
     /// pre-cleared). `new_selection` is the range the Arranger time selection
-    /// should advance to so repeated `Shift+⌘/Ctrl+D` chains down the timeline;
-    /// `None` for `Shift+⌘/Ctrl+V` "Paste Time" (the same edit, built by
+    /// should advance to so repeated `Shift+⌘+D` chains down the timeline;
+    /// `None` for `Shift+⌘+V` "Paste Time" (the same edit, built by
     /// `DuplicateTimeEdit::pasting`), which leaves the marquee alone.
     TimeDuplicated {
         /// Clips moved wholesale along the timeline.
@@ -458,7 +458,7 @@ pub(crate) enum EditResult {
         /// `UiEvent::CaptureInserted` so the piano roll re-frames if the take
         /// landed out of view.
         inserted_take: Option<(u8, u8)>,
-        /// The piano roll's duplicate span `(start, end)` after a `⌘/Ctrl+D`
+        /// The piano roll's duplicate span `(start, end)` after a `⌘+D`
         /// over one (`InsertNotesEdit::duplicating_selection`): moved on to
         /// cover the copy on edit and redo, the original on undo; `None` for
         /// every other edit. The handler puts the clip cursor on its start
@@ -658,7 +658,7 @@ macro_rules! sequencer_edit_dispatch {
 
             // `DragEventsVelocity`, `ResizeClip`, `DragNotes` and `SetTempo`
             // are hardcoded here rather than expressed generically because
-            // they're the only edits that ever want to merge: the ⌘/Ctrl+drag
+            // they're the only edits that ever want to merge: the ⌘+drag
             // velocity gesture, the clip edge drag, the piano roll's note drag
             // and the BPM chip drag send one edit per `MouseMoved` (tap tempo
             // one per tap), and without merging each of those would become its

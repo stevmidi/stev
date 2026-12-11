@@ -21,8 +21,8 @@
 //! - `events.rs` — the event list: add / playback stepping (`tick`/`seek`) /
 //!   restore / crop / trim / sort.
 //! - `import.rs` — a clip from a MIDI file's events (the MIDI clip import).
-//! - `merge.rs` — baking clips into what they play (Merge Clips, `⌘/Ctrl+J`;
-//!   the MIDI clip export, `⌘/Ctrl+⇧+E`).
+//! - `merge.rs` — baking clips into what they play (Merge Clips, `⌘+J`;
+//!   the MIDI clip export, `⌘+⇧+E`).
 //! - `edits.rs` — in-place edits of the selected events (nudge time / length,
 //!   transpose, velocity, delete, duplicate).
 //! - `note_edits.rs` — the piano roll's mouse edits by explicit id: insert a

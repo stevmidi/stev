@@ -1,4 +1,4 @@
-# The build gate from AGENTS.md, on macOS, Linux and Windows. Design and the
+# The build gate from AGENTS.md, on macOS (Apple Silicon). Design and the
 # reasons behind it: docs/000-architecture.md § CI.
 name: CI
 
@@ -44,17 +44,12 @@ env:
 
 jobs:
   gate:
-    name: Build gate (${{ matrix.os }})
-    strategy:
-      # Let every platform finish, so one run shows all that's broken.
-      fail-fast: false
-      matrix:
-        # Pinned like the toolchain: a `-latest` label moves to a new OS on
-        # GitHub's schedule and can fail CI on a day nothing changed. Bump these
-        # on purpose when GitHub announces a retirement. ubuntu-24.04 matches
-        # the live USB used for the Linux smoke test; macos-26 is Apple Silicon.
-        os: [ubuntu-24.04, windows-2025, macos-26]
-    runs-on: ${{ matrix.os }}
+    name: Build gate
+    # Pinned like the toolchain: a `-latest` label moves to a new OS on
+    # GitHub's schedule and can fail CI on a day nothing changed. Bump it on
+    # purpose when GitHub announces a retirement. macos-26 is Apple Silicon;
+    # Intel is checked by hand (docs/640-macos-only.md decision 1).
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
 
@@ -62,16 +57,9 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
-      # ALSA headers, for cpal (audio) and midir (MIDI).
-      - name: Install Linux packages
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
-
       - uses: Swatinem/rust-cache@v2
 
-      # Formatting is the same on every platform, so it runs once.
       - name: cargo fmt --check
-        if: runner.os == 'Linux'
         run: cargo fmt --check
 
       - name: cargo check

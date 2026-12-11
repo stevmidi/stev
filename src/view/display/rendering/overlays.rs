@@ -677,7 +677,7 @@ impl Display {
     /// marker regardless of which track(s) it spans (see `030-ui-design.md`).
     /// This is what lets a purely vertical marquee drag (same tick, several
     /// tracks) read as "these tracks, at this instant" — the multi-track
-    /// operand `⌘/Ctrl+E` (Split) then acts on.
+    /// operand `⌘+E` (Split) then acts on.
     ///
     /// Hidden once the marquee gains real tick width
     /// (`time_selection.has_tick_range()`): the marquee's own tint already

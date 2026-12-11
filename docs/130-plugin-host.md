@@ -2,16 +2,10 @@
 
 `src/core/plugin_host/` is the host for **instrument** plugins: one
 plugin per sequencer track, chosen from the browser panel's Plugins category, each with its own
-editor window. It is built on macOS and Windows: everything in the module,
-and everything outside it that exists because of it, is behind
-`#[cfg(plugin_host)]`, which `build.rs` sets on those two (`080` § Platform
-guards); Linux compiles with the MIDI-feed receivers dropped. Windows is being
-ported (`630-windows-vst3-host.md`): VST3 instruments load and play there
-(phase 1, hand-tested) and open their editors (phase 2, not yet
-hand-tested), editor keys
-follow in phase 3, CLAP in phase 4. The per-OS glue is in `window/`, `editor_keys/`,
-`vst3/module/` and `vst3/child/`; where this file says macOS, it describes
-macOS's glue.
+editor window. The AppKit glue is in `window/`, `editor_keys/`,
+`vst3/module/` and `vst3/child/`. The module and what exists because of it
+are still behind `#[cfg(plugin_host)]`, which `build.rs` sets on every build
+until phase 2 of `640-macos-only.md` removes it (`080` § One platform).
 
 ## Format-agnostic core, one submodule per format
 
@@ -141,7 +135,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
      mix, in track order. It also **meters** each slot: the block's peak and
      mean square per channel of the *gained* samples (after fader, pan and
      mute, so the meter matches what is heard), stepped through
-     `MeterBallistics` (`plugin_host::meter`, macOS-only like the mixer: instant-attack peak falling
+     `MeterBallistics` (`plugin_host::meter`: instant-attack peak falling
      `PEAK_FALL_DB_PER_S` 20 dB/s, RMS averaged over 300 ms, a peak hold of
      1.5 s that then falls at the same rate) and published to
      `TrackMixAtomics::audio_level`. An empty slot, a sleeping voice and a
@@ -376,8 +370,8 @@ methods take a track's position and look the slot up in its `tracks` mirror
 | `export_writer.rs` | The `"audio-export"` thread: `start_export_writer`, `ExportWriter::write` (one `WavWriter` per stem plus `Mix.wav`, the engine asked to render the run offline, the rings drained every 5 ms until the mixer has ended that export's id, then `SequencerCommand::AudioExportWritten`), progress into `AudioExportAtomics::written_ms`, `stop_reason` (3 s with nothing from the mixer once the render has begun, 20 s for it to begin, then `ExportShared::give_up`). `ExportRender` is the run as the engine renders it (`audio::OfflineRun`): `advance` sends the `"sequencer"` thread an `ExportStep` and waits for its answer, `is_done` reads the mixer's end. A failed file stops being written but its ring is still drained. It never removes files: a cancelled or stopped run's go in the handler (`event_handlers/audio_export.rs`). Unit-tested: draining across the ring's wrap, a failed write, a written export on disk, an abandoned export's leftovers, `stop_reason`, the render's steps. `offline_tests.rs` (tests only) runs a whole export on one thread, a real `Sequencer` through the engine's offline loop, this mixer and the tap: the length to the sample, Esc. |
 | `ui_wake.rs` | `UiWake` - wakes the reactive UI from the audio thread, which can't take `request_repaint`'s lock: a flag and an `unpark` of the `"plugin-host"` thread, which makes the call. Every CLAP host callback wakes the UI through it, since `request_callback`, `request_resize` and `closed` may come from any thread. Unit-tested. |
 | `shutdown.rs` | `HostShutdown` - app-exit coordination (`requested` + `in_process`), one instance shared by the mixer and the reclaim thread. Unit-tested. |
-| `window/` | Shared: `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`, `plugin_scale`; positions as `egui::Pos2` in the OS's screen coordinates, sizes in the plugin APIs' units (points on macOS, pixels on Windows). Per-OS: `macos.rs` is `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. `windows.rs` is a Win32 window owned by eframe's (`attach_editor_owner`, from `main`), so Windows keeps it above the main window and hides it with it on minimise: `Float` and `Normal` are the same there, and `Behind` drops the ownership and slots it under the main window until the dialog closes. Its window procedure records the close button (`take_closed`) and `WM_DPICHANGED` (`take_scale_change`, the scale the VST3 editor tells its view); a window opened with no remembered position is centred over the main window on first `show`, and a remembered one is moved back onto a monitor if its own has gone. Format-agnostic. |
-| `editor_keys/` | How keys get from an embedded editor to Stev. Shared: the queue, `take_editor_keys`, `install_editor_keys`, `wake_ui`. Per-OS: on macOS `forward_unused_key` (from `window/macos.rs`'s `keyDown:`) and an app-wide `NSEvent` local monitor for the project chords both queue a raw `KeyPressed`, read by `take_editor_keys`; on Windows nothing yet (`630` phase 3). See the module doc and the caveat below. Format-agnostic. |
+| `window/` | `mod.rs`: `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`; positions as `egui::Pos2` in screen coordinates, sizes in points (AppKit scales the view). `macos.rs` is `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. Format-agnostic. |
+| `editor_keys/` | How keys get from an embedded editor to Stev. `mod.rs`: the queue, `take_editor_keys`, `install_editor_keys`, `wake_ui`. `macos.rs`: `forward_unused_key` (from `window/macos.rs`'s `keyDown:`) and an app-wide `NSEvent` local monitor for the project chords both queue a raw `KeyPressed`, read by `take_editor_keys`. See the module doc and the caveat below. Format-agnostic. |
 
 ### `clap/` - the CLAP format
 
@@ -404,9 +398,9 @@ below). `rtrb` is *strict* single-producer: a `Producer`/`Consumer` half isn't
 `Clone`, unlike a `crossbeam_channel` `Sender`/`Receiver`, so a feed with two
 logical producers (clip + live) can't share one ring — it needs two.
 
-Defined in `shared_channels.rs` / created in `setup.rs` (cross-platform types;
-consumer dropped off macOS — a push there fills the ring once, then fails
-from then on):
+Defined in `shared_channels.rs` / created in `setup.rs` (a consumer is
+dropped when the plugin host fails to start — a push then fills the ring
+once, and fails from then on):
 
 | Channel | Direction | Payload |
 |---|---|---|
@@ -420,13 +414,12 @@ but because `forward_messages_to_named` can run again for a port reconnect
 and each call needs to move a fresh handle into a new callback closure, which
 a bare non-`Clone` `Producer` can't provide.
 
-Created in `setup_shared_atomics` / `setup.rs`, cross-platform (mirrors
-`arm_channel`'s "always exists, only meaningful on macOS" shape):
+Created in `setup_shared_atomics` / `setup.rs`:
 
 | Atomic | Written by | Read by |
 |---|---|---|
-| `live_instrument_target: Arc<AtomicI32>` | `Display::set_live_instrument_target` (macOS) | `MidiInputForwarder`'s input callback, to tag live-thru sends |
-| `track_mix: Arc<TrackMixAtomics>` (`[AtomicU32; MAX_TRACKS]` × 2 for volume/pan `f32` bits, `[AtomicBool; MAX_TRACKS]` × 2 for mute/solo, `[AtomicU64; MAX_TRACKS]` for the last note-on's time + velocity, `[[LevelAtomics; 2]; MAX_TRACKS]` for the audio meter's peak / RMS / hold per channel as `f32` bits, `[AtomicU32; MAX_TRACKS]` `meter_resets` counts) | `Sequencer::set_track_volume` / `set_track_pan` / `toggle_track_mute` / `toggle_track_solo` (sequencer thread), reset by `new_project` | volume/pan: `InstrumentMixer::render_into` once per block (gain per voice) + `Display::draw_arranger_view` once per frame. mute/solo: `Sequencer::tick` / `chase_notes` (gate note emission, both output routes) + `Display` (draw the S/M buttons). `note_on`: stamped by `Sequencer::tick` / `handle_midi_input`, read by `Display` for a MIDI Out track's meter (`030` § Arranger Track Header). `audio_level`: written once per block by `InstrumentMixer::render_into`'s summing pass, read by `Display` for a plugin track's meter. `meter_resets`: bumped by `reset_meter` (from `reset_slot_mix`, which also clears `note_on`), read once per block by the mixer to empty that slot's meter. All-platform |
+| `live_instrument_target: Arc<AtomicI32>` | `Display::set_live_instrument_target` | `MidiInputForwarder`'s input callback, to tag live-thru sends |
+| `track_mix: Arc<TrackMixAtomics>` (`[AtomicU32; MAX_TRACKS]` × 2 for volume/pan `f32` bits, `[AtomicBool; MAX_TRACKS]` × 2 for mute/solo, `[AtomicU64; MAX_TRACKS]` for the last note-on's time + velocity, `[[LevelAtomics; 2]; MAX_TRACKS]` for the audio meter's peak / RMS / hold per channel as `f32` bits, `[AtomicU32; MAX_TRACKS]` `meter_resets` counts) | `Sequencer::set_track_volume` / `set_track_pan` / `toggle_track_mute` / `toggle_track_solo` (sequencer thread), reset by `new_project` | volume/pan: `InstrumentMixer::render_into` once per block (gain per voice) + `Display::draw_arranger_view` once per frame. mute/solo: `Sequencer::tick` / `chase_notes` (gate note emission, both output routes) + `Display` (draw the S/M buttons). `note_on`: stamped by `Sequencer::tick` / `handle_midi_input`, read by `Display` for a MIDI Out track's meter (`030` § Arranger Track Header). `audio_level`: written once per block by `InstrumentMixer::render_into`'s summing pass, read by `Display` for a plugin track's meter. `meter_resets`: bumped by `reset_meter` (from `reset_slot_mix`, which also clears `note_on`), read once per block by the mixer to empty that slot's meter. |
 
 Created in `main` inside the macOS block, carried by `PluginAudioHandle`:
 
@@ -506,7 +499,7 @@ boundary.
 
 ## Audio export
 
-`⌘/Ctrl+⇧+R` (`010`) exports the arranger's time selection as a stem set for
+`⌘+⇧+R` (`010`) exports the arranger's time selection as a stem set for
 a DAW: a WAV per audible plugin track plus `Mix.wav`, in a folder of its own
 under `Stev/Exports` (`060` § On-disk layout). It is the playback path with
 another caller and a tap on this mixer; nothing new renders audio or
@@ -600,9 +593,9 @@ haven't arrived. So every loaded plugin is told, for the run
   reading as running, the cursor never moved. The writer's
   `SequencerCommand::AudioExportWritten` ends it: transport stopped (playback
   back at the cursor), loop state restored, the result in the footer. The
-  export is a transport run, not an edit: no undo. Off macOS it refuses
-  ("Audio export needs the plugin host (macOS or Windows)"); the plan and `WavWriter`
-  are cross-platform.
+  export is a transport run, not an edit: no undo. With the plugin host
+  failed to start it refuses ("Audio export needs the plugin host, which
+  didn't start").
 - **Rendered offline, in virtual time** (`archive/490-offline-export.md`). Nothing
   plays the run in real time. The writer, its files open and the plugins
   offline (below), has the engine
@@ -804,7 +797,7 @@ its slot, an added one takes the lowest free one.
 
 ## App-exit shutdown (`shutdown::HostShutdown`)
 
-On macOS `eframe::run_native` never returns — AppKit's `terminate:` calls
+`eframe::run_native` never returns — AppKit's `terminate:` calls
 `exit()` right after `App::on_exit`, and `on_exit` itself runs **nested inside**
 AppKit's own `-[NSApplication terminate:]` notification post (winit's
 `app_will_terminate` is an observer callback for that same post, on the same
@@ -912,11 +905,10 @@ then filling in plugin by plugin:
    `staged` local, and sends the view `UiEvent::StageProject { name, specs }`.
    The open project, its plugins and every shared atomic stay as they were.
 2. `Display::stage_project` queues the specs (`InstrumentRestore`,
-   `instrument_restore.rs`) and puts up `Overlay::RestoringInstruments`
-   (macOS-only variant): a panel over the still-drawn old project, titled
+   `instrument_restore.rs`) and puts up `Overlay::RestoringInstruments`:
+   a panel over the still-drawn old project, titled
    "Opening <project>", naming the plugin loading next, the step ("3 of 8")
-   and a progress bar (`rendering/modals/instrument_restore.rs`). Off macOS
-   the view answers at once.
+   and a progress bar (`rendering/modals/instrument_restore.rs`).
 3. `restore_next_instrument`, called from `logic` after the editor pump,
    loads one plugin per frame with `prepare_instrument` — loaded, state
    applied, activated, note resets queued, but **not** sent to the mixer

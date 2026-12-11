@@ -1,7 +1,7 @@
 //! Standard MIDI Files (`.mid`), both ways, hand-rolled (no dependency).
 //! Pure bytes in, bytes out.
 //!
-//! - **Write** — the clip export (`⌘/Ctrl+⇧+E`, `060-persistence.md` § MIDI
+//! - **Write** — the clip export (`⌘+⇧+E`, `060-persistence.md` § MIDI
 //!   clip export): one Type 0 file with the app's `PPQN` as its division, a
 //!   tempo and the project's time signature up front, the channel messages, and the
 //!   end-of-track at the clip's length so another DAW imports the loop at its

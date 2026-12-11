@@ -23,31 +23,25 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
-### Added
-
-- Windows (being ported, not yet supported): VST3 instruments load and play,
-  from `C:\Program Files\Common Files\VST3` and the per-user VST3 folder,
-  and `v` opens their editors, above the main window and at the monitor's
-  scale (`docs/630-windows-vst3-host.md`).
-
 ### Changed
 
 - With the transport stopped, moving the cursor (a click, the arrows, a
   marquee, a marker) moves the header's POSITION and TIME and the playhead
   with it, so they show where the next `Space` plays from. A stop still
   leaves them where playback stopped until the cursor moves.
-- On Windows, Stev asks for a 1 ms system timer at start, minimised too, so
-  MIDI Out no longer depends on another program having asked for one: on
-  Windows' default 15.6 ms timer, notes could leave up to ~15 ms late.
 - The VST3 plugin list is rebuilt once on the first launch after updating, a
   cold scan like a first install: the scan cache now notices a plugin
   updated in place, keyed on the plugin's own file rather than its folder.
 
+### Removed
+
+- Stev no longer builds on Linux or Windows: it is a macOS app, on Apple
+  Silicon and Intel (`docs/640-macos-only.md`). Both built from source only
+  and were never supported; a fork is welcome to take Stev there, from the tag
+  `cross-platform-final`.
+
 ### Fixed
 
-- On Windows, a MIDI keyboard or interface unplugged and plugged back in
-  while Stev runs plays again. Before, its input and output stayed dead
-  until a relaunch, though the MIDI tab listed it again.
 - Plugins are told where the playhead is in time as well as in beats: VST3
   instruments get it in samples and CLAP instruments in seconds. Before, a plugin that reads either saw the
   playhead stuck at the start.

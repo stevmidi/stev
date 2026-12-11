@@ -72,7 +72,7 @@ impl TimeSelectionRect {
     /// produces (`start == end`, spanning tracks without carving out any
     /// time). Content-facing rendering (clip-body tint, the timeline
     /// rail/arrows) should treat `false` here the same as no selection at
-    /// all — there is no tick range to visualize or for `⌘/Ctrl+C`/`X` to
+    /// all — there is no tick range to visualize or for `⌘+C`/`X` to
     /// grab. `draw_selected_track_cursor`'s track-row expansion is the one
     /// consumer that deliberately ignores this and reads `track_start`/
     /// `track_end` regardless — see `020-views-and-state.md`.
@@ -241,11 +241,11 @@ pub(crate) enum InputEvent {
         /// The file dropped.
         path: PathBuf,
     },
-    /// ⌘/Ctrl release edge — the commit trigger for the `⌘/Ctrl+←`/`→`
+    /// ⌘ release edge — the commit trigger for the `⌘+←`/`→`
     /// marquee nudge (`020-views-and-state.md`), the one binding in the app
     /// that cares about a modifier's own up-edge rather than sampling it
     /// alongside a key/mouse event. Named for its role rather than the key
-    /// so a rebind doesn't ripple. Fires on every ⌘/Ctrl-up regardless of
+    /// so a rebind doesn't ripple. Fires on every ⌘-up regardless of
     /// context; the Arranger handler no-ops unless a keyboard-armed
     /// `ClipMoveDrag` is actually pending.
     MoveModifierReleased,
@@ -253,7 +253,7 @@ pub(crate) enum InputEvent {
     /// what turns a dial in the knob panel (`knob_panel.rs`), which needs the
     /// phase to tell a gesture started on a dial from trackpad momentum
     /// coasting onto one. Sent ahead of the frame's `TimelineScroll`. Not
-    /// while ⌘/Ctrl is down (a zoom). View-local.
+    /// while ⌘ is down (a zoom). View-local.
     WheelScrolled {
         /// Vertical travel in points, the sign `TimelineScroll`'s: positive
         /// = content moves down. With ⇧ the horizontal travel is added in,
@@ -289,10 +289,10 @@ pub(crate) enum InputEvent {
         /// when both are showing; `None` with no pointer over the window.
         pointer_y: Option<f32>,
     },
-    /// ⌘/Ctrl+wheel or trackpad pinch: zoom the arranger or clip view
+    /// ⌘+wheel or trackpad pinch: zoom the arranger or clip view
     /// horizontally. View-local like `TimelineScroll`, resolved in
     /// `Display::forward_input_event`, never reaches `EventHandlers`. egui
-    /// folds a ⌘/Ctrl-modified wheel into this *instead of* the scroll delta,
+    /// folds a ⌘-modified wheel into this *instead of* the scroll delta,
     /// so one frame never yields both. See `archive/190-arranger-zoom.md` and
     /// `archive/200-clip-view-zoom.md`.
     TimelineZoom {
@@ -383,7 +383,7 @@ pub(crate) enum InputEvent {
     },
     /// Insert an empty clip on every track the marquee spans, over its tick
     /// range, or one bar at the cursor on the selected track with none
-    /// (`⇧⌘/Ctrl+M`). Forwarded whole to `SequencerCommand::InsertEmptyClip`,
+    /// (`⇧⌘+M`). Forwarded whole to `SequencerCommand::InsertEmptyClip`,
     /// which resolves it.
     InsertEmptyClip {
         /// The marquee selection, or `None` for one bar at the cursor.
@@ -435,14 +435,14 @@ pub(crate) enum InputEvent {
     /// out non-rippling and moving everything at or after `end` back left by
     /// `end - start`. Same no-single-clip-fallback shape as
     /// `InsertSilenceInSelection` — the view only ever sends this when a real
-    /// time selection exists. Bound to **⌘/Ctrl+Delete**.
+    /// time selection exists. Bound to **⌘+Delete**.
     DeleteTimeInSelection {
         /// Start tick of the range.
         start: i32,
         /// End tick of the range.
         end: i32,
     },
-    /// Ableton-style "Duplicate Time" — the **Shift+⌘/Ctrl+D** global form:
+    /// Ableton-style "Duplicate Time" — the **Shift+⌘+D** global form:
     /// insert `end - start` ticks of empty time at `end` (pushing every
     /// track's later clips right), then place a copy of the `[start, end)`
     /// slice of every track into the freed span. Like `InsertSilenceInSelection`
@@ -455,7 +455,7 @@ pub(crate) enum InputEvent {
         /// End tick of the range.
         end: i32,
     },
-    /// Plain **⌘/Ctrl+D** — "Duplicate Clips": paste a copy of the marquee's
+    /// Plain **⌘+D** — "Duplicate Clips": paste a copy of the marquee's
     /// content flush after itself on the marqueed tracks only, carving out
     /// whatever already sits there (the copy wins). Nothing is shifted and no
     /// time is inserted — contrast `DuplicateTimeInSelection`. No single-clip
@@ -465,7 +465,7 @@ pub(crate) enum InputEvent {
         /// The marquee selection driving the track/tick span duplicated.
         rect: TimeSelectionRect,
     },
-    /// **⌘/Ctrl+J** — "Merge Clips": bake the marquee into one clip per
+    /// **⌘+J** — "Merge Clips": bake the marquee into one clip per
     /// marqueed track (`PasteClipsEdit::merging`). No single-clip fallback — the view
     /// only sends this with a real marquee selection.
     MergeClipsInSelection {
@@ -475,7 +475,7 @@ pub(crate) enum InputEvent {
     /// Copy the time selection into the session clipboard: the portion of
     /// every clip on every track intersecting it. Like
     /// `RemoveClipsInSelection` there is no single-clip fallback: the view
-    /// only sends this with a real time selection, so `Shift+⌘/Ctrl+C`
+    /// only sends this with a real time selection, so `Shift+⌘+C`
     /// without one is a no-op.
     CopyClipsInSelection {
         /// Grid-snapped, normalized time selection start tick (inclusive).
@@ -493,9 +493,9 @@ pub(crate) enum InputEvent {
         end: i32,
     },
     /// Copy every clip within the marquee rectangle into the session
-    /// clipboard — the plain `⌘/Ctrl+C` binding: the tick-range intersection
+    /// clipboard — the plain `⌘+C` binding: the tick-range intersection
     /// of every clip on the marqueed tracks. Distinct from
-    /// `CopyClipsInSelection` (Shift+⌘/Ctrl+C), which always spans every
+    /// `CopyClipsInSelection` (Shift+⌘+C), which always spans every
     /// track regardless of the marquee. Marquee-only, like
     /// `RemoveClipsInSelection`: the view only sends this with a real time
     /// selection.
@@ -505,13 +505,13 @@ pub(crate) enum InputEvent {
     },
     /// Cut every clip within the marquee rectangle: copies exactly like
     /// `CopyClipsInSelectionScoped`, then carves the marquee rectangle out of
-    /// the marqueed tracks — the plain `⌘/Ctrl+X` binding. Marquee-only for
+    /// the marqueed tracks — the plain `⌘+X` binding. Marquee-only for
     /// the same reason.
     CutClipsInSelectionScoped {
         /// The marquee selection.
         rect: TimeSelectionRect,
     },
-    /// `⌘/Ctrl+D` in `Clip`, resolved by the view, which owns the piano
+    /// `⌘+D` in `Clip`, resolved by the view, which owns the piano
     /// roll's duplicate span (`gesture.duplicate_span`).
     DuplicateNotes {
         /// The duplicate span `(start, end)`, or `None` to copy flush after
@@ -533,7 +533,7 @@ pub(crate) enum InputEvent {
         /// High note-number bound of the selection rectangle.
         note_max: u8,
     },
-    /// ⌘/Ctrl+drag velocity gesture in `Clip`: the view resolves
+    /// ⌘+drag velocity gesture in `Clip`: the view resolves
     /// which events the drag targets (the whole selection if the pressed
     /// note is part of it, otherwise just that single note) and forwards a
     /// relative velocity nudge for the current pointer position each time it
@@ -793,7 +793,7 @@ pub(crate) enum InputEvent {
         /// Target track index; out-of-range is a no-op.
         track_idx: usize,
     },
-    /// ⌘/Ctrl+S, the Save As field, the unsaved-changes prompt's Save: save
+    /// ⌘+S, the Save As field, the unsaved-changes prompt's Save: save
     /// under this name. `folder` `None` is the root fallback (no project
     /// folder selected yet).
     ConfirmFilename {
@@ -808,7 +808,7 @@ pub(crate) enum InputEvent {
         /// Template file name, without extension.
         name: String,
     },
-    /// **⌘/Ctrl+⇧+E** — "Export MIDI Clip": write the lead clip to a `.mid`
+    /// **⌘+⇧+E** — "Export MIDI Clip": write the lead clip to a `.mid`
     /// in the `Clips` folder (`Sequencer::export_lead_clip`). The view adds
     /// what only it knows: the arranger marquee (`None` from the clip view)
     /// and the name the file starts with.
@@ -819,7 +819,7 @@ pub(crate) enum InputEvent {
         /// folder's, else `project`.
         name: String,
     },
-    /// **⌘/Ctrl+⇧+R** — "Export Audio": the arranger's time selection as WAV
+    /// **⌘+⇧+R** — "Export Audio": the arranger's time selection as WAV
     /// stems plus a mix (`SequencerCommand::ExportAudio`). The view adds what
     /// only it knows, as for [`ExportClip`](Self::ExportClip).
     ExportAudio {
@@ -851,7 +851,7 @@ pub(crate) enum InputEvent {
     /// mirrors it for the agent bridge (`SequencerCommand::SetModalOpen`).
     /// Sent by the view once per change, never by a key.
     ModalChanged(bool),
-    /// Replace or end the open project — ⌘/Ctrl+N, a project opened from the
+    /// Replace or end the open project — ⌘+N, a project opened from the
     /// browser panel, quitting. Unless `discard_changes`, the sequencer first
     /// checks for unsaved changes and asks the view to prompt
     /// (`UiEvent::UnsavedChanges`) instead. See `060-persistence.md`
@@ -940,7 +940,7 @@ pub(crate) enum InputEvent {
         /// Opaque plugin-state blob.
         state: Arc<[u8]>,
     },
-    /// ⌘/Ctrl+T, or the `+` row under the last lane: add an empty MIDI track
+    /// ⌘+T, or the `+` row under the last lane: add an empty MIDI track
     /// at `track_idx` — after the selected one when `None`.
     AddTrack {
         /// Where the track goes; `None` = after the selected track.
@@ -1021,30 +1021,30 @@ pub(crate) enum InputEvent {
         /// The plugin's track.
         track_idx: usize,
     },
-    /// ⌘/Ctrl+C (optionally with Shift). egui-winit turns the copy chord into
+    /// ⌘+C (optionally with Shift). egui-winit turns the copy chord into
     /// `egui::Event::Copy` regardless of Shift and swallows the raw `C` key
     /// press, so this is the only way the app sees it; `shift` is sampled
     /// separately from `i.modifiers` (egui-winit updates that from
     /// `WindowEvent::ModifiersChanged`, ahead of the `C` keydown) since the
     /// bare `Event::Copy` carries no modifier payload of its own.
-    /// In the Arranger, Shift+⌘/Ctrl+C resolves to `CopyClipsInSelection` (always every
-    /// track); plain ⌘/Ctrl+C resolves to `CopyClipsInSelectionScoped` (the
+    /// In the Arranger, Shift+⌘+C resolves to `CopyClipsInSelection` (always every
+    /// track); plain ⌘+C resolves to `CopyClipsInSelectionScoped` (the
     /// marqueed tracks). Both are marquee-only: with no active marquee the
     /// chord is consumed and nothing is sent — see
-    /// `Display::forward_input_event`. In the clip view plain ⌘/Ctrl+C copies
+    /// `Display::forward_input_event`. In the clip view plain ⌘+C copies
     /// the selected notes (`SequencerCommand::CopyNotes`, routed in
     /// `input_handler.rs`) and the Shift form does nothing.
     Copy {
         /// Shift held at the moment of the chord.
         shift: bool,
     },
-    /// ⌘/Ctrl+X (optionally with Shift). Same story as `Copy`, including the
+    /// ⌘+X (optionally with Shift). Same story as `Copy`, including the
     /// `shift` sampling.
     Cut {
         /// Shift held at the moment of the chord.
         shift: bool,
     },
-    /// ⌘/Ctrl+V (optionally with Shift or Alt). Same story as `Copy`: the raw
+    /// ⌘+V (optionally with Shift or Alt). Same story as `Copy`: the raw
     /// `V` key press never arrives, and the modifiers are sampled from
     /// `i.modifiers`. ⌥⌘V does arrive as a paste on macOS: with ⌘ held,
     /// winit takes the logical key from `charactersIgnoringModifiers`, which
@@ -1063,7 +1063,7 @@ pub(crate) enum InputEvent {
 
 /// Written to the OS text clipboard whenever clips, notes or a browser
 /// project are copied,
-/// purely so a subsequent ⌘/Ctrl+V reliably produces an `egui::Event::Paste`
+/// purely so a subsequent ⌘+V reliably produces an `egui::Event::Paste`
 /// (egui-winit only emits that event when the OS clipboard holds non-empty
 /// text). The real payload lives in `Sequencer::clip_clipboard` /
 /// `Sequencer::note_clipboard` / `BrowserPanel::clipboard`, in memory.
@@ -1075,18 +1075,16 @@ pub(crate) const CLIP_CLIPBOARD_SENTINEL: &str = "stev:clips";
 pub(crate) struct KeyModifiers {
     /// Shift held.
     pub(crate) shift: bool,
-    /// Cross-platform primary modifier: ⌘ on macOS, Ctrl on Windows/Linux.
+    /// The primary modifier, ⌘.
     pub(crate) command: bool,
-    /// Option on macOS, Alt on Windows/Linux. Bound by `⌥←`/`⌥→` (jump to
+    /// Option (⌥). Bound by `⌥←`/`⌥→` (jump to
     /// the next clip edge in the arranger, `⇧⌥←/→` for the marquee edge) and
     /// `⌥=`/`⌥-` (stretch the clip in `Clip`); see `010-keybindings.md`. The
     /// parked keypad controller thread has no alt key of its own and always
     /// reports `false`.
     pub(crate) alt: bool,
-    /// The Control key on every platform — on Windows/Linux the same key as
-    /// `command`, on macOS a key of its own (⌃): for a chord that is Control
-    /// everywhere, such as `Ctrl+Tab`. The keypad controller thread always
-    /// reports `false`.
+    /// The Control key (⌃), a key of its own: for a chord such as
+    /// `Ctrl+Tab`. The keypad controller thread always reports `false`.
     pub(crate) ctrl: bool,
 }
 
@@ -1110,7 +1108,7 @@ pub(crate) fn is_pane_focus_key(key: Key, modifiers: KeyModifiers) -> bool {
     key == Key::Tab && !modifiers.shift && !modifiers.command && !modifiers.alt && !modifiers.ctrl
 }
 
-/// `⌘/Ctrl+←`/`→` exactly: the arranger's marquee nudge. A stray ⇧ or ⌥ on
+/// `⌘+←`/`→` exactly: the arranger's marquee nudge. A stray ⇧ or ⌥ on
 /// top refuses, rather than starting a destructive gesture by accident.
 pub(crate) fn is_marquee_nudge_key(key: Key, modifiers: KeyModifiers) -> bool {
     matches!(key, Key::ArrowLeft | Key::ArrowRight)

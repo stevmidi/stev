@@ -1,8 +1,8 @@
 //! The timing projects: small MIDI Out-only projects in
 //! `fixtures/timing/`, made to listen to Stev's MIDI Out timing by ear on a
-//! machine being measured (`260-porting.md` § What's left to measure). Plugin
-//! tracks would be silent off macOS, so every track is MIDI Out, and nothing
-//! in them is anyone's music or preset.
+//! machine being measured (`160-midi-out-offset.md` § Timing). Every track is
+//! MIDI Out, so no plugin is needed, and nothing in them is anyone's music or
+//! preset.
 //!
 //! Rewrite them with `cargo test write_timing_projects -- --ignored`, then
 //! commit the files; a test checks that each committed one still opens.

@@ -38,7 +38,7 @@ pub(crate) struct DeleteInRangeEdit {
     /// `Some((lo, hi))` restricts the whole carve to tracks `lo..=hi` —
     /// `lo == hi` backs `PasteClipsEdit`'s per-target overwrite, a wider span
     /// backs the arranger marquee's track-scoped `Delete`/`Backspace`. `None`
-    /// carves every track (Shift+⌘/Ctrl+X's all-track binding).
+    /// carves every track (Shift+⌘+X's all-track binding).
     track_filter: Option<(usize, usize)>,
     /// The splits at both edges; each replays its own frozen snapshot on redo.
     splits: EdgeSplits,
@@ -69,7 +69,7 @@ impl DeleteInRangeEdit {
 
     /// Like `from_time_range`, but restricted to an inclusive track span —
     /// backs the arranger marquee's track-scoped `Delete`/`Backspace` and
-    /// plain `⌘/Ctrl+X`.
+    /// plain `⌘+X`.
     pub(crate) fn from_track_span(
         sequencer: &Sequencer,
         track_start: usize,

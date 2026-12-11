@@ -36,7 +36,7 @@ pub(crate) enum TrackRoute {
         channel: u8,
     },
     /// A hosted instrument plugin — loaded or not (a project can name one
-    /// that isn't installed, or open off macOS).
+    /// that isn't installed).
     Instrument {
         /// The plugin's display name.
         name: String,
@@ -214,7 +214,7 @@ pub(crate) enum UiEvent {
         specs: Vec<(usize, InstrumentRef)>,
     },
     /// A project finished loading (or a new one was created) — rebuild the
-    /// render-side clip list and, on macOS, the hosted plugins.
+    /// render-side clip list and the hosted plugins.
     ProjectLoaded {
         /// Render-side snapshots of every clip in the project.
         clips: Vec<ClipMetadata>,
@@ -223,7 +223,7 @@ pub(crate) enum UiEvent {
         instruments: Vec<(usize, InstrumentRef)>,
         /// Where the loaded project is on disk, `None` for a new one never
         /// saved: the sequencer's record of it (`SavedProject`), which the
-        /// view's copy (`Display::project`'s `open`) takes, so a later ⌘/Ctrl+S
+        /// view's copy (`Display::project`'s `open`) takes, so a later ⌘+S
         /// doesn't overwrite whatever was previously open.
         origin: Option<ProjectOrigin>,
     },
@@ -301,7 +301,7 @@ pub(crate) enum UiEvent {
     /// exclusive with `TrackSelected`, which implicitly deselects it.
     PerformanceLaneSelected,
     /// Set the piano roll's duplicate span (`gesture.duplicate_span`) — sent
-    /// after a `⌘/Ctrl+D` over one, its undo and redo
+    /// after a `⌘+D` over one, its undo and redo
     /// (`EditResult::EventsModified::duplicate_span`), so presses chain and
     /// an undo puts the span back.
     DuplicateSpanSet {
@@ -314,7 +314,7 @@ pub(crate) enum UiEvent {
     /// named: the sequencer resolves any fallback itself, so its mirror of
     /// the marquee and the view can't disagree (`archive/440-undo-view-state.md`
     /// decision 4). Pushed by both Duplicate workflows so the selection
-    /// advances onto the fresh copy and repeated `⌘/Ctrl+D`/`Shift+⌘/Ctrl+D`
+    /// advances onto the fresh copy and repeated `⌘+D`/`Shift+⌘+D`
     /// chains down the timeline, by the clip band press
     /// (`select_clip_span_workflow`) to marquee exactly one clip's span, and
     /// by an undo or redo putting the marquee back. The handler re-latches
@@ -334,7 +334,7 @@ pub(crate) enum UiEvent {
     /// The project was written to `origin`: it becomes the open project and
     /// its folder the default one. Sent only once the file is written, so a
     /// save that failed leaves a project never saved unnamed — and a later
-    /// ⌘/Ctrl+S opens Save As again.
+    /// ⌘+S opens Save As again.
     ProjectSaved {
         /// Where it was saved.
         origin: ProjectOrigin,

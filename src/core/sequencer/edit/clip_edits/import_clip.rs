@@ -13,7 +13,7 @@ use super::paste::PasteClipsEdit;
 impl PasteClipsEdit {
     /// Puts `clip` (built by [`Clip::imported`]) on `track_idx` at
     /// `start_tick`, as a fresh clip: the paste carves what it overlaps, like
-    /// `⌘/Ctrl+V`, and owns freeze-for-redo and undo. It lands like a dropped
+    /// `⌘+V`, and owns freeze-for-redo and undo. It lands like a dropped
     /// clip band drag — the cursor on its start, its track selected, it the
     /// lead, its span marqueed (`PasteLead::ClipSpan`). `None` past the last
     /// track.

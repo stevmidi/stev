@@ -6,12 +6,12 @@
 //! [`Sequencer`], like a selection. Paste itself *is* undoable and lives in
 //! `edit/clip_edits/paste.rs`. Both Duplicate edits build a throwaway
 //! clipboard here without disturbing the real one: `DuplicateTimeEdit`
-//! (`Shift+⌘/Ctrl+D`) via [`clipboard_snapshot`](Sequencer::clipboard_snapshot),
-//! `DuplicateClipsEdit` (plain `⌘/Ctrl+D`) via the track-scoped
+//! (`Shift+⌘+D`) via [`clipboard_snapshot`](Sequencer::clipboard_snapshot),
+//! `DuplicateClipsEdit` (plain `⌘+D`) via the track-scoped
 //! [`copy_range_to_clipboard`](Sequencer::copy_range_to_clipboard).
 //!
 //! The note clipboard is a separate buffer, so a note copy never discards a
-//! clip copy: each view's `⌘/Ctrl+V` pastes its own kind (`InsertNotesEdit`
+//! clip copy: each view's `⌘+V` pastes its own kind (`InsertNotesEdit`
 //! in `edit/event_edits.rs` for notes).
 //!
 //! `/` on the performance lane renders its run here too
@@ -43,10 +43,10 @@ pub(crate) struct ClipClipboard {
     /// (Paste Time, `DuplicateTimeEdit::pasting`) inserts the whole length.
     span: i32,
     /// The track the set is anchored on, if it was copied with a track
-    /// shape: the marquee's `track_start` for plain `⌘/Ctrl+C`/`⌘/Ctrl+X`,
+    /// shape: the marquee's `track_start` for plain `⌘+C`/`⌘+X`,
     /// so a paste lands the set on the selected track with the marquee's
     /// shape (a copy of tracks 3..=5 pasted with track 2 selected lands on
-    /// tracks 2..=4). `None` for the all-track `Shift+⌘/Ctrl+C`/`X` forms
+    /// tracks 2..=4). `None` for the all-track `Shift+⌘+C`/`X` forms
     /// and the Duplicate edits' throwaway clipboards — those keep every
     /// piece on its absolute source track, whatever is selected.
     track_anchor: Option<usize>,
@@ -103,7 +103,7 @@ pub(crate) struct ClipboardClip {
 
 impl Sequencer {
     /// Copies the portion of every clip on every track that intersects
-    /// `[start, end)` into `self.clip_clipboard` — `Shift+⌘/Ctrl+C`, which
+    /// `[start, end)` into `self.clip_clipboard` — `Shift+⌘+C`, which
     /// bypasses the marquee's track range. Marquee-only, like every other
     /// clipboard/delete binding: there is no selected-clip fallback. A no-op
     /// (leaving any existing clipboard content intact) when nothing overlaps.
@@ -114,7 +114,7 @@ impl Sequencer {
     }
 
     /// The clip pieces `copy_clips_to_clipboard` would store, without storing
-    /// them. `Shift+⌘/Ctrl+D`'s global form (`DuplicateTimeEdit::from_time_range`)
+    /// them. `Shift+⌘+D`'s global form (`DuplicateTimeEdit::from_time_range`)
     /// uses this to build a throwaway clipboard it pastes at the selection's
     /// `end`, leaving the real `⌘C`/`⌘V` clipboard (`self.clip_clipboard`)
     /// untouched.
@@ -193,12 +193,12 @@ impl Sequencer {
     }
 
     /// Copies every clip within the marquee rectangle into
-    /// `self.clip_clipboard` — the plain `⌘/Ctrl+C` binding (distinct from
-    /// `copy_clips_to_clipboard`, which backs `Shift+⌘/Ctrl+C`'s all-track
+    /// `self.clip_clipboard` — the plain `⌘+C` binding (distinct from
+    /// `copy_clips_to_clipboard`, which backs `Shift+⌘+C`'s all-track
     /// copy that bypasses the marquee's track range). Copies the tick-range
     /// intersection of every clip on tracks
     /// `rect.track_start..=rect.track_end`, anchored on `rect.track_start`
-    /// so `⌘/Ctrl+V` re-anchors the set onto the selected track (see
+    /// so `⌘+V` re-anchors the set onto the selected track (see
     /// [`ClipClipboard::target_track`]). A no-op (leaving any existing
     /// clipboard content intact) when the rect overlaps nothing — there is
     /// no whole-clip fallback of any kind.
@@ -246,7 +246,7 @@ impl Sequencer {
     // --- Note clipboard ---
 
     /// Copies the lead clip's selected notes into `self.note_clipboard` —
-    /// `⌘/Ctrl+C` in the clip view ([`Clip::copy_selected_notes`]). Returns
+    /// `⌘+C` in the clip view ([`Clip::copy_selected_notes`]). Returns
     /// whether anything was copied; with nothing selected it is a no-op that
     /// leaves the clipboard as it was.
     pub(crate) fn copy_selected_notes_to_clipboard(&mut self) -> bool {

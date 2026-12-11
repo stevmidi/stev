@@ -1505,14 +1505,8 @@ impl Display {
     }
 
     /// How the pointer is held during the octave-legend zoom drag: locked in
-    /// place where `CursorGrab::Locked` exists (macOS, Wayland), confined to
-    /// the window elsewhere (Windows, X11 — `Locked` is unsupported there and
-    /// winit has no fallback). The drag runs on raw motion either way.
-    const ZOOM_DRAG_GRAB: CursorGrab = if cfg!(target_os = "macos") {
-        CursorGrab::Locked
-    } else {
-        CursorGrab::Confined
-    };
+    /// place. The drag runs on raw motion.
+    const ZOOM_DRAG_GRAB: CursorGrab = CursorGrab::Locked;
 
     /// Whether a drag owns the pointer: the octave-legend zoom drag, the
     /// arranger overview drag, the BPM chip drag or a knob drag. The pointer
@@ -1701,7 +1695,7 @@ impl eframe::App for Display {
         }
         // A note's edge: the resize arrows on hover and through its drag;
         // the closed hand once a body press becomes a move, the copy cursor
-        // while ⌥ is held on it. With ⌘/Ctrl held anywhere on a note, and
+        // while ⌥ is held on it. With ⌘ held anywhere on a note, and
         // through the velocity drag, the vertical arrows: a press there drags
         // the velocity up and down.
         match &self.gesture.note_drag {

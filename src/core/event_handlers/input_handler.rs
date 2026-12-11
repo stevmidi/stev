@@ -24,7 +24,7 @@ use super::*;
 /// Which clip-family context a key press lands in — used to pick the right
 /// behaviour for a shared binding. The two `Clip*` contexts are one view
 /// (`ViewState::Clip`) split by whether any notes are selected
-/// (`SharedAtomics::has_event_selection`): the arrows, `Delete`, `M` and `⌘/Ctrl+D`
+/// (`SharedAtomics::has_event_selection`): the arrows, `Delete`, `M` and `⌘+D`
 /// act on the selection when there is one, and move the cursor (or do
 /// nothing) when there isn't. `Q` is the exception: it quantizes the whole
 /// clip when nothing is selected.
@@ -37,7 +37,7 @@ enum ClipContext {
     ClipWithSelection,
 }
 
-/// Position-nudge step for Cmd/Ctrl+Left/Right on selected notes — much finer
+/// Position-nudge step for Cmd+Left/Right on selected notes — much finer
 /// than [`GRID_NUDGE_TICKS`]. Kept as a standalone constant so it can be tuned
 /// by feel independent of any grid resolution.
 const FINE_NUDGE_TICKS: i32 = 10;
@@ -151,11 +151,11 @@ impl EventHandlers {
             InputEvent::Action(Action::Undo) => self.send_sequencer(SequencerCommand::Undo),
             InputEvent::Action(Action::Redo) => self.send_sequencer(SequencerCommand::Redo),
 
-            // ⌘/Ctrl+V pastes the clip clipboard at the cursor in the Arranger
+            // ⌘+V pastes the clip clipboard at the cursor in the Arranger
             // and the note clipboard at the clip cursor in the clip view.
             // Arrives as `InputEvent::Paste` — egui-winit turns the paste chord
             // into `egui::Event::Paste` and swallows the raw `V` key.
-            // (Shift+⌘/Ctrl+C likewise arrives as `InputEvent::Copy { shift: true }`,
+            // (Shift+⌘+C likewise arrives as `InputEvent::Copy { shift: true }`,
             // resolved in `Display::forward_input_event` against the view-local
             // time selection before it reaches here.)
             // ⇧ makes it Paste Time: the same paste, inserting the copied
@@ -170,7 +170,7 @@ impl EventHandlers {
                 self.send_sequencer(SequencerCommand::PasteNotes);
             }
 
-            // Plain ⌘/Ctrl+C / ⌘/Ctrl+X in the clip view copy / cut the
+            // Plain ⌘+C / ⌘+X in the clip view copy / cut the
             // selected notes. The Arranger resolves both (and the Shift forms)
             // in `Display::forward_input_event`; the clip view's Shift forms
             // fall through here and do nothing.
@@ -181,7 +181,7 @@ impl EventHandlers {
                 self.send_sequencer(SequencerCommand::CutNotes);
             }
 
-            // ⌘/Ctrl+D in the clip view duplicates the selected notes, the
+            // ⌘+D in the clip view duplicates the selected notes, the
             // note twin of the Arranger's Duplicate Clips; the view resolves
             // its duplicate span into the event. Bare `D` is spare.
             InputEvent::DuplicateNotes { span }
@@ -463,7 +463,7 @@ impl EventHandlers {
                 performance_lane_hit,
             } => self.select_arranger_row(*track_idx, *performance_lane_hit),
 
-            // Sole dispatch site for ⌘/Ctrl+L (the view binds the key so it can
+            // Sole dispatch site for ⌘+L (the view binds the key so it can
             // resolve the time selection it owns). A time selection arrives
             // pre-resolved and goes straight to the transport, which moves the
             // region to it (re-enabling looping) or — if the region already sits
@@ -483,7 +483,7 @@ impl EventHandlers {
             },
 
             // Sole dispatch site for Delete/Backspace in the Arranger — same
-            // reasoning as ⌘/Ctrl+L: the view resolves the time selection it owns
+            // reasoning as ⌘+L: the view resolves the time selection it owns
             // and passes it down. Marquee-only, like `MuteClipsInSelection`:
             // the view never sends this without a real time selection.
             InputEvent::RemoveClipsInSelection { rect } => {
@@ -834,7 +834,7 @@ impl EventHandlers {
             ClipContext::Clip if modifiers.command || modifiers.alt => {}
             ClipContext::Clip => self.handle_clip_cursor_movement(direction, modifiers),
             // Position: L/R nudges the selected events at the grid step;
-            // Cmd/Ctrl+L/R nudges by a much finer step. Shift+L/R nudges
+            // Cmd+L/R nudges by a much finer step. Shift+L/R nudges
             // event length instead of position (moved off +/-, now the
             // clip stretch's `⌥=`/`⌥-` and zoom).
             ClipContext::ClipWithSelection if modifiers.shift => self.send_sequencer(

@@ -25,46 +25,27 @@
 //! on-screen position is not preserved by the window itself: the editor
 //! remembers `PluginWindow::frame_top_left` before tearing it down and hands
 //! it back to `PluginWindow::new` on the next open. Positions cross this API
-//! as [`Pos2`](egui::Pos2), in the OS's own screen coordinates, so the
-//! formats' editors carry no OS type (`630-windows-vst3-host.md` decision 4).
-//! Sizes cross it in the plugin APIs' own units, which VST3 and CLAP share on
-//! each OS: points on macOS, where AppKit scales the view, and physical pixels
-//! on Windows, where the plugin is told the monitor's scale ([`plugin_scale`],
-//! then `PluginWindow::take_scale_change`) and scales itself. So the editors
-//! convert nothing; a scale of `None` means the OS does the scaling.
+//! as [`Pos2`](egui::Pos2), in screen coordinates, so the formats' editors
+//! carry no AppKit type. Sizes cross it in points, which VST3 and CLAP share:
+//! AppKit scales the view, so the editors convert nothing.
 //!
-//! The window itself is per-OS: `macos` (an `NSWindow` whose level is raised
-//! and lowered) and `windows` (a Win32 window owned by eframe's, which
-//! Windows keeps above it).
+//! The window itself is in `macos`: an `NSWindow` whose level is raised and
+//! lowered.
 
 use std::ffi::CStr;
 
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(target_os = "windows")]
-mod windows;
 
 #[cfg(target_os = "macos")]
 use macos::app_active;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::run_held_back_messages;
-#[cfg(target_os = "macos")]
-pub(super) use macos::{EditorWindow, PluginWindow, plugin_scale};
-#[cfg(target_os = "windows")]
-use windows::app_active;
-#[cfg(target_os = "windows")]
-pub(super) use windows::{PluginWindow, plugin_scale};
-#[cfg(target_os = "windows")]
-pub(crate) use windows::{attach_editor_owner, run_held_back_messages};
+pub(super) use macos::{EditorWindow, PluginWindow};
 
 /// The kind of native view a plugin's editor is parented into, by the name
-/// the plugin APIs give it: VST3's platform type (`kPlatformTypeNSView`,
-/// `kPlatformTypeHWND`) is literally this string.
-pub(super) const NATIVE_VIEW: &CStr = if cfg!(target_os = "macos") {
-    c"NSView"
-} else {
-    c"HWND"
-};
+/// the plugin APIs give it: VST3's platform type (`kPlatformTypeNSView`) is
+/// literally this string.
+pub(super) const NATIVE_VIEW: &CStr = c"NSView";
 
 /// Editor content size for a plugin that does not report one — the same for
 /// every format, so an unreporting plugin opens the same size whichever it is.

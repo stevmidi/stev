@@ -1,7 +1,7 @@
 //! `Display`'s per-frame input handling: `forward_input_event` — the dispatch
 //! loop that resolves a command key through the keymap (`core/keymap.rs`),
 //! resolves anything view-local (scroll, cursor placement, the drag
-//! rectangles, the `⌘/Ctrl+L` / `Delete` operand) against `Display` state and
+//! rectangles, the `⌘+L` / `Delete` operand) against `Display` state and
 //! forwards the rest to `EventHandlers`. `gestures.rs` holds the drag state
 //! machines; `modal.rs` the settings modal's keymap and mouse; `knob_focus.rs`
 //! and `wheel_lane.rs` the keys of the knob panel's and the controller lanes'
@@ -308,7 +308,7 @@ impl Display {
             return true;
         }
 
-        // A ⌘/Ctrl-click resets the bar to where a fresh track starts — the
+        // A ⌘-click resets the bar to where a fresh track starts — the
         // default volume, centre — without starting a drag.
         if arranger && let Some((track_idx, param)) = self.track_mix_bar_at(x, y) {
             if modifiers.command {
@@ -702,8 +702,6 @@ impl Display {
         {
             self.overlay == Some(Overlay::RestoringInstruments) || self.audio_restart_holds_app()
         }
-        #[cfg(not(plugin_host))]
-        false
     }
 
     /// The track-header column's keys while it has the keyboard: plain
@@ -762,9 +760,9 @@ impl Display {
 
     /// Consumes the project chords — fixed, not rebindable (`SAVE`,
     /// `SAVE_AS`, `NEW_PROJECT` in `core/keymap.rs`); returns whether it
-    /// handled the event. ⌘/Ctrl+S saves at once under the project's name,
-    /// or opens Save As for a project never saved; ⌘/Ctrl+⇧+S always opens
-    /// Save As (`project_dialog.rs`). ⌘/Ctrl+N asks for a new project,
+    /// handled the event. ⌘+S saves at once under the project's name,
+    /// or opens Save As for a project never saved; ⌘+⇧+S always opens
+    /// Save As (`project_dialog.rs`). ⌘+N asks for a new project,
     /// through the unsaved-changes check. Ahead of the overlays and the
     /// browser's keys, so they work from any key focus — behind only a
     /// Keyboard tab row recording a shortcut, which takes every key, to
@@ -797,21 +795,21 @@ impl Display {
 
     /// Whether a key press is taken before the keymap sees it, acting on it
     /// if so: every key but the nudge itself during a keyboard marquee nudge,
-    /// and the fixed `⌘/Ctrl+,` and `?`, the ways into Settings and its
+    /// and the fixed `⌘+,` and `?`, the ways into Settings and its
     /// Keyboard tab.
     fn key_taken_before_keymap(&mut self, key: Key, modifiers: KeyModifiers) -> bool {
-        // A keyboard-armed marquee nudge (`⌘/Ctrl+←`/`→`, ⌘/Ctrl held)
+        // A keyboard-armed marquee nudge (`⌘+←`/`→`, ⌘ held)
         // owns the keyboard the way it owns the pointer: every other key
         // is consumed as a no-op until `MoveModifierReleased` commits it
-        // or Esc cancels it. ⌘/Ctrl is held for the drag's whole life, so
-        // every key here is a ⌘/Ctrl chord — `⌘↑` is a chord with no
+        // or Esc cancels it. ⌘ is held for the drag's whole life, so
+        // every key here is a ⌘ chord — `⌘↑` is a chord with no
         // binding, not "release ⌘, then ↑" — and letting it fall through
         // to the plain `↑`/`↓` track cycling changed the selected track
         // under a live ghost, wiping the marquee tint via
         // `sync_time_selection_to_cursor` while the frozen drag rect
         // still committed on the original tracks. First so nothing can act
-        // mid-nudge either — and with ⌘/Ctrl held that includes every
-        // real `⌘/Ctrl+X` command (`⌘S`, `⌘Z`, `⌘D`, `⌘L`, ...), which is
+        // mid-nudge either — and with ⌘ held that includes every
+        // real `⌘+X` command (`⌘S`, `⌘Z`, `⌘D`, `⌘L`, ...), which is
         // right: none of them should fire under a live ghost. `⌘⇧←` is
         // refused by the nudge arm (`!shift`) and would otherwise reach
         // the marquee-resize arm.
@@ -826,7 +824,7 @@ impl Display {
         {
             return true;
         }
-        // ⌘/Ctrl+, opens the settings modal over the arranger or the clip
+        // ⌘+, opens the settings modal over the arranger or the clip
         // view, from any key focus (`settings/mod.rs`); inside it the
         // modal keymap closes it again. View-local: the view it returns
         // to and the tab it opens on are the view's.
@@ -868,7 +866,7 @@ impl Display {
             return true;
         }
         match self.resolve_action(input_event) {
-            // ⌘/Ctrl+K turns the computer keyboard on or off, from any key
+            // ⌘+K turns the computer keyboard on or off, from any key
             // focus (`computer_keys.rs`). View-local: the keyboard is
             // `Display`'s.
             InputEvent::Action(Action::ToggleComputerKeyboard) => {
@@ -979,7 +977,7 @@ impl Display {
                 self.handle_knob_wheel(delta_y, fine, phase, pointer_x.zip(pointer_y));
                 true
             }
-            // ⌘/Ctrl+wheel / pinch zoom, anchored on the pointer. View-local
+            // ⌘+wheel / pinch zoom, anchored on the pointer. View-local
             // and consumed in every view, exactly like `TimelineScroll`; a
             // no-op outside the arranger and `Clip`.
             InputEvent::TimelineZoom {
@@ -1132,7 +1130,7 @@ impl Display {
                     self.open_settings_on(SettingsTab::Keyboard);
                     return true;
                 }
-                // The keyboard chip beside it: `⌘/Ctrl+K`'s mouse twin.
+                // The keyboard chip beside it: `⌘+K`'s mouse twin.
                 if self.is_on_keyboard_chip(x, y) {
                     self.toggle_computer_keyboard();
                     return true;
@@ -1221,7 +1219,7 @@ impl Display {
                 self.finish_marker_drag();
                 // A keyboard-armed nudge is committed by `MoveModifierReleased`
                 // only — the mirror of that arm's `via_keyboard` guard, so a
-                // click while ⌘/Ctrl is held can't commit (or discard) it.
+                // click while ⌘ is held can't commit (or discard) it.
                 if self
                     .gesture
                     .clip_move_drag
@@ -1233,8 +1231,7 @@ impl Display {
                 self.gesture.press_pane = None;
                 // A drag that held the pointer froze the hovers, and no
                 // `MouseMoved` follows a release the pointer didn't move for:
-                // refresh them here, or the magnifying glass (or, released
-                // over the grid off macOS, the cursor line) waits for a move.
+                // refresh them here, or the magnifying glass waits for a move.
                 let pointer_was_held = self.pointer_held_drag();
                 self.gesture.key_zoom_drag = None;
                 self.in_pane(Pane::Arranger, Self::finish_overview_drag);
@@ -1315,7 +1312,7 @@ impl Display {
                 }
                 true
             }
-            // `⇧⌘/Ctrl+←`/`→` is deliberately unbound and consumed: the ⇧
+            // `⇧⌘+←`/`→` is deliberately unbound and consumed: the ⇧
             // nudge below must not pick it up (a stray ⌘ during a nudge would
             // silently keep nudging), and it must not fall through to the
             // handler's plain cursor step either.
@@ -1328,7 +1325,7 @@ impl Display {
             {
                 true
             }
-            // Keyboard twin of a drag: bound here for the same reason ⌘/Ctrl+L is,
+            // Keyboard twin of a drag: bound here for the same reason ⌘+L is,
             // the operand (the time selection) is view-local state.
             InputEvent::KeyPressed {
                 key: key @ (Key::ArrowLeft | Key::ArrowRight),
@@ -1337,7 +1334,7 @@ impl Display {
                 self.nudge_time_selection_edge(Self::horizontal_direction(key));
                 true
             }
-            // ⌘/Ctrl+←/→ — the keyboard twin of the marquee band drag, but
+            // ⌘+←/→ — the keyboard twin of the marquee band drag, but
             // horizontal-only: arms (or extends) a `ClipMoveDrag` ghost one
             // grid step at a time, exactly like a mouse drag except driven
             // by repeated presses instead of `MouseMoved` — see
@@ -1345,7 +1342,7 @@ impl Display {
             // the gesture commits on `MoveModifierReleased` below (`020-views-
             // and-state.md`). No vertical twin: shifting a selection across
             // tracks is a heavier gesture than "nudge it a little" and stays
-            // mouse-only. ⌘/Ctrl rather than ⌥ because the move is the rarer,
+            // mouse-only. ⌘ rather than ⌥ because the move is the rarer,
             // heavier gesture; ⌥ is the conventional "coarser cursor step"
             // modifier and is reserved for cursor navigation. Only the exact
             // chord arms a drag — a stray ⇧ or ⌥ on top refuses rather than
@@ -1357,13 +1354,13 @@ impl Display {
                 self.nudge_clip_move_drag(Self::horizontal_direction(key));
                 true
             }
-            // Commits a keyboard-armed marquee nudge the moment ⌘/Ctrl
-            // goes up — the single commit point for `⌘/Ctrl+←`/`→`, exactly
+            // Commits a keyboard-armed marquee nudge the moment ⌘
+            // goes up — the single commit point for `⌘+←`/`→`, exactly
             // mirroring `MouseReleased` for the mouse drag: same
             // `finish_clip_move_drag`, same `InputEvent::MoveRange`, same
             // no-op-if-nothing-moved guard. A no-op when `clip_move_drag` is
             // `None` or belongs to a mouse drag (`via_keyboard` false) —
-            // `MoveModifierReleased` fires on every ⌘/Ctrl-up regardless of
+            // `MoveModifierReleased` fires on every ⌘-up regardless of
             // context.
             //
             // `request_repaint()` here is load-bearing, not decorative: the
@@ -1375,7 +1372,7 @@ impl Display {
             // same round trip but it's invisible there because the mouse
             // almost always keeps moving right after a release, which
             // already forces the next frame (`020-views-and-state.md`'s
-            // "next `MouseMoved` picks it up instead"). Releasing ⌘/Ctrl alone
+            // "next `MouseMoved` picks it up instead"). Releasing ⌘ alone
             // has no such follow-up: with the pointer stationary and no
             // other input pending, egui's reactive loop would otherwise sit
             // idle with the ghost gone and the content still drawn at its
@@ -1430,7 +1427,7 @@ impl Display {
                 self.nudge_time_selection_track(direction);
                 true
             }
-            // ⌘/Ctrl+A — Select All: marquees every clip in the arranger
+            // ⌘+A — Select All: marquees every clip in the arranger
             // at once (the hull of every clip on both axes), the same
             // gesture as dragging corner to corner over the whole
             // arrangement — see `select_all_clips`. View-local like
@@ -1509,7 +1506,7 @@ impl Display {
                 self.clear_clip_move_drag();
                 true
             }
-            // ⌘/Ctrl+L — resolves the region operand the view owns and leaves
+            // ⌘+L — resolves the region operand the view owns and leaves
             // the precedence rule to the handler; a collapsed selection yields
             // `None`, which the handler turns into a bare loop toggle. Bare `L`
             // is deliberately unbound (it used to match any modifiers).
@@ -1534,11 +1531,11 @@ impl Display {
                     .send(InputEvent::SetRegionToTimeSelectionOrToggleLoop { time_bounds })
                     .is_ok()
             }
-            // Shift+⌘/Ctrl+D — Ableton "Duplicate Time", the global form:
+            // Shift+⌘+D — Ableton "Duplicate Time", the global form:
             // insert time at the selection end (pushing every track's later
             // clips right), drop the copy into the gap on every track, then
             // advance the selection so repeated presses chain. Bypasses the
-            // marquee's track range, like Shift+⌘/Ctrl+C/X. Selection-only,
+            // marquee's track range, like Shift+⌘+C/X. Selection-only,
             // like `I` — nothing is sent without a real time selection.
             InputEvent::Action(Action::DuplicateTime) => {
                 self.send_for_time_selection(|rect| InputEvent::DuplicateTimeInSelection {
@@ -1546,7 +1543,7 @@ impl Display {
                     end: rect.end,
                 })
             }
-            // Plain ⌘/Ctrl+D — "Duplicate Clips": paste a copy of the marquee
+            // Plain ⌘+D — "Duplicate Clips": paste a copy of the marquee
             // rectangle flush after itself on the marqueed tracks only,
             // overwriting (carving) whatever is already there. Nothing
             // shifts, no time is inserted. Marquee-only like above. Bare `D`
@@ -1555,7 +1552,7 @@ impl Display {
             InputEvent::Action(Action::DuplicateClips) => {
                 self.send_for_time_selection(|rect| InputEvent::DuplicateClipsInSelection { rect })
             }
-            // ⌘/Ctrl+D in the piano roll — "Duplicate notes" over the
+            // ⌘+D in the piano roll — "Duplicate notes" over the
             // view's duplicate span, if any (see `gesture.duplicate_span`).
             InputEvent::Action(Action::DuplicateNotes) => self
                 .input_event_tx
@@ -1563,13 +1560,13 @@ impl Display {
                     span: self.gesture.duplicate_span,
                 })
                 .is_ok(),
-            // ⌘/Ctrl+T — add an empty MIDI track after the selected one
+            // ⌘+T — add an empty MIDI track after the selected one
             // (Ableton's chord).
             InputEvent::Action(Action::AddTrack) => self
                 .input_event_tx
                 .send(InputEvent::AddTrack { track_idx: None })
                 .is_ok(),
-            // ⌘/Ctrl+R — rename the selected track (Ableton's chord): the
+            // ⌘+R — rename the selected track (Ableton's chord): the
             // rename field over its header's name.
             InputEvent::Action(Action::RenameTrack) => {
                 if let Some(track_idx) = self.selected_track_idx {
@@ -1577,17 +1574,17 @@ impl Display {
                 }
                 true
             }
-            // ⌘/Ctrl+J — "Merge Clips" (Ableton's Consolidate): bake the
+            // ⌘+J — "Merge Clips" (Ableton's Consolidate): bake the
             // marquee into one clip per marqueed track. Marquee-only like
-            // ⌘/Ctrl+D.
+            // ⌘+D.
             InputEvent::Action(Action::Merge) => {
                 self.send_for_time_selection(|rect| InputEvent::MergeClipsInSelection { rect })
             }
-            // The exact opposite of ⌘/Ctrl+I: same no-single-clip-fallback
+            // The exact opposite of ⌘+I: same no-single-clip-fallback
             // shape (a duration-driven op is meaningless without a real time
             // selection), but closes the gap instead of opening one. Bound to
-            // ⌘/Ctrl+Delete rather than bare Delete/Backspace, for the same
-            // reason ⌘/Ctrl+I moved off bare `I`.
+            // ⌘+Delete rather than bare Delete/Backspace, for the same
+            // reason ⌘+I moved off bare `I`.
             InputEvent::Action(Action::DeleteTime) => {
                 self.send_for_time_selection(|rect| InputEvent::DeleteTimeInSelection {
                     start: rect.start,
@@ -1600,7 +1597,7 @@ impl Display {
             InputEvent::Action(Action::DeleteSelection) => {
                 self.send_for_time_selection(|rect| InputEvent::RemoveClipsInSelection { rect })
             }
-            // ⌘/Ctrl+⇧+E — "Export MIDI Clip" (Ableton's chord): the lead
+            // ⌘+⇧+E — "Export MIDI Clip" (Ableton's chord): the lead
             // clip to a `.mid` next to the project. In both views; the
             // arranger's marquee rides along so an export over several
             // clips is refused, never resolved to one of them.
@@ -1610,7 +1607,7 @@ impl Display {
                     .send(InputEvent::ExportClip { time_bounds, name })
                     .is_ok()
             }
-            // ⌘/Ctrl+⇧+R — "Export Audio" (Ableton's chord): the marquee's
+            // ⌘+⇧+R — "Export Audio" (Ableton's chord): the marquee's
             // time as WAV stems plus a mix. Without a marquee, and in the
             // clip view, the sequencer says to make one.
             // A plugin that can only render in real time refuses it: the
@@ -1632,7 +1629,7 @@ impl Display {
             }
             // Ableton-style split at the cursor: same shape as Delete above,
             // the view resolves the time selection it owns and passes it down.
-            // Bound to ⌘/Ctrl+E (not bare `E`) for consistency with the other
+            // Bound to ⌘+E (not bare `E`) for consistency with the other
             // now-marquee-scoped range keys.
             InputEvent::Action(Action::Split) => self
                 .input_event_tx
@@ -1653,7 +1650,7 @@ impl Display {
                     .send(InputEvent::Commit { frame })
                     .is_ok()
             }
-            // Ableton's "Insert MIDI Clip" (⇧⌘/Ctrl+M): an empty clip over
+            // Ableton's "Insert MIDI Clip" (⇧⌘+M): an empty clip over
             // the marquee on each track it spans, or one bar at the cursor
             // with none. Plain ⌘M is left to the OS (macOS minimize).
             InputEvent::Action(Action::InsertEmptyClip) => self
@@ -1673,7 +1670,7 @@ impl Display {
             // shape as Delete/⌘E above, but with no single-clip fallback —
             // insert only makes sense with a real duration to move things
             // by, so nothing is sent (the key press is just consumed) when
-            // there's no active time selection. Bound to ⌘/Ctrl+I (not bare
+            // there's no active time selection. Bound to ⌘+I (not bare
             // `I`), for the same reason Split moved off bare `E`.
             InputEvent::Action(Action::InsertSilence) => {
                 self.send_for_time_selection(|rect| InputEvent::InsertSilenceInSelection {
@@ -1681,11 +1678,11 @@ impl Display {
                     end: rect.end,
                 })
             }
-            // Shift+⌘/Ctrl+C copy-time-selection: arrives as `InputEvent::Copy`
+            // Shift+⌘+C copy-time-selection: arrives as `InputEvent::Copy`
             // (egui-winit swallows the raw `C` key for the copy chord; `shift`
             // is sampled separately since the bare chord event carries no
             // modifier payload — see `input_event.rs`). Bypasses the marquee's
-            // track range, like Shift+⌘/Ctrl+D — always every track.
+            // track range, like Shift+⌘+D — always every track.
             // Marquee-only like Delete/Backspace and Cut: with no time
             // selection the chord is consumed and nothing is sent.
             InputEvent::Copy { shift: true } if self.view_state() == ViewState::Arranger => self
@@ -1693,14 +1690,14 @@ impl Display {
                     start: rect.start,
                     end: rect.end,
                 }),
-            // Plain ⌘/Ctrl+C: forwards the marquee whole (track-range-scoped)
+            // Plain ⌘+C: forwards the marquee whole (track-range-scoped)
             // — see `CopyClipsInSelectionScoped`. Marquee-only as above.
             InputEvent::Copy { shift: false } if self.view_state() == ViewState::Arranger => {
                 self.send_for_time_selection(|rect| InputEvent::CopyClipsInSelectionScoped { rect })
             }
-            // Shift+⌘/Ctrl+X cut-time-selection: arrives as `InputEvent::Cut`
+            // Shift+⌘+X cut-time-selection: arrives as `InputEvent::Cut`
             // (egui-winit swallows the raw `X` key for the cut chord). Same
-            // marquee-bypassing story as Shift+⌘/Ctrl+C above — but, unlike
+            // marquee-bypassing story as Shift+⌘+C above — but, unlike
             // copy, marquee-only like Delete/Backspace: cut deletes, so with
             // no time selection the press is consumed and nothing is sent.
             InputEvent::Cut { shift: true } if self.view_state() == ViewState::Arranger => self
@@ -1708,9 +1705,9 @@ impl Display {
                     start: rect.start,
                     end: rect.end,
                 }),
-            // Plain ⌘/Ctrl+X: forwards the marquee whole (track-range-scoped)
+            // Plain ⌘+X: forwards the marquee whole (track-range-scoped)
             // — see `CutClipsInSelectionScoped`. Marquee-only for the same
-            // reason as Shift+⌘/Ctrl+X above.
+            // reason as Shift+⌘+X above.
             InputEvent::Cut { shift: false } if self.view_state() == ViewState::Arranger => {
                 self.send_for_time_selection(|rect| InputEvent::CutClipsInSelectionScoped { rect })
             }

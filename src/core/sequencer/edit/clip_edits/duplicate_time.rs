@@ -1,6 +1,6 @@
-//! Undoable `Shift+⌘/Ctrl+D` (Duplicate Time) and `Shift+⌘/Ctrl+V` (Paste
+//! Undoable `Shift+⌘+D` (Duplicate Time) and `Shift+⌘+V` (Paste
 //! Time) — insert a copy and push everything after it right. Composed from
-//! [`InsertSilenceEdit`] + [`PasteClipsEdit`]. Plain `⌘/Ctrl+D` is the
+//! [`InsertSilenceEdit`] + [`PasteClipsEdit`]. Plain `⌘+D` is the
 //! non-shifting `DuplicateClipsEdit` next door.
 
 use crate::core::input_event::TimeSelectionRect;
@@ -15,8 +15,8 @@ use super::paste::PasteClipsEdit;
 // DuplicateTime
 // ---------------------------------------------------------------------------
 
-/// Ableton-style "Duplicate Time" (`Shift+⌘/Ctrl+D`) and "Paste Time"
-/// (`Shift+⌘/Ctrl+V`): a paste that *inserts* time. The space for the copy
+/// Ableton-style "Duplicate Time" (`Shift+⌘+D`) and "Paste Time"
+/// (`Shift+⌘+V`): a paste that *inserts* time. The space for the copy
 /// is opened by pushing every clip at or after the anchor to the right by
 /// the copy's width, on every track, so nothing is destroyed. Always global —
 /// a partial shift would desync the tracks, the same alignment concern
@@ -27,7 +27,7 @@ use super::paste::PasteClipsEdit;
 ///   a throwaway every-track copy of `[start, end)` at `end`, and moves the
 ///   marquee on to the copy so presses chain. The marquee-scoped,
 ///   overwriting sibling is `DuplicateClipsEdit`.
-/// - **Paste Time** ([`pasting`](Self::pasting)) is `⌘/Ctrl+V`'s paste
+/// - **Paste Time** ([`pasting`](Self::pasting)) is `⌘+V`'s paste
 ///   exactly (the session clipboard at the cursor, on the tracks `⌘V` would
 ///   use), inserting `ClipClipboard::span` ticks first — the copied range's
 ///   length, so a copy ending in silence keeps it. The marquee stays.
@@ -111,7 +111,7 @@ impl DuplicateTimeEdit {
     }
 
     /// Paste Time, from the session clipboard, the cursor and the selected
-    /// track. `None` whenever `⌘/Ctrl+V` would paste nothing (an empty
+    /// track. `None` whenever `⌘+V` would paste nothing (an empty
     /// clipboard, a scoped copy with no selected track).
     pub(crate) fn pasting(sequencer: &Sequencer) -> Option<Self> {
         let clipboard = sequencer.clip_clipboard()?;

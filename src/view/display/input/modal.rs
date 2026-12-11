@@ -1,5 +1,5 @@
 //! `handle_settings_input_event` — the settings modal's keymap and mouse: Esc
-//! or `⌘/Ctrl+,` closes it, the tab chords switch tabs, `?` shows the
+//! or `⌘+,` closes it, the tab chords switch tabs, `?` shows the
 //! Keyboard tab, and inside a tab the arrows move a cursor (the Audio
 //! sections, the MIDI rows, the theme list, the Keyboard tab's rows), Enter
 //! chooses an audio device, rate or buffer, connects a port, records a
@@ -25,7 +25,7 @@ impl Display {
     pub(super) fn handle_settings_input_event(&mut self, input_event: &InputEvent) {
         match *input_event {
             InputEvent::KeyPressed { key, modifiers } => {
-                // `⌘/Ctrl+,` and the tab chords are the modal's on every
+                // `⌘+,` and the tab chords are the modal's on every
                 // tab; then the showing tab has first look, and what it
                 // leaves is the modal's again (Esc closes, `?` shows the
                 // Keyboard tab).

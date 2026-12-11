@@ -6,8 +6,8 @@
 //! seconds for the heavyweights, for ~60 bundles. That cost is unavoidable the
 //! first time and pure waste every time after, since a plugin's class list only
 //! changes when the plugin itself does. Each entry is therefore keyed by the
-//! **modification time and size of the bundle's code** (its macOS executable,
-//! its Windows DLL): an unchanged bundle is never rescanned, and reinstalling
+//! **modification time and size of the bundle's code** (its executable): an
+//! unchanged bundle is never rescanned, and reinstalling
 //! or updating one invalidates just that entry.
 //!
 //! Effects are cached too, as an entry with no classes. Most installed bundles
@@ -31,7 +31,7 @@ use super::module::module_file;
 /// throwing the file away is always safe.
 ///
 /// 2: keyed on the module file's mtime and size, not the bundle folder's
-/// mtime (`630-windows-vst3-host.md` decision 12).
+/// mtime (`archive/630-windows-vst3-host.md` decision 12).
 const CACHE_VERSION: u32 = 2;
 
 /// One plugin class remembered from a scan.
@@ -287,23 +287,19 @@ mod tests {
         fs::remove_dir_all(&bundle).ok();
     }
 
-    /// The module file inside `bundle`, where this OS's layout puts it.
+    /// The module file inside `bundle`, where the bundle layout puts it.
     fn module_path(bundle: &Path) -> PathBuf {
-        let name = bundle.file_name().unwrap();
-        if cfg!(target_os = "windows") {
-            bundle.join("Contents").join("x86_64-win").join(name)
-        } else {
-            bundle
-                .join("Contents")
-                .join("MacOS")
-                .join(bundle.file_stem().unwrap())
-        }
+        bundle
+            .join("Contents")
+            .join("MacOS")
+            .join(bundle.file_stem().unwrap())
     }
 
     #[test]
     fn a_changed_module_under_an_unchanged_folder_rescans() {
-        // An installer that overwrites the DLL in place leaves the bundle
-        // folder's time alone on NTFS (`630` decision 12).
+        // An installer that overwrites the executable in place can leave the
+        // bundle folder's time alone (`archive/630-windows-vst3-host.md`
+        // decision 12).
         let bundle = temp_bundle("in-place");
         let module = module_path(&bundle);
         fs::create_dir_all(module.parent().unwrap()).unwrap();

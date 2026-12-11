@@ -1,5 +1,5 @@
 //! Driving the computer keyboard (`view::computer_keyboard`) from `Display`:
-//! the `⌘/Ctrl+K` toggle (the header chip is drawn in
+//! the `⌘+K` toggle (the header chip is drawn in
 //! `rendering/overlays.rs`), the gate that decides whether
 //! the note keys play this frame, and sending the notes they play to the
 //! `"computerkeys"` thread (`computer_keys_tx`), stamped with the time the

@@ -231,13 +231,6 @@ fn is_main_thread() -> bool {
     MainThreadMarker::new().is_some()
 }
 
-/// Whether this is the process's main thread, for CLAP's thread check. The
-/// standard library names the thread `main` runs on `"main"`, and no other.
-#[cfg(target_os = "windows")]
-fn is_main_thread() -> bool {
-    std::thread::current().name() == Some("main")
-}
-
 impl HostThreadCheckImpl for ClapHostShared {
     fn is_main_thread(&self) -> bool {
         is_main_thread()

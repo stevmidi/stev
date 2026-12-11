@@ -1,6 +1,6 @@
 //! Baking clips into what they play — the model half of Merge Clips
-//! (`⌘/Ctrl+J`, `PasteClipsEdit::merging`) and of the MIDI clip export
-//! (`⌘/Ctrl+⇧+E`). Only what plays is carried over, so the merged clip sounds
+//! (`⌘+J`, `PasteClipsEdit::merging`) and of the MIDI clip export
+//! (`⌘+⇧+E`). Only what plays is carried over, so the merged clip sounds
 //! exactly like the clips it replaces, and an exported file like the clip.
 
 use std::collections::HashMap;

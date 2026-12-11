@@ -113,7 +113,7 @@ pub(crate) enum Action {
     AddTrack,
     /// Rename the selected track.
     RenameTrack,
-    /// Show / hide the selected track's plugin editor (macOS).
+    /// Show / hide the selected track's plugin editor.
     TogglePluginEditor,
     /// Delete the selected notes (clip view).
     DeleteNotes,
@@ -170,8 +170,7 @@ impl Scope {
 
 /// A key with the modifiers held, as the keymap stores and compares it.
 ///
-/// `command` is ⌘ on macOS and Ctrl elsewhere (egui's `command`), so a stored
-/// chord is portable. A press becomes a chord through
+/// `command` is ⌘ (egui's `command`). A press becomes a chord through
 /// [`from_press`](Self::from_press), which drops what a keyboard layout adds
 /// to type the key at all, so chords compare exactly.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -179,14 +178,13 @@ pub(crate) struct Chord {
     /// The logical key (egui-winit's, so `?` is `Questionmark` on every
     /// layout).
     pub(crate) key: Key,
-    /// ⌘ on macOS, Ctrl elsewhere.
+    /// ⌘.
     pub(crate) command: bool,
-    /// ⌥ on macOS, Alt elsewhere.
+    /// ⌥.
     pub(crate) alt: bool,
     /// Shift.
     pub(crate) shift: bool,
-    /// The Control key on macOS (⌃); always `false` elsewhere, where Control
-    /// is `command`.
+    /// The Control key (⌃).
     pub(crate) ctrl: bool,
 }
 
@@ -202,7 +200,7 @@ impl Chord {
         }
     }
 
-    /// `⌘/Ctrl+key`.
+    /// `⌘key`.
     pub(crate) const fn cmd(key: Key) -> Self {
         Chord {
             command: true,
@@ -223,13 +221,8 @@ impl Chord {
         Chord { alt: true, ..self }
     }
 
-    /// The chord a press of `key` with `modifiers` is, on this platform.
+    /// The chord a press of `key` with `modifiers` is.
     pub(crate) fn from_press(key: Key, modifiers: KeyModifiers) -> Self {
-        Chord::from_press_on(key, modifiers, cfg!(target_os = "macos"))
-    }
-
-    /// The chord a press of `key` with `modifiers` is, on macOS when `mac`.
-    fn from_press_on(key: Key, modifiers: KeyModifiers, mac: bool) -> Self {
         Chord {
             key,
             command: modifiers.command,
@@ -237,37 +230,28 @@ impl Chord {
             shift: modifiers.shift,
             ctrl: modifiers.ctrl,
         }
-        .normalized(mac)
+        .normalized()
     }
 
-    /// This chord with what a keyboard layout adds dropped, `mac` choosing
-    /// the platform's rules:
+    /// This chord with what a keyboard layout adds dropped:
     ///
-    /// - Off macOS, Control *is* `command`, so `ctrl` folds into it.
     /// - A punctuation key ignores Shift: egui-winit reports the logical
     ///   key, so the key already says what Shift made of it (`?` is `⇧/` on
     ///   US layouts and `⇧+` on Nordic ones, `+` is `⇧=` on US ones, `/` is
     ///   `⇧7` on Nordic ones).
     /// - The brackets, `\` and `|` ignore ⌥ too: Nordic and German layouts
-    ///   type them with ⌥ on macOS and AltGr elsewhere — and AltGr arrives
-    ///   as Ctrl+Alt there, so with ⌥ held `command` goes as well.
-    fn normalized(mut self, mac: bool) -> Self {
-        if !mac {
-            self.ctrl = false;
-        }
+    ///   type them with ⌥.
+    fn normalized(mut self) -> Self {
         if is_punctuation(self.key) {
             self.shift = false;
         }
         if is_alt_typed(self.key) {
-            if !mac && self.alt {
-                self.command = false;
-            }
             self.alt = false;
         }
         self
     }
 
-    /// Whether this is `?` with no ⌘/Ctrl or ⌥ — the fixed key that opens
+    /// Whether this is `?` with no ⌘ or ⌥ — the fixed key that opens
     /// Settings on the Keyboard tab (⇧ is already dropped, being part of
     /// typing `?` on most layouts).
     pub(crate) fn opens_keyboard_tab(self) -> bool {
@@ -275,13 +259,13 @@ impl Chord {
     }
 }
 
-/// `⌘/Ctrl+S`: save. Fixed, like the other project chords — never an
+/// `⌘S`: save. Fixed, like the other project chords — never an
 /// [`Action`], so it can't be rebound and works from any key focus, ahead
 /// of the overlays (`Display::handle_project_input_event`).
 pub(crate) const SAVE: Chord = Chord::cmd(Key::S);
-/// `⇧⌘/Ctrl+S`: save as. Fixed, like [`SAVE`].
+/// `⇧⌘S`: save as. Fixed, like [`SAVE`].
 pub(crate) const SAVE_AS: Chord = Chord::cmd(Key::S).shift();
-/// `⌘/Ctrl+N`: a new project. Fixed, like [`SAVE`].
+/// `⌘N`: a new project. Fixed, like [`SAVE`].
 pub(crate) const NEW_PROJECT: Chord = Chord::cmd(Key::N);
 /// The fixed project chords, which also go ahead of a plugin editor
 /// (`plugin_host/editor_keys.rs`).
@@ -331,7 +315,7 @@ pub(crate) fn is_modifier(key: Key) -> bool {
     )
 }
 
-/// Whether some common layout types `key` with ⌥ (macOS) or AltGr.
+/// Whether some common layout types `key` with ⌥.
 fn is_alt_typed(key: Key) -> bool {
     matches!(
         key,
@@ -395,16 +379,16 @@ pub(crate) fn refusal(chord: Chord) -> Option<&'static str> {
 pub(crate) struct ChordDto {
     /// The key's egui name (`"Space"`, `"Backslash"`, `"K"`).
     pub(crate) key: String,
-    /// ⌘ on macOS, Ctrl elsewhere.
+    /// ⌘.
     #[serde(default)]
     pub(crate) command: bool,
-    /// ⌥ / Alt.
+    /// ⌥.
     #[serde(default)]
     pub(crate) alt: bool,
     /// Shift.
     #[serde(default)]
     pub(crate) shift: bool,
-    /// macOS's Control.
+    /// Control (⌃).
     #[serde(default)]
     pub(crate) ctrl: bool,
 }
@@ -1359,8 +1343,8 @@ mod tests {
         }
     }
 
-    fn press(key: Key, modifiers: KeyModifiers, mac: bool) -> Chord {
-        Chord::from_press_on(key, modifiers, mac)
+    fn press(key: Key, modifiers: KeyModifiers) -> Chord {
+        Chord::from_press(key, modifiers)
     }
 
     #[test]
@@ -1433,9 +1417,7 @@ mod tests {
     fn the_defaults_are_written_normalized() {
         for info in ACTIONS {
             for &chord in info.defaults {
-                for mac in [true, false] {
-                    assert_eq!(chord.normalized(mac), chord, "{:?}", info.action);
-                }
+                assert_eq!(chord.normalized(), chord, "{:?}", info.action);
             }
         }
     }
@@ -1496,55 +1478,46 @@ mod tests {
     #[test]
     fn punctuation_ignores_shift() {
         let shift = mods(false, false, true, false);
-        for mac in [true, false] {
-            assert_eq!(press(Key::Plus, shift, mac), Chord::plain(Key::Plus));
-            assert_eq!(press(Key::Slash, shift, mac), Chord::plain(Key::Slash));
-            assert_eq!(press(Key::Minus, shift, mac), Chord::plain(Key::Minus));
-            // A letter keeps it.
-            assert_eq!(press(Key::S, shift, mac), Chord::plain(Key::S).shift());
-        }
+        assert_eq!(press(Key::Plus, shift), Chord::plain(Key::Plus));
+        assert_eq!(press(Key::Slash, shift), Chord::plain(Key::Slash));
+        assert_eq!(press(Key::Minus, shift), Chord::plain(Key::Minus));
+        // A letter keeps it.
+        assert_eq!(press(Key::S, shift), Chord::plain(Key::S).shift());
     }
 
-    /// Nordic and German layouts type `\` and the brackets with ⌥ (macOS)
-    /// or AltGr, which arrives as Ctrl+Alt elsewhere.
+    /// Nordic and German layouts type `\` and the brackets with ⌥.
     #[test]
     fn brackets_and_backslash_ignore_the_layouts_alt() {
         let keymap = Keymap::default();
         let shift_alt = mods(false, true, true, false);
         assert_eq!(
-            press(Key::Backslash, shift_alt, true),
+            press(Key::Backslash, shift_alt),
             Chord::plain(Key::Backslash)
         );
         assert_eq!(
-            press(Key::OpenBracket, mods(false, true, false, false), true),
+            press(Key::OpenBracket, mods(false, true, false, false)),
             Chord::plain(Key::OpenBracket)
         );
-        let alt_gr = mods(true, true, false, true);
+        // ⌘[ is a chord of its own, not `[`.
         assert_eq!(
-            press(Key::CloseBracket, alt_gr, false),
-            Chord::plain(Key::CloseBracket)
-        );
-        // ⌘[ on macOS is a chord of its own, not `[`.
-        assert_eq!(
-            press(Key::OpenBracket, mods(true, false, false, false), true),
+            press(Key::OpenBracket, mods(true, false, false, false)),
             Chord::cmd(Key::OpenBracket)
         );
         // `⌥=` is not typed with ⌥: it stays the clip stretch.
         assert_eq!(
             keymap.resolve(
-                press(Key::Equals, mods(false, true, false, false), true),
+                press(Key::Equals, mods(false, true, false, false)),
                 Pane::Clip
             ),
             Some(Action::StretchClipLonger)
         );
     }
 
-    /// Off macOS Control is `command`, so egui reports both for Ctrl.
+    /// Control is a modifier of its own, never `command`.
     #[test]
-    fn control_folds_into_command_off_macos() {
-        let ctrl = mods(true, false, false, true);
-        assert_eq!(press(Key::S, ctrl, false), Chord::cmd(Key::S));
-        assert_ne!(press(Key::S, ctrl, true), Chord::cmd(Key::S));
+    fn control_is_not_command() {
+        let ctrl = mods(false, false, false, true);
+        assert_ne!(press(Key::S, ctrl), Chord::cmd(Key::S));
     }
 
     #[test]

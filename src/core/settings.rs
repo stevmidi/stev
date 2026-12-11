@@ -27,7 +27,7 @@ pub(crate) struct SettingsData {
     pub(crate) midi_in_port: Option<String>,
     /// Last-used MIDI output port name, reconnected at startup.
     pub(crate) midi_out_port: Option<String>,
-    /// The current project folder (where ⌘/Ctrl+N/S put a new project),
+    /// The current project folder (where ⌘+N/S put a new project),
     /// set from the browser panel.
     #[serde(default)]
     pub(crate) last_project_folder: Option<String>,

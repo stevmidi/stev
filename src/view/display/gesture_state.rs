@@ -1,5 +1,5 @@
 //! The view-local selection- and pointer-gesture state — the arranger time
-//! selection, the event marquee, the ⌘/Ctrl velocity drag, the piano roll's
+//! selection, the event marquee, the ⌘ velocity drag, the piano roll's
 //! note move / resize drag, the clip-edge, clip-band (move) and track-header
 //! drags, the clip view's window band drag, the piano roll's key-column zoom drag, a `.mid` dragged in for
 //! import, a plugin dragged onto a track, and their hover
@@ -94,13 +94,13 @@ pub(super) struct GestureState {
     pub(super) event_marquee_rect: Option<(i32, i32, f32, f32)>,
     /// The time span of a piano-roll marquee, `(start, end)` in event ticks
     /// snapped to the visible grid — Ableton's clip-view time selection.
-    /// `⌘/Ctrl+D` duplicates the selected notes one span length later, so
+    /// `⌘+D` duplicates the selected notes one span length later, so
     /// what sat at its start lands on its end (the end marker); the edit
     /// then moves the span on to cover the copy and the clip cursor to its
     /// start (`UiEvent::DuplicateSpanSet`), and an undo puts both back, so
     /// presses chain. `Some` from the marquee drag's start, following the
     /// box, through its release to the next press in the piano roll, `Esc`,
-    /// or leaving the clip; with none, `⌘/Ctrl+D` copies flush after the
+    /// or leaving the clip; with none, `⌘+D` copies flush after the
     /// selection. Never empty.
     pub(super) duplicate_span: Option<(i32, i32)>,
     /// The wheel lane's span, `(start, end)` in event ticks snapped like the
@@ -114,8 +114,8 @@ pub(super) struct GestureState {
     /// The tick a press in a wheel lane landed on, `Some` while the button
     /// is held — the span drag's anchor and drag-active flag.
     pub(super) wheel_span_anchor: Option<i32>,
-    /// In-progress ⌘/Ctrl+drag velocity gesture. `Some` only while the
-    /// primary button is held after a ⌘/Ctrl-modified press landed on a
+    /// In-progress ⌘+drag velocity gesture. `Some` only while the
+    /// primary button is held after a ⌘-modified press landed on a
     /// note — like the other drag anchors above, doubles as the drag-active
     /// flag. Unlike the marquee/time-selection anchors, this one also
     /// carries the resolved target and a running total so each `MouseMoved`
@@ -128,7 +128,7 @@ pub(super) struct GestureState {
     pub(super) note_drag: Option<NoteMouseDrag>,
     /// Hover-only counterpart of `note_drag`: the part of the note under the
     /// pointer with no button held, driving the resize cursor on an edge,
-    /// or, with ⌘/Ctrl held, the velocity cursor anywhere on the note.
+    /// or, with ⌘ held, the velocity cursor anywhere on the note.
     /// Clip pane only.
     pub(super) note_hover: Option<NotePart>,
     /// In-progress key-column zoom / scroll drag. `Some` only while the

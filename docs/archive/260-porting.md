@@ -1,5 +1,7 @@
 # Porting to Linux and Windows
 
+> **Archived 2026-12-11.** Stev is macOS only (`640-macos-only.md`). The code this file describes was removed; the last commit with it is tagged `cross-platform-final`. Its macOS timing findings and the timing probe moved to `160-midi-out-offset.md` § Timing.
+
 macOS is the supported platform (`280` § Platforms). Linux and Windows build and pass the tests in CI on every push to `main`, but nobody has checked that they *play* correctly, and Stev is a timing-critical app. The author doesn't plan to support them (`280` § Platforms), but ports are welcome (`CONTRIBUTING.md`). This file is for anyone who wants to take one on: what is macOS-only today, what matters most off macOS, how to measure it, a suggested path, and the terms (§ Rules for a port).
 
 ## What differs off macOS today

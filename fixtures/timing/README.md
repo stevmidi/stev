@@ -1,10 +1,10 @@
 # Timing projects
 
 Small projects for listening to Stev's MIDI Out timing by ear on a machine
-being measured (`docs/260-porting.md` § What's left to measure). The timing
-probe gives the numbers; these are for hearing what they mean in the app.
-Every track is MIDI Out, because plugins are silent off macOS, and nothing
-in them is anyone's music or preset. Each is four bars at 120 BPM in 4/4,
+being measured (`docs/160-midi-out-offset.md` § Timing). The timing probe
+gives the numbers; these are for hearing what they mean in the app. Every
+track is MIDI Out, so no plugin is needed, and nothing in them is anyone's
+music or preset. Each is four bars at 120 BPM in 4/4,
 with a loop region over all four.
 
 - **1 Steady 16ths**: closed hats every 16th with an accent on the beat, a
@@ -27,14 +27,10 @@ buffer. Then what you hear is Stev's output and the cable, and nothing else
 unknown. Map General MIDI drums on channel 10 and any instrument on 1–8.
 
 1. Copy the `.stev` files into Stev's projects folder, e.g.
-   `Documents\Stev\Projects\Timing\` on Windows or
-   `~/Documents/Stev/Projects/Timing/` elsewhere, and open them from the
-   browser.
+   `~/Documents/Stev/Projects/Timing/`, and open them from the browser.
 2. Pick the interface as the output in Settings → MIDI.
-3. Play: looping is on unless turned off (`Ctrl+L` / `⌘L` toggles it), so
-   the four bars repeat. Check both with Stev's window in front and
-   minimised: Windows 11 may stop honouring a timer request from a hidden
-   window.
+3. Play: looping is on unless turned off (`⌘L` toggles it), so the four
+   bars repeat.
 
 Listen for **evenness**, not for lining up with the click: Stev's click
 comes out of one machine and the notes out of the other, which is hard to
@@ -73,13 +69,8 @@ It measures the whole path, Stev to the cable to the recording computer's
 input, so the recording computer's MIDI input is in the figures too.
 
 Run the timing probe's loopback before moving the cable: it needs the same
-interface with its Out plugged into its own In (`docs/260-porting.md`).
-
-**With no setup**: on Windows the built-in *Microsoft GS Wavetable Synth*
-plays General MIDI as soon as it is picked as the output. That's the
-smoke test's question of what a new user hears, not a timing judgement:
-it adds a large delay of its own and keeps no reliably steady time, so
-unevenness heard through it can't be laid on Stev.
+interface with its Out plugged into its own In (`docs/160-midi-out-offset.md`
+§ Timing).
 
 ## Rewriting them
 

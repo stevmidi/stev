@@ -97,7 +97,7 @@ impl<C> WantedPort<C> {
     }
 
     /// The port in `ports` to open now, if any: the wanted one (matched
-    /// ignoring the ALSA suffix), while nothing is open.
+    /// by name), while nothing is open.
     fn hot_plug<'a>(&self, ports: &'a [String]) -> Option<&'a str> {
         if self.conn.is_some() {
             return None;
@@ -333,8 +333,8 @@ mod tests {
 
     #[test]
     fn an_unplugged_port_is_closed_once_and_reopened_on_its_return() {
-        // Regression: on Windows the connection dies with the device, but
-        // stayed open, so the replugged port was never reopened.
+        // Regression: a connection that dies with the device stayed open, so
+        // the replugged port was never reopened.
         let mut port: WantedPort<()> = WantedPort::new(Some("Synth".into()));
         let closes = Cell::new(0);
         let opens = Cell::new(0);

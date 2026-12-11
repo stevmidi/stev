@@ -32,9 +32,8 @@
 //! Results go to a **file**, not stdout, because plugins print to stdout and
 //! stderr as they initialise and would otherwise corrupt the payload.
 //!
-//! The process setup around that protocol is per-OS (`macos`, `windows`):
-//! on macOS the child stays out of the Dock, on Windows it opens no console and
-//! no crash dialog (`630` decision 14).
+//! The process setup around that protocol is in `macos`: the child stays out
+//! of the Dock.
 //!
 //! The child ends with [`exit_without_destructors`], never a normal return: a
 //! normal exit runs the loaded plugin's static destructors, which is its own
@@ -56,13 +55,9 @@ use super::discovery::classes_in_bundle;
 
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(target_os = "windows")]
-mod windows;
 
 #[cfg(target_os = "macos")]
 use macos::{configure_scan_command, prepare_scan_child};
-#[cfg(target_os = "windows")]
-use windows::{configure_scan_command, prepare_scan_child};
 
 /// The argument that puts a freshly-launched Stev into scan-child mode.
 /// Checked before anything else in `main`.

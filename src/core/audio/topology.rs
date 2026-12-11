@@ -18,9 +18,7 @@
 //! does publish the perf-level keys (verified: an i7-8700B reports 6 for both
 //! `hw.perflevel0.physicalcpu` and `hw.physicalcpu`). So it is the right key on
 //! either architecture, and `hw.physicalcpu` is the fallback for macOS versions
-//! predating perf levels. Off macOS there is no worker pool today (see
-//! `engine::worker_thread_count`), so [`available_parallelism`] is a fine last
-//! resort.
+//! predating perf levels. [`available_parallelism`] is the last resort.
 
 use std::thread::available_parallelism;
 

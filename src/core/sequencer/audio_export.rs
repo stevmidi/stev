@@ -1,4 +1,4 @@
-//! The audio export (`⌘/Ctrl+⇧+R`, `130-plugin-host.md` § Audio export), its sequencer
+//! The audio export (`⌘+⇧+R`, `130-plugin-host.md` § Audio export), its sequencer
 //! half: the plan (which tracks get a stem, what each file is called, the
 //! stretch of time it covers) and the run's state while it renders. The
 //! workflow that starts and ends the run is the handler's; the tap and the

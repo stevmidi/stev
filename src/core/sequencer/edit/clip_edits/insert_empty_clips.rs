@@ -1,4 +1,4 @@
-//! `⇧⌘/Ctrl+M` (Ableton's Insert MIDI Clip) — an empty clip on every track
+//! `⇧⌘+M` (Ableton's Insert MIDI Clip) — an empty clip on every track
 //! the marquee spans, or one bar at the cursor on the selected track. Not an
 //! edit type of its own: it builds a [`PasteClipsEdit`] of the empty clips,
 //! one undo step for them all.

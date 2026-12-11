@@ -345,8 +345,7 @@ pub(crate) fn is_template_file(path: &Path) -> bool {
     is_template_in(&resolved(path), &resolved(&templates_dir()))
 }
 
-/// `path` with its folder resolved (symlinks, and on Windows the verbatim
-/// `\\?\` form `fs::canonicalize` gives), and its file name kept as is.
+/// `path` with its folder resolved (symlinks), and its file name kept as is.
 /// Resolving the folder rather than the whole path treats a file that isn't
 /// there yet the same as one that is: canonicalizing a missing file fails,
 /// and the unresolved path it fell back to never matched a resolved root.
@@ -462,12 +461,6 @@ fn delete_file(path: &Path) -> io::Result<()> {
     let url = NSURL::from_file_path(path)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file path"))?;
     trash(&url)
-}
-
-/// Removes the file at `path` for good: off macOS there is no Trash.
-#[cfg(not(target_os = "macos"))]
-fn delete_file(path: &Path) -> io::Result<()> {
-    fs::remove_file(path)
 }
 
 /// Moves the file or folder at `url` to the Trash.
@@ -586,13 +579,6 @@ pub(crate) fn delete_project_folder(name: &str) -> io::Result<()> {
     let url = NSURL::from_directory_path(resolve_dir(Some(name)))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a folder path"))?;
     trash(&url)
-}
-
-/// Removes the project folder `name` when it is empty. Off macOS there is
-/// no Trash to move a full one to, and nothing is deleted for good.
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn delete_project_folder(name: &str) -> io::Result<()> {
-    fs::remove_dir(resolve_dir(Some(name)))
 }
 
 /// Refuses `name` for a project folder when it is the clips folder's, which
@@ -931,9 +917,8 @@ mod tests {
 
     /// A file that isn't there resolves as its folder does, so it still
     /// matches a resolved root. Regression: canonicalizing the whole path
-    /// failed for a missing file and kept it unresolved, which on Windows
-    /// (the verbatim `\\?\` prefix) or under a symlinked folder (macOS's
-    /// `/var` temp folder) never matched the root, so Finder opening the open
+    /// failed for a missing file and kept it unresolved, which under a
+    /// symlinked folder (macOS's `/var` temp folder) never matched the root, so Finder opening the open
     /// project was not recognised as the open project.
     #[test]
     fn a_missing_file_resolves_as_its_folder_does() {
@@ -1089,7 +1074,7 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         // Nor one that differs from it only in case, where the volume is
         // case-insensitive (macOS by default) — on a case-sensitive one
-        // (Linux) `B.stev` is a free name of its own.
+        // `B.stev` is a free name of its own.
         if dir.join("B.stev").exists() {
             assert!(rename_no_replace(&dir.join("a.stev"), &dir.join("B.stev")).is_err());
         }

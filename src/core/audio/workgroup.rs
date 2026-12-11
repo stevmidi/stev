@@ -15,8 +15,7 @@
 //!
 //! The join is best effort: a refused one leaves the worker as it was, and
 //! [`DeviceWorkgroup::joined`] counts the ones that took, for the overrun
-//! journal's session header. Off macOS there is no workgroup, and the pool is
-//! empty there anyway.
+//! journal's session header.
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -62,7 +61,7 @@ impl DeviceWorkgroup {
     /// The workgroup of `device`'s IO thread. On macOS it is looked up through
     /// the device's UID, so it is the device the stream opened, not whatever is
     /// default now; a device or system without one (before macOS 11) gives the
-    /// [`Default`]. Off macOS, always the [`Default`].
+    /// [`Default`].
     pub(crate) fn for_device(device: &Device) -> Self {
         #[cfg(target_os = "macos")]
         {
@@ -74,11 +73,6 @@ impl DeviceWorkgroup {
                 workgroup,
                 joined: AtomicUsize::new(0),
             }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = device;
-            Self::default()
         }
     }
 
@@ -95,8 +89,6 @@ impl DeviceWorkgroup {
                 _thread_bound: PhantomData,
             })
         }
-        #[cfg(not(target_os = "macos"))]
-        None
     }
 
     /// How many threads have joined (and not left on their thread's exit).

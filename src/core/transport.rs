@@ -111,7 +111,7 @@ pub(crate) enum TransportCommand {
         /// Region end tick.
         end: i32,
     },
-    /// Flips `loop_enabled` without touching the region — `⌘/Ctrl+L` with no
+    /// Flips `loop_enabled` without touching the region — `⌘+L` with no
     /// time selection. The region band stays where it is (dimmed while looping
     /// is off) so the next press turns it back on in place.
     ToggleLoop,

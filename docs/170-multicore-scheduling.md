@@ -190,10 +190,8 @@ worker would never get back to `IDLE` and the audio thread would spin forever.
   because the barrier has closed. App-exit plugin teardown depends on it.
 - **`f` must not block.** Every runner is a real-time thread and the caller waits
   for all of them.
-- **Worker count** is `min(cores - 1, MAX_TRACKS - 1)`, and **0 off macOS** —
-  the CLAP mixer is the only source with per-item independent work, so other
-  platforms get an empty pool rather than parked threads that would never run.
-  `cores` is `available_parallelism()` today, which is a placeholder: it counts
+- **Worker count** is `min(cores - 1, MAX_TRACKS - 1)` — the instrument mixer
+  is the only source with per-item independent work. `cores` is `available_parallelism()` today, which is a placeholder: it counts
   SMT siblings on Intel and E-cores on Apple Silicon, both of which
   over-provision (see *Thread-count sizing*). It only bites at high awake
   counts, because `runners` already clamps to the work actually available.
@@ -285,7 +283,7 @@ author keeps that project as the reference for a rerun. Why it happens is not
 known; the journal can't say which thread ran which track or what the plugin
 does inside `process()`. Any
 later attempt at worker priority should rerun this table. The workgroup alone
-measured neutral on Intel, which is what it should be there. The `"clock"` and `"midiout"` threads, which render nothing, do take the policy (`260` § The fixes); a rerun of this table with them on (2026-10-14) came out the same.
+measured neutral on Intel, which is what it should be there. The `"clock"` and `"midiout"` threads, which render nothing, do take the policy (`160` § Timing); a rerun of this table with them on (2026-10-14) came out the same.
 
 **The join did not remove the September shape** ("`instruments` high but every
 track small"). It did not appear in any of these runs, the "neither" run
@@ -415,8 +413,7 @@ logical count on x86, performance cluster on aarch64.
 P-cores on Apple Silicon and simply all the cores on a homogeneous Intel Mac,
 which does publish the perf-level keys (an i7-8700B reports 6 for it and for
 `hw.physicalcpu` alike). `hw.physicalcpu` is the fallback for kernels predating
-perf levels, and `available_parallelism()` the last resort off macOS, where the
-pool is empty anyway.
+perf levels, and `available_parallelism()` the last resort.
 
 **Measured on x86 (i7-8700B, 8 tracks).** 6 runners → 8 runners took the busiest
 sections from ~56% average / peak over 70% to **53/73%**, with quieter sections at

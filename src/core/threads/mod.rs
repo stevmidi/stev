@@ -68,8 +68,8 @@ pub(crate) fn start_clock_thread(clock: Clock, tick_tx: Sender<ClockTick>) {
 }
 
 /// Spawns the `"audio-engine"` thread with the built-in metronome click as its
-/// first (and, off macOS, only) [`AudioSource`]. Returns the handle so `main`
-/// can hand the macOS instrument mixer to the running engine as a second
+/// first [`AudioSource`]. Returns the handle so `main`
+/// can hand the instrument mixer to the running engine as a second
 /// source. It opens as `prefs` say (the Audio tab's saved choices). With no
 /// output device the app starts silent and the engine opens one when it
 /// appears. What the engine reports goes to the UI through `ui_event_tx`: the

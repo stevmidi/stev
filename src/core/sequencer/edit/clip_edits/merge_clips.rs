@@ -1,4 +1,4 @@
-//! `⌘/Ctrl+J` (Merge Clips, Ableton's Consolidate) — bake the marquee into
+//! `⌘+J` (Merge Clips, Ableton's Consolidate) — bake the marquee into
 //! one clip per marqueed track. Not an edit type of its own: it builds a
 //! [`PasteClipsEdit`] of the merged clips.
 
@@ -14,7 +14,7 @@ use super::paste::PasteClipsEdit;
 // ---------------------------------------------------------------------------
 
 impl PasteClipsEdit {
-    /// `⌘/Ctrl+J` in the Arranger — merge the clips inside the marquee into
+    /// `⌘+J` in the Arranger — merge the clips inside the marquee into
     /// one clip per marqueed track, spanning exactly the marquee's tick
     /// range; never across tracks. Each track's merged clip is baked by
     /// [`Clip::merged`] from the region-windowed `[start, end)` pieces plain

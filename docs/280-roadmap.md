@@ -4,16 +4,13 @@ What Stev may do next, and what it won't. It picks up where the release plan (`a
 
 ## Principle
 
-**Build the app the author wants to use.** Stev is an opinionated sequencer built around capture: play freely, and keep what you just played. That workflow is why the app exists. It grows in that direction, not toward a general-purpose DAW, and a feature earns its place by serving that workflow, not by whether every user would want it. **Stev arranges; a DAW mixes.** There is no mixing DSP in the app (no EQ, compression or other effects), and that's a strength: the user stays on the arrangement. Per-track volume, pan, mute and solo stay, for hearing a sketch balanced while playing, and the hand-off to a DAW is a tidy stem set (`130` § Audio export). Others are welcome to fork it and take it elsewhere. The licence, the agent-oriented docs and the clean platform boundary (§ Platforms) make that practical, but the repo doesn't shape itself around forks. Every addition still follows the ground rules in `AGENTS.md`: tests in the same change, docs in sync, the build gate, permissive licences only.
+**Build the app the author wants to use.** Stev is an opinionated sequencer built around capture: play freely, and keep what you just played. That workflow is why the app exists. It grows in that direction, not toward a general-purpose DAW, and a feature earns its place by serving that workflow, not by whether every user would want it. **Stev arranges; a DAW mixes.** There is no mixing DSP in the app (no EQ, compression or other effects), and that's a strength: the user stays on the arrangement. Per-track volume, pan, mute and solo stay, for hearing a sketch balanced while playing, and the hand-off to a DAW is a tidy stem set (`130` § Audio export). Others are welcome to fork it and take it elsewhere (§ Platforms). The licence and the agent-oriented docs make that practical, but the repo doesn't shape itself around forks. Every addition still follows the ground rules in `AGENTS.md`: tests in the same change, docs in sync, the build gate, permissive licences only.
 
 ## Platforms
 
-**macOS is the supported platform, and the only one the author works on. Linux and Windows build in CI but are untested, and supporting them is not planned** (macOS-first decided 2026-10-07; the staged candidate added 2026-10-11 dropped 2026-11-05). The author would rather make music with Stev and improve it on macOS. The plugin host, the app's strongest feature, is macOS-only, so off macOS Stev is a MIDI Out sequencer. Supporting Linux and Windows properly needs a wholehearted attempt: timing work per OS, the plugin host's platform glue, smoke tests on machines the author doesn't use, and support requests the author can't reproduce. That kind of support would quietly be neglected, which is worse than none promised. What stays is the cheap part that keeps a port possible:
+**Stev is a macOS app, on Apple Silicon and Intel, and nothing else** (decided 2026-12-11, `640-macos-only.md`; it reverses the Windows goal of 2026-12-10). The author makes music on macOS, and that is where Stev's bugs are found; a platform the author doesn't use would always be the version used least and tested last. The Linux and Windows code was removed, not left untested; the last commit with it is tagged `cross-platform-final`, and `build.rs` stops a build for any other target with one line. The release is a universal app (`archive/330-macos-app.md`); CI builds and tests on Apple Silicon, and Intel is checked by hand.
 
-- **CI compiles and tests all three** (`000` § CI).
-- **The `cfg` boundary stays clean**, so a port stays a port and not an untangling job. Platform code lives behind `cfg(target_os = …)`, with no new macOS-only assumptions in the format-agnostic host core (`InstrumentMixer`, the merged catalog, instrument persistence; `130`) or anywhere else outside the platform modules. CI enforces the compiling half of this; the rest is review.
-
-**Ports are welcome** from someone who wants one and will use it. `260-porting.md` has what's macOS-only, a suggested path in stages, and the terms: open an issue first, and stay to maintain it. Nothing beyond CI is promised for a platform until it has a maintainer. Binaries are macOS only (`archive/330-macos-app.md`).
+**Forks welcome, ports not taken in-tree.** Someone who wants Stev elsewhere is welcome to fork it, from `cross-platform-final` or from `main`, under the same licence and under a name of its own: the licences grant the code, not the name. Pull requests that add Linux or Windows support are closed with a pointer here (`CONTRIBUTING.md`).
 
 ## Candidates
 
@@ -23,7 +20,7 @@ Day-to-day priorities don't come from this list. They come from using the app an
 
 ### Apple Silicon, played by hand
 
-The macOS app ships a universal build, but the Apple Silicon slice has never been played by hand: the author's one machine is an Intel Mac, and CI (`macos-26`, Apple Silicon) only proves compile, lint, docs and unit tests. Real-time audio, plugin loading and editors, and the worker pool's core choice (`170`) are all unchecked there, and most Mac musicians are on Apple Silicon. With macOS the one supported platform, this is its largest blind spot. An hour on a borrowed machine, or a report from someone who has one, would settle most of it ([issue #5](https://github.com/stevmidi/stev/issues/5)). Do it before anything that puts Stev in front of a wider audience (§ A signed macOS app).
+The macOS app ships a universal build, but the Apple Silicon slice has never been played by hand: the author's one machine is an Intel Mac, and CI (`macos-26`, Apple Silicon) only proves compile, lint, docs and unit tests. Real-time audio, plugin loading and editors, and the worker pool's core choice (`170`) are all unchecked there, and most Mac musicians are on Apple Silicon. With Stev a macOS app, this is its largest blind spot. An hour on a borrowed machine, or a report from someone who has one, would settle most of it ([issue #5](https://github.com/stevmidi/stev/issues/5)). Do it before anything that puts Stev in front of a wider audience (§ A signed macOS app).
 
 ### A signed macOS app
 
@@ -43,8 +40,16 @@ A **self-updater** (Sparkle) downloading and installing in place needs level 2's
 
 ### Export to audio: what's left
 
-The stem export is built (`⌘/Ctrl+⇧+R`, as built in `130` § Audio export, phase plan in `archive/300-export-to-audio.md`). One follow-up (offline rendering, #11, is built: `archive/490-offline-export.md`):
+The stem export is built (`⌘+⇧+R`, as built in `130` § Audio export, phase plan in `archive/300-export-to-audio.md`). One follow-up (offline rendering, #11, is built: `archive/490-offline-export.md`):
 - **Tails that end on silence:** the files ringing out past the selection until the output is measured silent, and the export waiting for the same silence before it starts. Designed as phase 4 of `archive/300-export-to-audio.md` (detector, thresholds, caps) and deferred 2026-10-19: DAW users don't expect it, Ableton doesn't do it, and the selection already sets the length. If a tail from playback just before the start ever reaches the files, try its smaller cousin first: a short fixed pause before the start.
+
+### What macOS-only makes possible
+
+Each its own design if picked up (`640` § Candidates); their order among the rest is still the author's to settle.
+
+- **A real menu bar.** A File menu with Save, Save As and New would make `⌘S`, `⇧⌘S` and `⌘N` work from a focused plugin editor as ordinary menu shortcuts, and the `NSEvent` local monitor that catches them today (`editor_keys`) could go.
+- **CoreMIDI timestamped output.** CoreMIDI schedules a message for a future host time, so the `"midiout"` delay thread and its final-sleep wait (`160`) might give way to handing each message its time. Worth it only if the timing probe shows it beats what is measured now (`160` § Timing).
+- **Audio Units hosting.** Many macOS-only instruments ship as AU, some only as AU. A large feature, but one only a macOS app can justify, and the format-agnostic host (`130`) was built to take another format.
 
 ### Website extras
 
@@ -76,6 +81,6 @@ Mirrored in the README's *Not planned* list, so nobody expects these. Some may c
 - richer piano-roll editing: a draw/pencil mode, paint-drag, erase gestures, ⌥-drag duplicate, unsnapped drawing, drawing velocity in the velocity panel, Shift-click to add to the selection, drawing clips in the arranger
 - more than 16 tracks, track reordering, track groups/folders
 - DAW integration: Mackie Control or other control-surface sync (removed 2026-10-07; `archive/120-daw-track-sync.md`)
-- Linux and Windows support from the author (§ Platforms); a port from someone who will maintain it is welcome (`260`)
+- Linux and Windows (§ Platforms): Stev is a macOS app; fork it to take it elsewhere
 
 **Never in scope:** VST2 or any VST format older than VST3. The VST2 SDK is no longer licensed by Steinberg and cannot be redistributed under `MIT OR Apache-2.0`; only VST3 (MIT since SDK 3.8) and newer formats. See `180-vst3-host.md`.

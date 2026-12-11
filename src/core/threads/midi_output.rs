@@ -34,12 +34,8 @@ const MIDI_OUT_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// How close a deadline must be before the loop stops trusting `select!`'s
 /// timeout, a condvar wait that the timing probe saw overshoot by up to
-/// ~1.3 ms on an idle Mac (`260-porting.md` § Timing). On Windows the
-/// timeout is rounded up to a whole millisecond and then ends on the 1 ms
-/// system timer tick (`request_fine_timer`), so it can overshoot by up to
-/// ~2 ms: a millisecond wider keeps that inside the window.
-const PRECISE_WINDOW: Duration =
-    Duration::from_millis(if cfg!(target_os = "windows") { 3 } else { 2 });
+/// ~1.3 ms on an idle Mac (`160-midi-out-offset.md` § Timing).
+const PRECISE_WINDOW: Duration = Duration::from_millis(2);
 
 /// The final stretch before a deadline that is spun rather than slept: a
 /// `thread::sleep` can itself overshoot by a few hundred µs. Longer than the
@@ -94,7 +90,7 @@ impl Wait {
 }
 
 /// Where the `"midiout"` loop writes: the live port in the app, a recorder or
-/// a loopback port in the timing probe (`260-porting.md` § Timing), so the
+/// a loopback port in the timing probe (`160-midi-out-offset.md` § Timing), so the
 /// probe measures the very loop the app runs.
 pub(crate) trait MidiSink {
     /// Writes raw MIDI bytes.

@@ -1,4 +1,4 @@
-//! `EventHandlers` workflows for the audio export (`⌘/Ctrl+⇧+R`,
+//! `EventHandlers` workflows for the audio export (`⌘+⇧+R`,
 //! `130-plugin-host.md` § Audio export): the run that renders the arranger's
 //! time selection through the plugin host, offline, while the
 //! `"audio-export"` thread writes a WAV per stem plus the mix.
@@ -32,14 +32,15 @@ use crate::core::{
 use super::performance_lane_handler::{KEPT_ON_LANE, performance_kept_status};
 use super::*;
 
-/// The footer's answer where the plugin host, and so the writer, is missing.
-const NEEDS_PLUGIN_HOST: &str = "Audio export needs the plugin host (macOS or Windows)";
+/// The footer's answer when the plugin host, and so the writer, didn't
+/// start.
+const NEEDS_PLUGIN_HOST: &str = "Audio export needs the plugin host, which didn't start";
 
 /// The footer's answer to a command the run blocks.
 const FINISH_EXPORT_FIRST: &str = "Finish or cancel the export first";
 
 impl EventHandlers {
-    /// `⌘/Ctrl+⇧+R`: plans the export, makes its folder, hands the files to
+    /// `⌘+⇧+R`: plans the export, makes its folder, hands the files to
     /// the `"audio-export"` thread, which has the engine render the run, and
     /// puts the transport on the selection's start with looping off
     /// (`Sequencer::begin_audio_export`; the tick path sends the marks). The
@@ -64,9 +65,6 @@ impl EventHandlers {
         time_bounds: Option<TimeSelectionRect>,
         name: &str,
     ) -> Result<(), String> {
-        if cfg!(not(plugin_host)) {
-            return Err(NEEDS_PLUGIN_HOST.to_owned());
-        }
         let plan = sequencer
             .audio_export_plan(time_bounds)
             .map_err(|refusal| match refusal {
@@ -435,15 +433,6 @@ mod tests {
             ["Nothing to export: no plugin track plays in the selection"]
         );
         assert_eq!(h.transport_commands.try_iter().count(), 0);
-    }
-
-    #[cfg(not(plugin_host))]
-    #[test]
-    fn without_the_plugin_host_the_export_is_refused() {
-        let mut h = harness();
-        h.handlers
-            .export_audio_workflow(&mut h.sequencer, Some(rect(0, BAR, 0, 0)), "Sketch");
-        assert_eq!(statuses(&h), [NEEDS_PLUGIN_HOST]);
     }
 
     /// A turn begun before the run still ends: a release held back would

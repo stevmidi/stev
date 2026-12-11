@@ -200,14 +200,9 @@ pub(super) fn update_recent(change: impl FnOnce(&mut Vec<ProjectOrigin>)) {
 }
 
 /// The footer's word for the project, template, clip or folder `name`
-/// deleted: moved to the Trash on macOS; elsewhere a file is removed for good
-/// and a folder only when empty (`delete_project_folder`).
+/// deleted: moved to the Trash.
 fn deleted_message(name: &str) -> String {
-    if cfg!(target_os = "macos") {
-        format!("Moved {name} to the Trash")
-    } else {
-        format!("Deleted {name}")
-    }
+    format!("Moved {name} to the Trash")
 }
 
 /// The footer's word for the project `from` pasted as `name` into `folder`
@@ -1244,8 +1239,7 @@ impl Display {
     }
 
     /// Re-lists the Plugins category from the plugin catalog — on showing
-    /// the panel and whenever the background scan reports. Off macOS there
-    /// is no plugin host and no category.
+    /// the panel and whenever the background scan reports.
     pub(super) fn sync_browser_plugins(&mut self) {
         #[cfg(plugin_host)]
         let listing = Some(PluginListing::new(
@@ -1260,8 +1254,6 @@ impl Display {
                 .collect(),
             self.plugin_catalog_scanning(),
         ));
-        #[cfg(not(plugin_host))]
-        let listing = None;
         self.browser.tree.set_plugins(listing);
     }
 
@@ -1465,7 +1457,7 @@ impl Display {
         let InputEvent::KeyPressed { key, modifiers } = event else {
             return false;
         };
-        // ⌘/Ctrl+R — rename the selected project, template, `.mid` or
+        // ⌘+R — rename the selected project, template, `.mid` or
         // folder, as it renames the selected track over the lanes. Exact
         // chord.
         if *key == Key::R && modifiers.command && !modifiers.shift && !modifiers.alt {
@@ -1668,11 +1660,6 @@ impl Display {
         };
         self.render.status = Some(StatusMessage::new(message));
     }
-
-    /// Off macOS there is no plugin host, and no Plugins category to pick
-    /// from.
-    #[cfg(not(plugin_host))]
-    pub(super) fn put_plugin_on_track(&mut self, _track_idx: usize, _plugin: &BrowserPlugin) {}
 
     /// Carries out what Enter asked for.
     fn run_browser_action(&mut self, action: BrowserAction) {

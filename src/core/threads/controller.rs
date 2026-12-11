@@ -105,7 +105,7 @@ pub(crate) fn start_controller_thread(input_event_tx: Sender<InputEvent>) -> Joi
                                 };
                                 if let Some(key) = key {
                                     // Undo is now gated on the cross-platform
-                                    // command modifier (Cmd/Ctrl+Z), so the
+                                    // command modifier (Cmd+Z), so the
                                     // softkey must assert it even though this
                                     // controller route has no physical
                                     // command key of its own.

@@ -191,8 +191,6 @@ impl Display {
                 } => {
                     #[cfg(plugin_host)]
                     self.sync_instruments_to_tracks(&instruments);
-                    #[cfg(not(plugin_host))]
-                    let _ = instruments;
                     // A new or loaded project is a fresh start: it lands in
                     // the arranger with no modal overlay up, and with the
                     // keyboard — opened from the browser, the next key is
@@ -263,20 +261,10 @@ impl Display {
                 } => {
                     #[cfg(plugin_host)]
                     self.sync_slot_instrument(slot, track_id, instrument.as_ref());
-                    #[cfg(not(plugin_host))]
-                    let _ = (slot, track_id, instrument);
                 }
                 UiEvent::StageProject { name, specs } => {
                     #[cfg(plugin_host)]
                     self.stage_project(name, specs);
-                    // No plugin host: nothing to load first.
-                    #[cfg(not(plugin_host))]
-                    {
-                        let _ = (name, specs);
-                        self.input_event_tx
-                            .send(InputEvent::ApplyStagedProject)
-                            .ok();
-                    }
                 }
             }
         }

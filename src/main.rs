@@ -36,14 +36,10 @@ use crate::core::{
 
 #[cfg(target_os = "macos")]
 use crate::core::midi::port::anchor_coremidi_to_main_thread;
-#[cfg(target_os = "windows")]
-use crate::core::plugin_host::attach_editor_owner;
 #[cfg(plugin_host)]
 use crate::core::plugin_host::{
     install_editor_keys, run_if_scan_child, start_plugin_catalog_scan, start_plugin_host,
 };
-#[cfg(target_os = "windows")]
-use crate::core::thread_priority::request_fine_timer;
 
 use crate::models::performance_lane::KeybedSize;
 #[cfg(target_os = "macos")]
@@ -153,11 +149,6 @@ fn main() {
 
     // Before anything else can log or panic (`080-conventions.md` § Logging).
     logging::init();
-
-    // Before the timing threads start: Windows' default 15.6 ms timer tick
-    // would make `"midiout"` many milliseconds late (`260-porting.md`).
-    #[cfg(target_os = "windows")]
-    request_fine_timer();
 
     // Before any MIDI thread starts, or hot-plugged devices never show up —
     // see `anchor_coremidi_to_main_thread`. Held until `main` returns.
@@ -278,17 +269,6 @@ fn main() {
         }
         Err(e) => error!("plugin host disabled: {e}"),
     }
-    // No plugin host off macOS — drop the consumers so the taps fail fast
-    // (fill the ring, then every push fails) instead of running forever
-    // unread.
-    #[cfg(not(plugin_host))]
-    {
-        drop(shared_channels.clip_instrument_midi_rx);
-        drop(shared_channels.live_instrument_midi_rx);
-        drop(shared_channels.export_mark_rx);
-        drop(shared_channels.audio_export_job_rx);
-        drop(shared_channels.export_step_tx);
-    }
 
     start_clock_thread(clock, shared_channels.tick_tx);
 
@@ -355,8 +335,6 @@ fn main() {
         shared_channels.agent_bridge_rx,
         shared_channels.sequencer_command_tx.clone(),
     );
-    #[cfg(not(unix))]
-    drop(shared_channels.agent_bridge_rx);
 
     start_computer_keys_thread(
         midi_input_forwarder.clone(),
@@ -394,10 +372,6 @@ fn main() {
             // `core::plugin_host::editor_keys`.
             #[cfg(plugin_host)]
             install_editor_keys(repaint_ctx.clone());
-            // Plugin editor windows are owned by eframe's, which keeps them
-            // above it (`core::plugin_host::window`).
-            #[cfg(target_os = "windows")]
-            attach_editor_owner(cc);
             // ⌘Q closes the window rather than terminating, so quitting goes
             // through the unsaved-changes check, and About opens the About
             // tab (`view::appkit`).

@@ -3,10 +3,10 @@
 //! Fires a callback roughly every millisecond with the [`Instant`] captured at
 //! the top of that firing. `Clock` credits musical time from the *real* elapsed
 //! span between firings, so period jitter only affects tick granularity, not
-//! tempo. One loop for every platform: each firing's target is an absolute
+//! tempo. Each firing's target is an absolute
 //! [`Instant`] one period after the last, slept to and then spun for the final
 //! [`SPIN_TAIL`], so wake-up delays never add up into a drifting period. See
-//! `260-porting.md` § Timing for its measurements, and
+//! `160-midi-out-offset.md` § Timing for its measurements, and
 //! `archive/140-device-frame-clock.md` for the deferred alternative.
 
 use std::hint::spin_loop;

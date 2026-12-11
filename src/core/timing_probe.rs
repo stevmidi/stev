@@ -1,6 +1,6 @@
 //! The timing probe: an ignored release test that measures the `"clock"`
 //! timer's period jitter and how late the `"midiout"` loop writes clip
-//! messages, so each timing fix has numbers to beat (`260-porting.md` §
+//! messages, so each timing fix has numbers to beat (`160-midi-out-offset.md` §
 //! Timing). It never ships and never runs in CI, but `clippy --all-targets`
 //! compiles it, so it can't rot.
 //!
@@ -11,12 +11,9 @@
 //! - `STEV_PROBE_LOAD=1`: one busy thread per logical core at normal
 //!   priority, standing in for a heavy session.
 //! - `STEV_PROBE_OUT` / `STEV_PROBE_IN`: loopback mode through real ports,
-//!   each matched as a case-insensitive substring of the port name. On Unix,
+//!   each matched as a case-insensitive substring of the port name.
 //!   `STEV_PROBE_OUT=virtual` loops through the probe's own virtual input
 //!   instead, with no interface needed.
-//!
-//! On Windows the probe asks for the 1 ms system timer at the start, as the
-//! app does (`thread_priority::request_fine_timer`).
 //!
 //! The clock and the feeder share one real [`Timer`]: each firing records its
 //! gap and hands `"midiout"` every message whose intended instant has passed,
@@ -48,8 +45,6 @@ use crate::core::config::MIDI_OUT_OFFSET_DEFAULT_MS;
 use crate::core::midi::out_queue::MidiOutMessage;
 use crate::core::note_logger::NoteLogger;
 use crate::core::thread_priority::PRIORITY_REFUSED;
-#[cfg(windows)]
-use crate::core::thread_priority::request_fine_timer;
 use crate::core::threads::{MidiSink, run_midi_output_loop};
 use crate::core::timer::Timer;
 use crate::core::xorshift::XorShift;
@@ -62,16 +57,9 @@ const LOAD_VAR: &str = "STEV_PROBE_LOAD";
 const OUT_VAR: &str = "STEV_PROBE_OUT";
 /// Loopback input port variable.
 const IN_VAR: &str = "STEV_PROBE_IN";
-/// The system timer the run uses, for the report's header: on Windows the
-/// probe asks for 1 ms, as the app does.
-const TIMER: &str = if cfg!(windows) {
-    "timer 1 ms"
-} else {
-    "default timer"
-};
 /// The threads that ask for a raised priority, by name.
 const TIMING_THREADS: [&str; 2] = ["clock", "midiout"];
-/// The name of the probe's own virtual input (Unix, `STEV_PROBE_OUT=virtual`).
+/// The name of the probe's own virtual input (`STEV_PROBE_OUT=virtual`).
 #[cfg(unix)]
 const VIRTUAL_LOOPBACK_NAME: &str = "Stev Probe Loopback";
 
@@ -102,7 +90,7 @@ enum ProbeMode {
         /// The input port's name, or a substring of it.
         input: String,
     },
-    /// The output looped into the probe's own virtual input (Unix only).
+    /// The output looped into the probe's own virtual input.
     #[cfg(unix)]
     VirtualLoopback,
 }
@@ -351,7 +339,7 @@ fn open_input(wanted: &str) -> LoopbackInput {
         .expect("input port opens")
 }
 
-/// The probe's own virtual input, stamping arrivals (Unix only).
+/// The probe's own virtual input, stamping arrivals.
 #[cfg(unix)]
 fn open_virtual_input() -> LoopbackInput {
     MidiInput::new("Stev Probe In")
@@ -515,8 +503,6 @@ fn timing_probe() {
     if captured {
         set_max_level(LevelFilter::Warn);
     }
-    #[cfg(windows)]
-    request_fine_timer();
 
     let stop_load = Arc::new(AtomicBool::new(false));
     if loaded {
@@ -573,7 +559,7 @@ fn timing_probe() {
     // point, and its own logger only captures warnings for it.
     println!();
     println!(
-        "timing probe: {OS} {ARCH}, {cores} cores, {secs} s, {}, {}, {TIMER}, offset {offset_ms} ms",
+        "timing probe: {OS} {ARCH}, {cores} cores, {secs} s, {}, {}, offset {offset_ms} ms",
         if loaded { "loaded" } else { "idle" },
         mode.label(),
     );

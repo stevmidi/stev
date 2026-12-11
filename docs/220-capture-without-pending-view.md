@@ -48,7 +48,7 @@ The pending view looped the phrase while it was open, which is how its end was j
 
 ### Edge edits `[` / `]`
 
-Every edge change is an undoable `ResizeClipEdit`: keyboard and mouse alike. A mouse drag's per-move edits merge into one undo step by drag id, the `050` pattern for continuous drags. `[`/`]` accept any modifier but ⌘/Ctrl, so Nordic layouts that type brackets with ⌥ reach them.
+Every edge change is an undoable `ResizeClipEdit`: keyboard and mouse alike. A mouse drag's per-move edits merge into one undo step by drag id, the `050` pattern for continuous drags. `[`/`]` accept any modifier but ⌘, so Nordic layouts that type brackets with ⌥ reach them.
 
 | | Arranger (arranger cursor) | Clip view (clip cursor) |
 |---|---|---|

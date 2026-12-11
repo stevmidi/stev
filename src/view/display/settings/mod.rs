@@ -1,4 +1,4 @@
-//! The settings modal (`⌘/Ctrl+,`), an overlay over the view: opening and
+//! The settings modal (`⌘+,`), an overlay over the view: opening and
 //! closing it, its tab chords, the theme list's scroll window, its mouse,
 //! and applying a theme. Each tab's own state is a submodule beside this one:
 //! the Audio tab's `audio_tab.rs`, the MIDI tab's `midi_tab.rs`, the Keyboard tab's `keyboard_tab.rs`, the AI
@@ -125,7 +125,7 @@ pub(super) enum SettingsHit {
     Panel,
 }
 
-/// `⌘/Ctrl+,` — opens the settings modal, or closes it when it is up.
+/// `⌘+,` — opens the settings modal, or closes it when it is up.
 pub(super) fn is_settings_chord(key: Key, modifiers: KeyModifiers) -> bool {
     key == Key::Comma && modifiers.command && !modifiers.shift && !modifiers.alt
 }

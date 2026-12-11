@@ -14,9 +14,10 @@ third in pink: `site/images/logo.svg`), and the app icon once there is one.
   for.
 - **Saying where a fork comes from**: "based on Stev", "a fork of Stev",
   "derived from Stev".
-- **Packaging Stev unchanged** under the name Stev, for example in Homebrew or a
-  Linux distribution. Patches that only make it build or fit the platform
-  count as unchanged.
+- **Packaging Stev unchanged** under the name Stev, for example in Homebrew.
+  Patches that only make it build or fit the package manager count as
+  unchanged. A port to another platform is a fork (`CONTRIBUTING.md` §
+  Linux and Windows), and takes a name of its own.
 - **Writing and talking about Stev**: articles, reviews, tutorials, videos,
   talks, courses.
 - **Saying your software works with Stev**, for example that it reads `.stev`

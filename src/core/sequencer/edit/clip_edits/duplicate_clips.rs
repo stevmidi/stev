@@ -1,4 +1,4 @@
-//! Undoable plain `⌘/Ctrl+D` (Duplicate Clips) — paste a copy of the marquee
+//! Undoable plain `⌘+D` (Duplicate Clips) — paste a copy of the marquee
 //! rectangle flush after itself, carving whatever it lands on. A thin
 //! anchor-picking newtype over [`PasteClipsEdit`].
 
@@ -12,7 +12,7 @@ use super::paste::PasteClipsEdit;
 // DuplicateClips
 // ---------------------------------------------------------------------------
 
-/// Plain `⌘/Ctrl+D` in the Arranger — duplicate the marquee's *content*, not
+/// Plain `⌘+D` in the Arranger — duplicate the marquee's *content*, not
 /// its time. Builds a throwaway clipboard of the `[start, end)` slice of every
 /// clip on the marqueed tracks (`Sequencer::copy_range_to_clipboard`, the same
 /// region-windowed, phase-locked, region-detached pieces plain `⌘C` produces)
@@ -20,7 +20,7 @@ use super::paste::PasteClipsEdit;
 /// own track. Nothing is shifted: whatever already sits in the destination
 /// span on those tracks is carved out Ableton-style by `PasteClipsEdit`'s
 /// per-target `DeleteInRangeEdit`, so the copy wins. Tracks outside the
-/// marquee are untouched — contrast `DuplicateTimeEdit` (`Shift+⌘/Ctrl+D`),
+/// marquee are untouched — contrast `DuplicateTimeEdit` (`Shift+⌘+D`),
 /// which opens a gap across every track instead of overwriting.
 ///
 /// All placement, destination carve-out, freeze-for-redo and undo behavior is

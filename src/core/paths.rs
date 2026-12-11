@@ -101,22 +101,16 @@ pub(crate) fn config_dir() -> PathBuf {
 }
 
 /// The app's cache directory (`~/Library/Caches/stev`). Only the VST3
-/// catalog cache lives there, so it exists on macOS alone, like the plugin
-/// host.
+/// catalog cache lives there.
 #[cfg(plugin_host)]
 pub(crate) fn cache_dir() -> PathBuf {
     app_dir(dirs::cache_dir())
 }
 
 /// The app's logs folder, beside the user's other apps' logs: `stev.log`
-/// (`core::logging`) and the audio overrun journal. `~/Library/Logs/stev`
-/// on macOS, the local-data directory's `stev/logs` elsewhere, falling back
-/// to the current directory. Created if absent.
+/// (`core::logging`) and the audio overrun journal. `~/Library/Logs/stev`,
+/// falling back to the current directory. Created if absent.
 pub(crate) fn logs_dir() -> PathBuf {
-    let dir = if cfg!(target_os = "macos") {
-        dirs::home_dir().map(|h| h.join("Library/Logs").join(APP_DIR_NAME))
-    } else {
-        dirs::data_local_dir().map(|d| d.join(APP_DIR_NAME).join("logs"))
-    };
+    let dir = dirs::home_dir().map(|h| h.join("Library/Logs").join(APP_DIR_NAME));
     ensured(dir.unwrap_or_else(|| PathBuf::from(".")))
 }

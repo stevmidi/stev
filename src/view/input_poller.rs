@@ -199,7 +199,7 @@ pub(super) struct InputPoller {
     /// Auto-repeat state, index-parallel with [`REPEATABLE_KEYS`]; `None`
     /// while that key is up.
     key_repeat: [Option<KeyRepeat>; REPEATABLE_KEYS.len()],
-    /// ⌘/Ctrl state last frame, to detect a release edge
+    /// ⌘ state last frame, to detect a release edge
     /// (`InputEvent::MoveModifierReleased`) the same way `left_mouse_down`
     /// detects `MouseReleased`.
     move_modifier_down: bool,
@@ -386,12 +386,12 @@ impl InputPoller {
                 }
             }
 
-            // ⌘/Ctrl release edge — the commit trigger for the `⌘/Ctrl+←`/`→`
+            // ⌘ release edge — the commit trigger for the `⌘+←`/`→`
             // marquee nudge. Polled from live modifier state rather than an
             // `egui::Event`, the same way the auto-repeat loop below polls
             // `key_down` rather than relying on press/release events.
-            // `modifiers.command` is ⌘ on macOS and Ctrl elsewhere — the same
-            // key every `⌘/Ctrl+X` binding in the app tests.
+            // `modifiers.command` is ⌘ — the same key every `⌘+X` binding in
+            // the app tests.
             let move_modifier_down = i.modifiers.command;
             if !move_modifier_down && self.move_modifier_down {
                 self.input_events.push(InputEvent::MoveModifierReleased);
@@ -553,8 +553,8 @@ impl InputPoller {
                 });
             }
 
-            // ⌘/Ctrl+wheel and trackpad pinch. egui routes a wheel delta
-            // carrying its `zoom_modifier` (⌘ on macOS, Ctrl elsewhere) here
+            // ⌘+wheel and trackpad pinch. egui routes a wheel delta
+            // carrying its `zoom_modifier` (⌘) here
             // and leaves `smooth_scroll_delta` zero for it, so this and the
             // scroll above never both fire for one gesture.
             let zoom = i.zoom_delta();

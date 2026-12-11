@@ -1,11 +1,7 @@
 //! The VST3 C-enum constants the host uses, at the type the API takes.
 //!
-//! The bindings type a C enum's constants `u32` on macOS and `i32` on Windows,
-//! where MSVC makes every C enum an `int`. The casts that fit them here are
-//! needed on macOS and no-ops on Windows, so this file is the one place that
-//! allows `clippy::unnecessary_cast`. Every constant is a small non-negative
-//! value, so each cast is exact.
-#![allow(clippy::unnecessary_cast)]
+//! The bindings type a C enum's constants `u32`; the API takes `int32`. Every
+//! constant is a small non-negative value, so each cast is exact.
 
 use vst3::Steinberg::Vst::BusDirections_::{kInput, kOutput};
 use vst3::Steinberg::Vst::MediaTypes_::{kAudio, kEvent};
@@ -32,19 +28,19 @@ pub(super) const OFFLINE: int32 = kOffline as int32;
 /// `kSample32`: 32-bit float samples.
 pub(super) const SAMPLE_32: int32 = kSample32 as int32;
 
-/// The `ProcessContext::state` flags, as the `u32` field holds them.
+/// The `ProcessContext::state` flags, already the `u32` the field holds.
 pub(super) mod state_flags {
     use super::{kCycleActive, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid};
 
     /// `kPlaying`: the transport is running.
-    pub(in crate::core::plugin_host::vst3) const PLAYING: u32 = kPlaying as u32;
+    pub(in crate::core::plugin_host::vst3) const PLAYING: u32 = kPlaying;
     /// `kCycleActive`: the loop is on.
-    pub(in crate::core::plugin_host::vst3) const CYCLE_ACTIVE: u32 = kCycleActive as u32;
+    pub(in crate::core::plugin_host::vst3) const CYCLE_ACTIVE: u32 = kCycleActive;
     /// `kTempoValid`: `tempo` is filled in.
-    pub(in crate::core::plugin_host::vst3) const TEMPO_VALID: u32 = kTempoValid as u32;
+    pub(in crate::core::plugin_host::vst3) const TEMPO_VALID: u32 = kTempoValid;
     /// `kTimeSigValid`: the time signature is filled in.
-    pub(in crate::core::plugin_host::vst3) const TIME_SIG_VALID: u32 = kTimeSigValid as u32;
+    pub(in crate::core::plugin_host::vst3) const TIME_SIG_VALID: u32 = kTimeSigValid;
     /// `kProjectTimeMusicValid`: `projectTimeMusic` is filled in.
     pub(in crate::core::plugin_host::vst3) const PROJECT_TIME_MUSIC_VALID: u32 =
-        kProjectTimeMusicValid as u32;
+        kProjectTimeMusicValid;
 }

@@ -14,11 +14,6 @@
 //! - **There is no floating option.** CLAP plugins may own their own OS window;
 //!   a VST3 view is always parented into one of ours, which makes this the
 //!   simpler of the two paths.
-//! - **The plugin may have to be told its scale.** On Windows the OS leaves
-//!   scaling to the plugin, so it gets `IPlugViewContentScaleSupport` with the
-//!   monitor's scale before `attached`, and again when the window moves to a
-//!   monitor with another one; sizes are then pixels both ways. On macOS
-//!   [`plugin_scale`] is `None` and nothing is sent.
 //! - **Resize requests are answered on the spot.** CLAP's `request_resize` can
 //!   come from anywhere and is stashed in atomics for the next frame; VST3's
 //!   `IPlugFrame::resizeView` is a UI-thread call the plugin expects to have
@@ -41,8 +36,7 @@ use vst3::Steinberg::Vst::{
     IConnectionPointTrait, IEditController, IEditControllerTrait,
 };
 use vst3::Steinberg::{
-    IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewContentScaleSupport,
-    IPlugViewContentScaleSupportTrait, IPlugViewTrait, IPluginBaseTrait, ViewRect,
+    IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewTrait, IPluginBaseTrait, ViewRect,
     kInvalidArgument, kResultFalse, kResultOk, tresult,
 };
 use vst3::{Class, ComPtr, ComRef, ComWrapper};
@@ -51,7 +45,7 @@ use crate::core::audio::MAX_FRAMES;
 use crate::core::plugin_host::editor::{InstrumentEditor, ParameterGesture, ParameterInfo};
 use crate::core::plugin_host::voice::{Activation, InstrumentVoice};
 use crate::core::plugin_host::window::{
-    FALLBACK_SIZE, NATIVE_VIEW, PluginWindow, editor_level, editor_title, plugin_scale,
+    FALLBACK_SIZE, NATIVE_VIEW, PluginWindow, editor_level, editor_title,
 };
 use crate::models::knobs::ParamId;
 
@@ -180,7 +174,7 @@ impl Vst3Editor {
 
         // SAFETY: `controller` is live and on its own (main) thread. Each call
         // below is made in the order `IPlugView` requires — platform check,
-        // scale, size query, `setFrame`, `attached` — and every out-parameter is a
+        // size query, `setFrame`, `attached` — and every out-parameter is a
         // local of the matching type whose `tresult` is checked before use.
         unsafe {
             let Some(view) = ComPtr::from_raw(controller.createView(kEditor)) else {
@@ -191,11 +185,6 @@ impl Vst3Editor {
                 warn!("vst3: plugin's editor does not support {NATIVE_VIEW:?}");
                 return;
             }
-            // Before the size query, so the size is the scaled one.
-            if let Some(scale) = plugin_scale(self.window_top_left) {
-                set_content_scale(&view, scale);
-            }
-
             let (w, h) = view_size(&view).unwrap_or(FALLBACK_SIZE);
             let Some(window) = PluginWindow::new(&self.title, w, h, self.window_top_left) else {
                 warn!("vst3: could not create plugin window");
@@ -370,23 +359,6 @@ impl InstrumentEditor for Vst3Editor {
             return None;
         }
 
-        // The window moved to a monitor with another scale. The plugin is
-        // told, and the window takes the size it then reports: some ask for it
-        // with `resizeView` as they rescale, some only answer `getSize`.
-        if let Some(scale) = window.take_scale_change()
-            && let Some(view) = &self.view
-        {
-            // SAFETY: `view` is live and attached to `window`, on the main
-            // thread; `onSize` is handed a local rect.
-            unsafe {
-                set_content_scale(view, scale);
-                if let Some((w, h)) = view_size(view) {
-                    window.set_content_size(w, h);
-                    view.onSize(&mut size_rect(w, h));
-                }
-            }
-        }
-
         // Keep the editor above the main window while Stev is active, so
         // clicking the arranger doesn't send the plugin behind it — unless the
         // main window shows a dialog. Idempotent — only calls into AppKit on a
@@ -475,22 +447,6 @@ unsafe fn disconnect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditCo
     }
 }
 
-/// Tells the view the scale it is drawn at, if it takes one. A plugin without
-/// `IPlugViewContentScaleSupport` scales itself or not at all.
-///
-/// # Safety
-///
-/// `view` must be a live plugin view.
-unsafe fn set_content_scale(view: &ComPtr<IPlugView>, scale: f64) {
-    let Some(support) = view.cast::<IPlugViewContentScaleSupport>() else {
-        debug!("vst3: the plugin's editor takes no content scale");
-        return;
-    };
-    // SAFETY: the caller guarantees a live view; the scale is passed by value.
-    let result = unsafe { support.setContentScaleFactor(scale as f32) };
-    debug!("vst3: content scale {scale} told to the editor ({result})");
-}
-
 /// The plugin view's current size, or `None` if it declines to report one.
 ///
 /// # Safety
@@ -514,9 +470,8 @@ unsafe fn view_size(view: &ComPtr<IPlugView>) -> Option<(f64, f64)> {
     (w >= 1.0 && h >= 1.0).then_some((w, h))
 }
 
-/// Width and height of a `ViewRect`, in the plugin's units (points on macOS,
-/// pixels on Windows). Clamped at zero: the
-/// fields are independent `int32`s and nothing stops a plugin reporting a
+/// Width and height of a `ViewRect`, in the plugin's units (points). Clamped
+/// at zero: the fields are independent `int32`s and nothing stops a plugin reporting a
 /// reversed rect.
 fn rect_size(rect: &ViewRect) -> (f64, f64) {
     (

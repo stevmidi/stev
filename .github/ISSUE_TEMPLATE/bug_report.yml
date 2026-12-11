@@ -40,7 +40,7 @@ body:
     id: system
     attributes:
       label: System
-      description: macOS version and Mac (Intel or Apple Silicon). On Linux or Windows, the distribution or Windows version.
+      description: macOS version and Mac (Intel or Apple Silicon).
       placeholder: macOS 15.6, Apple Silicon (M2)
     validations:
       required: true

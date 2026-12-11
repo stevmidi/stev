@@ -21,52 +21,6 @@ reserved for it: `sync_instruments_to_tracks` matches a persisted
 path can only match a VST3 entry. The field is still worth adding for
 robustness, but it is not what makes the round-trip work.
 
-## On Windows
-
-Phase 1 of `630-windows-vst3-host.md` is built and hand-tested, phase 2 built
-but not yet hand-tested: the host compiles and runs on Windows 11 (x86-64)
-through the per-OS files above, a track can load and play a VST3 there, and
-`v` opens its editor. What
-differs from macOS:
-
-- **A module is a DLL** (`module/windows.rs`), found from either layout
-  (`windows_dll`): a bundle folder's `Contents\x86_64-win\Name.vst3`, or a
-  single `Name.vst3` file that is the DLL itself. It is loaded with
-  `LoadLibraryExW` and `LOAD_WITH_ALTERED_SEARCH_PATH`, so DLLs a plugin keeps
-  beside its own are found; `InitDll` / `ExitDll` are optional, as the spec
-  has them. The load logs once if the thread is not a single-threaded COM
-  apartment (winit's `OleInitialize` makes the main thread one).
-- **Where plugins are**: `%COMMONPROGRAMFILES%\VST3` and
-  `%LOCALAPPDATA%\Programs\Common\VST3`, from the environment
-  (`catalog::windows_install_roots`). CLAP's roots join in phase 4, so a
-  Windows build lists no CLAP plugin yet.
-- **The scan child** (`child/windows.rs`) is spawned with `CREATE_NO_WINDOW`,
-  sets `SetErrorMode` so a crashing plugin brings up no dialog, calls
-  `OleInitialize`, and ends with `TerminateProcess`: on Windows `_exit` still
-  runs every DLL's detach routine, and so each plugin's static destructors.
-  The app's quit ends the same way (`exit_without_destructors`).
-- **The enum constants are `i32`**, where macOS's are `u32` (MSVC makes a C
-  enum an `int`). The casts that fit them to the API are needed on one OS and
-  no-ops on the other, so they all live in `vst3/enums.rs`: typed copies of
-  every constant the host uses (`int32`, and `u32` for the `ProcessContext`
-  flags), the one file that allows `clippy::unnecessary_cast`.
-- **The editor** is a top-level Win32 window of Stev's own
-  (`window/windows.rs`), owned by eframe's, whose `HWND` the view is attached
-  to as `"HWND"` where macOS says `"NSView"` (`window::NATIVE_VIEW`). The open
-  sequence, both `getSize` calls, `resizeView` answered on the spot, the
-  remembered position and destroy-never-hide are as § The editor. Two steps
-  are Windows' own:
-  - **The view is told its scale.** Windows leaves scaling to the plugin, so
-    `IPlugViewContentScaleSupport::setContentScaleFactor` gets the monitor's
-    scale (DPI / 96) before the size query and `attached`, and again from the
-    pump after `WM_DPICHANGED`, when the window has moved to a monitor with
-    another scale; the window then takes the size `getSize` gives. A plugin
-    without the interface scales itself or not at all. Sizes are pixels both
-    ways from then on, so the editor converts nothing (`window` § the module
-    doc).
-  - **Keys typed into the editor stay there** until phase 3 builds the routes
-    (`editor_keys/windows.rs`).
-
 ## Why raw bindings, and why not `vst3-host`
 
 The host is written directly against the [`vst3`](https://crates.io/crates/vst3)
@@ -95,11 +49,11 @@ obligation. Most advice online predates this and should be disregarded.
 | File | Responsibility |
 |---|---|
 | `mod.rs` | `scan_catalog()` — VST3's single entry point into the shared catalog. |
-| `module/` | `Vst3Module` (a loaded module + its `IPluginFactory`), `with_module` (load, use, unload; the scan), `cached_module` (load and keep; instantiation), `module_file` (the file holding a bundle's code, the cache's key), `windows_dll` (both Windows layouts). The loading itself is per-OS: `macos.rs` (`CFBundle`, `bundleEntry`/`bundleExit`), `windows.rs` (`LoadLibraryExW`, `InitDll`/`ExitDll`). |
-| `child/` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup is per-OS: `macos.rs` (out of the Dock), `windows.rs` (no console, no crash dialog, OLE). |
+| `module/` | `Vst3Module` (a loaded module + its `IPluginFactory`), `with_module` (load, use, unload; the scan), `cached_module` (load and keep; instantiation), `module_file` (the file holding a bundle's code, the cache's key). The loading itself is in `macos.rs` (`CFBundle`, `bundleEntry`/`bundleExit`). |
+| `child/` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup is in `macos.rs` (out of the Dock). |
 | `cache.rs` | `ScanCache` — the on-disk record of what each bundle yielded, keyed by its code's mtime and size, so a cold scan happens once per plugin install rather than once per launch. |
 | `discovery.rs` | `scan_catalog()` (cache-or-spawn per bundle), `classes_in_bundle` (the child's actual work), the three-tier `getClassInfo*` fallback, the instrument filter, `uid_to_hex` / `uid_from_hex`. |
-| `enums.rs` | The C-enum constants the host uses (bus directions and media types, process modes, the sample size, the `ProcessContext` flags) at the type the API takes; the one place their per-OS cast lives. |
+| `enums.rs` | The C-enum constants the host uses (bus directions and media types, process modes, the sample size, the `ProcessContext` flags) at the type the API takes (`int32`; the bindings type them `u32`). |
 | `component.rs` | `load()` — the COM lifecycle from a class id to an activated plugin — plus `LoadedPlugin`/`MainThreadHalf`, controller acquisition, connection-point wiring, and bus configuration. |
 | `host.rs` | The COM objects handed *to* a plugin: `Vst3Host` (`IHostApplication`, including `createInstance`), `ComponentHandler`, `HostEventList` (`IEventList`). |
 | `params.rs` | The UI→processor parameter bridge: `ParamSender`/`ParamReceiver` over an `rtrb` ring, and the `IParameterChanges` / `IParamValueQueue` the plugin reads. |
@@ -277,11 +231,12 @@ thread — which is free — writes the class list as JSON, and exits.
 `ScanCache` (`vst3-catalog-cache.json` in the platform cache directory,
 `paths::cache_dir()`, e.g. `~/Library/Caches/stev/`) records what each bundle yielded, keyed by the
 **modification time and size of the file holding its code** (`module_file`: the
-macOS executable in `Contents/MacOS`, the Windows DLL). An unchanged bundle is
-never rescanned; updating or reinstalling one invalidates just that entry. Not
-the bundle folder's time, which it once was: on NTFS a folder's time changes
-only when an entry directly in it does, so an installer overwriting the DLL in
-place would leave a folder key stale (`630` decision 12). A bundle whose code
+executable in `Contents/MacOS`). An unchanged bundle is never rescanned;
+updating or reinstalling one invalidates just that entry. Not the bundle
+folder's time, which it once was: a folder's time changes only when an entry
+directly in it does, so an installer overwriting the executable in place
+would leave a folder key stale (`archive/630-windows-vst3-host.md` decision
+12). A bundle whose code
 can't be found falls back to the folder, so its failed scan is still
 remembered. Measured on a
 20-bundle collection: **cold 3.5 s, warm 60 ms.**
@@ -484,11 +439,8 @@ idle CPU — the lesson from the CLAP host, and it applies identically here.
   that concern, and the deferral is what plugins are entitled not to expect.
 - **`pump` returns `None`, always.** CLAP has a host timer extension whose
   callbacks the host must drive, and the returned interval is what schedules
-  them. VST3 has no equivalent — the view animates off the OS's own timers (the
-  AppKit run loop, Win32 `WM_TIMER`) — so there is nothing to schedule. On
-  Windows the host runs those timers and the view's pending paints once a
-  frame, before the editors are pumped, as Windows holds them back while the
-  main window keeps repainting (`630-windows-vst3-host.md` decision 16).
+  them. VST3 has no equivalent — the view animates off the AppKit run loop — so
+  there is nothing to schedule.
 
 `pump` also acts on the title-bar close button (it never reaches the plugin:
 `PluginWindow`'s delegate refuses the close and records it, so the view is torn

@@ -443,7 +443,7 @@ impl Display {
     /// volume and pan bars (instrument tracks only — see `030-ui-design.md`).
     /// Widening this is the single knob for the header: every content x
     /// (cursor, playhead, ruler, region, clips) routes through
-    /// `content_origin_x()`. Uniform on every platform, empty off macOS.
+    /// `content_origin_x()`.
     const TRACK_HEADER_W: f32 = 160.0;
     /// Padding between the track column's left edge and the header controls
     /// (S/M row, volume/pan bars) inside it (`track_header_band`); the right
@@ -1265,16 +1265,11 @@ impl Display {
     }
 
     /// True when `track_idx` currently hosts a plugin instrument, so its header
-    /// shows volume/pan bars. Always `false` off macOS (no plugin host).
+    /// shows volume/pan bars.
     fn track_has_instrument(&self, track_idx: usize) -> bool {
         #[cfg(plugin_host)]
         {
             self.track_instrument(track_idx).is_some()
-        }
-        #[cfg(not(plugin_host))]
-        {
-            let _ = track_idx;
-            false
         }
     }
 

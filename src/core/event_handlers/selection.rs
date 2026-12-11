@@ -260,7 +260,7 @@ impl EventHandlers {
     /// The arranger clip band press: puts the cursor on the clip's start,
     /// selects its track and the clip, and marquees exactly its span — the
     /// one-press equivalent of dragging a time selection edge to edge over
-    /// it, so the marquee ops (`⌘/Ctrl+D`, `Delete`, `⌘C`/`⌘X`, `M`) get the
+    /// it, so the marquee ops (`⌘+D`, `Delete`, `⌘C`/`⌘X`, `M`) get the
     /// whole clip without a hand-dragged range. Also re-run after a clip
     /// move so the clip lands in exactly this state wherever it now sits
     /// (its undo puts back the view from before, `restore_view_workflow`). See `020-views-and-state.md` § "Clip Band Press & Move

@@ -40,7 +40,7 @@ impl Display {
     }
 
     /// Zooms whichever timeline is showing by `factor` (> 1 zooms in) — the
-    /// ⌘/Ctrl+wheel, pinch and `+`/`-` entry point. See `zoom_arranger_by` /
+    /// ⌘+wheel, pinch and `+`/`-` entry point. See `zoom_arranger_by` /
     /// `zoom_clip_by`; a no-op in every other view.
     ///
     /// A pointer zoom (wheel, pinch) goes to the pane under `pointer`; the
@@ -294,7 +294,7 @@ impl Display {
     /// width less `ZOOM_FIT_MARGIN` a side, centred and kept within the clip
     /// (`clip_fit_framing`) — the arranger's `Z` with the event selection in
     /// place of the marquee. A no-op with nothing selected, so "fit every
-    /// note" is `⌘/Ctrl+A` then `Z`. The framing it replaces goes on
+    /// note" is `⌘+A` then `Z`. The framing it replaces goes on
     /// `clip_zoom_history` for `X`, unless nothing changes.
     pub(in crate::view::display) fn zoom_clip_to_fit(&mut self) {
         if !self.is_pane_visible(Pane::Clip) {

@@ -1,6 +1,6 @@
 # Dragging the Loop Band
 
-**Status: agreed and built 2026-11-25, the open questions left as written until hand-tested. Issue: #47.** The arranger's loop region band becomes draggable: press on either edge of the band in the timeline strip and drag to move that loop boundary, or press inside the band and drag to move the whole loop, keeping its length, both snapped to the arranger grid. Today the region is set only by `⌘/Ctrl+L` over a marquee, by the first stopped `/`, or by the sole-clip rule, so adjusting a loop by a bar means making a marquee first. Dragging the band as a whole is what a DAW user expects of it (decided with the user 2026-11-25, which widened the issue's first scope of the edges alone).
+**Status: agreed and built 2026-11-25, the open questions left as written until hand-tested. Issue: #47.** The arranger's loop region band becomes draggable: press on either edge of the band in the timeline strip and drag to move that loop boundary, or press inside the band and drag to move the whole loop, keeping its length, both snapped to the arranger grid. Today the region is set only by `⌘+L` over a marquee, by the first stopped `/`, or by the sole-clip rule, so adjusting a loop by a bar means making a marquee first. Dragging the band as a whole is what a DAW user expects of it (decided with the user 2026-11-25, which widened the issue's first scope of the edges alone).
 
 ## Background
 

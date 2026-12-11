@@ -55,7 +55,7 @@ pub(super) struct LoadedMidi {
     pub(super) ghost: ClipShape,
 }
 
-/// State of an in-progress ⌘/Ctrl+drag velocity gesture — see
+/// State of an in-progress ⌘+drag velocity gesture — see
 /// `Display::begin_velocity_drag`/`extend_velocity_drag`.
 pub(super) struct VelocityDrag {
     /// Screen-space y of the press that started the drag.
@@ -470,7 +470,7 @@ pub(super) enum ClipMoveKind {
 /// In-progress arranger clip band drag — see `Display::clip_band_at`,
 /// `begin_clip_move_drag`/`extend_clip_move_drag`, and its keyboard sibling
 /// `nudge_clip_move_drag`. `Some` while the primary button is held after a
-/// press landed on a clip's header band (off its edges), *or* while `⌘/Ctrl+←`/`→`
+/// press landed on a clip's header band (off its edges), *or* while `⌘+←`/`→`
 /// have armed a marquee nudge — either way doubling as the drag-active flag.
 /// Purely a ghost preview: nothing here reaches the sequencer until
 /// `MouseReleased` (mouse drag) or `MoveModifierReleased` (keyboard nudge) sends one
@@ -485,7 +485,7 @@ pub(super) enum ClipMoveKind {
 pub(super) struct ClipMoveDrag {
     /// What is being moved.
     pub(super) kind: ClipMoveKind,
-    /// True when `⌘/Ctrl+←`/`→` armed this drag instead of a mouse press —
+    /// True when `⌘+←`/`→` armed this drag instead of a mouse press —
     /// the commit trigger is `MoveModifierReleased` rather than `MouseReleased`, and
     /// `press_x`/`press_y`/`last_x`/`last_y`/`grab_offset_ticks` are unused
     /// placeholders (there is no pointer driving the gesture).

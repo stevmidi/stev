@@ -25,7 +25,7 @@ use crate::core::project::{LibraryChange, ProjectOrigin};
 /// projects root (`None`) is the default.
 pub(super) struct ProjectViewState {
     /// Where the open project is on disk, `None` before it is first saved:
-    /// what ⌘/Ctrl+S saves to. A copy of the sequencer's record, never
+    /// what ⌘+S saves to. A copy of the sequencer's record, never
     /// changed by the view on its own: private, so the only writers are
     /// [`adopt`](Self::adopt) and [`follow_file`](Self::follow_file), both
     /// fed by the sequencer's events.

@@ -7,7 +7,7 @@
 //!
 //! Every method resolves the target from `self.event_selection` (the one
 //! exception, [`nudge_events_velocity`](Clip::nudge_events_velocity), takes an
-//! explicit id set for the ⌘/Ctrl+drag gesture, which can target an unselected
+//! explicit id set for the ⌘+drag gesture, which can target an unselected
 //! hovered note). Each moves a `NoteOn` and its paired `NoteOff` together via
 //! `pairing.rs`, and ends by re-sorting so the list invariants hold. The
 //! undoable wrappers live in `core/sequencer/edit/event_edits.rs`.
@@ -57,7 +57,7 @@ impl Clip {
 
     /// Nudges the velocity of the notes in `event_ids` (not
     /// `self.event_selection`) by `nudge`, clamped to the MIDI range while
-    /// preserving their relative differences — used by the ⌘/Ctrl+drag
+    /// preserving their relative differences — used by the ⌘+drag
     /// velocity gesture, which can target a single hovered note that isn't
     /// part of the current selection.
     pub(crate) fn nudge_events_velocity(&mut self, event_ids: &[Uuid], nudge: i32) {
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(velocities[&60], 47); // 94 - 47 — gap of 46 preserved
     }
 
-    // Explicit-ids variant used by the ⌘/Ctrl+drag velocity gesture: it must
+    // Explicit-ids variant used by the ⌘+drag velocity gesture: it must
     // affect only the named event, regardless of what's actually selected.
     #[test]
     fn nudge_events_velocity_targets_explicit_ids_not_selection() {

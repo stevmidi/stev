@@ -3,7 +3,7 @@
 //! through a MIDI interface, `fixtures/timing/README.md`) and reports how far
 //! each note of a steady pulse landed from a steady grid. That covers the
 //! whole app as users run it, with the cable, USB and the recording
-//! computer's input, which the timing probe can't (`260-porting.md`).
+//! computer's input, which the timing probe can't (`160-midi-out-offset.md` § Timing).
 //!
 //! Run with `STEV_MIDI_FILE=<path> cargo test --release midi_timing -- --ignored --nocapture`.
 //! `STEV_MIDI_NOTE` picks the note measured: by default 42, the closed hat of

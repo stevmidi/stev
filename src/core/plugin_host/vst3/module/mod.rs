@@ -1,15 +1,11 @@
 //! Loading one `.vst3` module and getting at its plugin factory.
 //!
 //! Every VST3 module exports `GetPluginFactory` (the class factory) and a pair
-//! of lifecycle calls that differ by OS, so the loading itself is per-OS:
-//!
-//! - `macos`: a bundle loaded through `CFBundle`, with `bundleEntry` /
-//!   `bundleExit`. Not a bare `dlopen`, because `bundleEntry` is *handed the
-//!   `CFBundleRef`*: that is how a plugin locates its own resources (JUCE-based
-//!   plugins in particular rely on it), and a null there leaves them unable to
-//!   find their UI assets.
-//! - `windows`: a DLL loaded with `LoadLibraryExW`, with the optional
-//!   `InitDll` / `ExitDll`, from either `.vst3` layout ([`windows_dll`]).
+//! of lifecycle calls. The loading itself is in `macos`: a bundle loaded
+//! through `CFBundle`, with `bundleEntry` / `bundleExit`. Not a bare `dlopen`,
+//! because `bundleEntry` is *handed the `CFBundleRef`*: that is how a plugin
+//! locates its own resources (JUCE-based plugins in particular rely on it),
+//! and a null there leaves them unable to find their UI assets.
 //!
 //! [`Vst3Module`] is the loaded module plus its factory, and there are two ways
 //! to get one, with deliberately opposite lifetimes:
@@ -19,13 +15,10 @@
 //! - [`cached_module`] loads and **keeps it forever** — instantiation, where the
 //!   module is the code the instance runs and must outlive it.
 //!
-//! See `docs/180-vst3-host.md` and `docs/630-windows-vst3-host.md` decisions
-//! 8–9.
+//! See `docs/180-vst3-host.md`.
 
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(target_os = "windows")]
-mod windows;
 
 use std::collections::HashMap;
 use std::fs;
@@ -37,19 +30,12 @@ use vst3::Steinberg::IPluginFactory;
 
 #[cfg(target_os = "macos")]
 use macos::Library;
-#[cfg(target_os = "windows")]
-use windows::Library;
 
 /// `IPluginFactory* GetPluginFactory()` — the class factory every VST3 module
 /// exports. The returned pointer is already owned by the caller (the plugin
 /// does the `addRef`), so it is adopted directly into a [`ComPtr`].
-/// `extern "system"` is the SDK's `PLUGIN_API`: `__stdcall` on Windows, which
-/// on x86-64 is the C convention, and the C convention everywhere else.
+/// `extern "system"` is the SDK's `PLUGIN_API`, the C convention on macOS.
 type GetFactoryFn = unsafe extern "system" fn() -> *mut IPluginFactory;
-
-/// The architecture folder of a Windows `.vst3` bundle, under `Contents`.
-/// x86-64 only (`630` decision 1).
-const WINDOWS_ARCH_DIR: &str = "x86_64-win";
 
 /// One loaded VST3 module: the OS handle keeping its code mapped, plus the
 /// plugin factory every class is created through.
@@ -178,14 +164,12 @@ fn load_module(bundle_path: &Path) -> Result<Vst3Module, String> {
     }
 }
 
-/// The file holding a `.vst3`'s code on this OS: the one whose changes mean
-/// the plugin changed, which is what the scan cache keys on (`630`
-/// decision 12). `None` if the bundle has none to be found.
+/// The file holding a `.vst3`'s code: the one whose changes mean the plugin
+/// changed, which is what the scan cache keys on
+/// (`archive/630-windows-vst3-host.md` decision 12). `None` if the bundle has
+/// none to be found.
 pub(super) fn module_file(bundle: &Path) -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    return macos_executable(bundle);
-    #[cfg(target_os = "windows")]
-    return windows_dll(bundle);
+    macos_executable(bundle)
 }
 
 /// The executable of a macOS `.vst3` bundle: `Contents/MacOS/Name`, named
@@ -215,64 +199,10 @@ fn only_file(dir: &Path, keep: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     }
 }
 
-/// The DLL inside a Windows `.vst3`, which comes in two layouts
-/// (`630` decision 8): a bundle folder (SDK 3.6.10 and later) whose DLL is
-/// `Contents\x86_64-win\Name.vst3`, or the older single DLL file named
-/// `Name.vst3`, which is the DLL itself.
-///
-/// A bundle folder whose DLL isn't named after it (a renamed folder) falls
-/// back to the one `.vst3` file in its architecture folder. A folder with
-/// no `x86_64-win` DLL at all (an ARM64-only bundle, say) has none.
-///
-/// Pure path logic over the file system, so it is tested on every OS.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub(super) fn windows_dll(bundle: &Path) -> Option<PathBuf> {
-    if !bundle.is_dir() {
-        return bundle.is_file().then(|| bundle.to_path_buf());
-    }
-    let arch = bundle.join("Contents").join(WINDOWS_ARCH_DIR);
-    let named = arch.join(bundle.file_name()?);
-    if named.is_file() {
-        return Some(named);
-    }
-    only_file(&arch, |path| path.extension().is_some_and(|e| e == "vst3"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::paths::scratch_dir;
-
-    #[test]
-    fn a_bundle_folder_resolves_to_its_x86_64_dll() {
-        let root = scratch_dir("vst3-bundle-layout");
-        let bundle = root.join("Spire.vst3");
-        let arch = bundle.join("Contents").join(WINDOWS_ARCH_DIR);
-        fs::create_dir_all(&arch).unwrap();
-        fs::write(arch.join("Spire.vst3"), b"").unwrap();
-        assert_eq!(windows_dll(&bundle), Some(arch.join("Spire.vst3")));
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn a_single_file_vst3_is_the_dll_itself() {
-        let root = scratch_dir("vst3-single-file");
-        let dll = root.join("Old.vst3");
-        fs::write(&dll, b"").unwrap();
-        assert_eq!(windows_dll(&dll), Some(dll.clone()));
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn a_renamed_bundle_folder_falls_back_to_its_one_dll() {
-        let root = scratch_dir("vst3-renamed");
-        let bundle = root.join("Renamed.vst3");
-        let arch = bundle.join("Contents").join(WINDOWS_ARCH_DIR);
-        fs::create_dir_all(&arch).unwrap();
-        fs::write(arch.join("Original.vst3"), b"").unwrap();
-        assert_eq!(windows_dll(&bundle), Some(arch.join("Original.vst3")));
-        fs::remove_dir_all(&root).unwrap();
-    }
 
     #[test]
     fn a_macos_bundle_resolves_to_its_executable() {
@@ -287,17 +217,6 @@ mod tests {
         fs::rename(&bundle, &renamed).unwrap();
         let dir = renamed.join("Contents").join("MacOS");
         assert_eq!(macos_executable(&renamed), Some(dir.join("Repro-5")));
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn a_bundle_folder_without_an_x86_64_dll_has_none() {
-        let root = scratch_dir("vst3-no-arch");
-        let bundle = root.join("ArmOnly.vst3");
-        fs::create_dir_all(bundle.join("Contents").join("arm64-win")).unwrap();
-        assert_eq!(windows_dll(&bundle), None);
-        // Nor does a path that doesn't exist.
-        assert_eq!(windows_dll(&root.join("Missing.vst3")), None);
         fs::remove_dir_all(&root).unwrap();
     }
 }

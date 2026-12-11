@@ -9,7 +9,7 @@
 //! return `EditResult::EventsModified` (see [`EditResult`]). `InsertCaptureEdit`
 //! is the one that adds notes from outside the clip: a take inserted by `/`.
 //! `QuantizeEventsEdit` is the one that also acts with nothing selected.
-//! `InsertNotesEdit` (a double-click or `⌘/Ctrl+V`) and `DragNotesEdit` are
+//! `InsertNotesEdit` (a double-click or `⌘+V`) and `DragNotesEdit` are
 //! the piano roll's note edits (`clip/note_edits.rs`). `ReplaceClipNotesEdit`
 //! is the agent bridge's, on a clip named by id. `ClearControllerSpanEdit` is the
 //! controller lane's `Delete`: a span of a controller cleared. See
@@ -207,12 +207,12 @@ impl InsertCaptureEdit {
 // ---------------------------------------------------------------------------
 // DragEventsVelocityEdit — hand-rolled because it targets an explicit event
 // id set that may not be (and must not become) the real selection: the
-// ⌘/Ctrl+drag gesture can target a single hovered-but-unselected note. The
+// ⌘+drag gesture can target a single hovered-but-unselected note. The
 // `clip_events_edit!` macro's shared state always force-restores the real
 // selection before mutating, which would corrupt that case.
 // ---------------------------------------------------------------------------
 
-/// The ⌘/Ctrl+drag velocity gesture. Targets an explicit id set (which may be
+/// The ⌘+drag velocity gesture. Targets an explicit id set (which may be
 /// a single hovered-but-unselected note) and never touches `event_selection`,
 /// so the macro's force-restore-selection path can't be used.
 pub(crate) struct DragEventsVelocityEdit {
@@ -296,9 +296,9 @@ impl DragEventsVelocityEdit {
 
 /// Notes into the selected clip ([`Clip::insert_notes`], which trims
 /// same-pitch overlaps): a double-click on empty piano-roll grid
-/// ([`from_sequencer`](Self::from_sequencer), one note), `⌘/Ctrl+V` in the
+/// ([`from_sequencer`](Self::from_sequencer), one note), `⌘+V` in the
 /// clip view ([`from_clipboard`](Self::from_clipboard), the note clipboard)
-/// or `⌘/Ctrl+D` ([`duplicating_selection`](Self::duplicating_selection)).
+/// or `⌘+D` ([`duplicating_selection`](Self::duplicating_selection)).
 /// The notes are built at construction, so redo re-adds the same ids. The
 /// new notes become the selection; undo reports the selection from before.
 pub(crate) struct InsertNotesEdit {
@@ -306,7 +306,7 @@ pub(crate) struct InsertNotesEdit {
     state: ClipEventsEditState,
     /// The new notes as `(note_on, note_off)`.
     notes: Vec<(Event, Event)>,
-    /// The piano roll's duplicate span `⌘/Ctrl+D` moved the copies by, if
+    /// The piano roll's duplicate span `⌘+D` moved the copies by, if
     /// any — reported moved on after the edit, as it was after the undo.
     span: Option<(i32, i32)>,
 }
@@ -338,7 +338,7 @@ impl InsertNotesEdit {
         Self::with_notes(sequencer, notes)
     }
 
-    /// `⌘/Ctrl+D`: copies of the selected notes one duplicate `span` length
+    /// `⌘+D`: copies of the selected notes one duplicate `span` length
     /// later, or flush after the selection with none
     /// ([`Clip::duplicated_notes`]). `None` with nothing selected.
     pub(crate) fn duplicating_selection(
