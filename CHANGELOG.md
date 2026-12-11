@@ -49,8 +49,7 @@ Breaking entries are marked **Breaking** and say what to do about them.
   while Stev runs plays again. Before, its input and output stayed dead
   until a relaunch, though the MIDI tab listed it again.
 - Plugins are told where the playhead is in time as well as in beats: VST3
-  instruments get it in samples, with a running sample clock, and CLAP
-  instruments in seconds. Before, a plugin that reads either saw the
+  instruments get it in samples and CLAP instruments in seconds. Before, a plugin that reads either saw the
   playhead stuck at the start.
 
 ## [0.20.1] - 2026-12-04

@@ -10,7 +10,7 @@
 use vst3::Steinberg::Vst::BusDirections_::{kInput, kOutput};
 use vst3::Steinberg::Vst::MediaTypes_::{kAudio, kEvent};
 use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::{
-    kContTimeValid, kCycleActive, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid,
+    kCycleActive, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid,
 };
 use vst3::Steinberg::Vst::ProcessModes_::{kOffline, kRealtime};
 use vst3::Steinberg::Vst::SymbolicSampleSizes_::kSample32;
@@ -34,9 +34,7 @@ pub(super) const SAMPLE_32: int32 = kSample32 as int32;
 
 /// The `ProcessContext::state` flags, as the `u32` field holds them.
 pub(super) mod state_flags {
-    use super::{
-        kContTimeValid, kCycleActive, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid,
-    };
+    use super::{kCycleActive, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid};
 
     /// `kPlaying`: the transport is running.
     pub(in crate::core::plugin_host::vst3) const PLAYING: u32 = kPlaying as u32;
@@ -46,8 +44,6 @@ pub(super) mod state_flags {
     pub(in crate::core::plugin_host::vst3) const TEMPO_VALID: u32 = kTempoValid as u32;
     /// `kTimeSigValid`: the time signature is filled in.
     pub(in crate::core::plugin_host::vst3) const TIME_SIG_VALID: u32 = kTimeSigValid as u32;
-    /// `kContTimeValid`: `continousTimeSamples` is filled in.
-    pub(in crate::core::plugin_host::vst3) const CONT_TIME_VALID: u32 = kContTimeValid as u32;
     /// `kProjectTimeMusicValid`: `projectTimeMusic` is filled in.
     pub(in crate::core::plugin_host::vst3) const PROJECT_TIME_MUSIC_VALID: u32 =
         kProjectTimeMusicValid as u32;

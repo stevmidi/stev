@@ -42,22 +42,23 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     COLOR_WINDOW, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromPoint, MonitorFromWindow, RDW_ALLCHILDREN, RDW_UPDATENOW, RedrawWindow,
+    MonitorFromPoint, MonitorFromWindow, RDW_NOCHILDREN, RDW_UPDATENOW, RedrawWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GWLP_HWNDPARENT, GWLP_USERDATA, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW, MSG, PM_REMOVE,
-    PeekMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI,
+    EnumChildWindows, GWLP_HWNDPARENT, GWLP_USERDATA, GetForegroundWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW, MSG,
+    PM_REMOVE, PeekMessageW, RegisterClassExW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI,
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DPICHANGED, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
     WS_CLIPCHILDREN, WS_OVERLAPPED, WS_SYSMENU,
 };
+use windows_sys::core::BOOL;
 
 use super::EditorLevel;
 use crate::core::plugin_host::editor_keys;
@@ -110,7 +111,18 @@ pub(super) fn app_active() -> bool {
 /// timers, then the paints pending in each editor window and the plugin's
 /// view inside it. Both are what winit's loop would dispatch once the main
 /// window let it, only sooner; a timer of a window not a plugin's runs early
-/// too, which is harmless. Nothing to do while no editor is open.
+/// too, which is harmless. Only the main thread's own windows are painted: a
+/// child window a plugin made on a thread of its own paints from that
+/// thread's loop, and forcing it would make every frame wait on that thread.
+/// Nothing to do while no editor is open.
+///
+/// It runs inside eframe's frame, and `PeekMessageW` also delivers the
+/// messages other threads have sent to any window of this thread, eframe's
+/// included. winit allows for that, as it must for a plugin that runs a loop
+/// of its own when called: its window procedure, entered while its handler
+/// runs, queues the event for after the handler returns, and a paint is put
+/// off and asked for again. winit sets no timers, so the `WM_TIMER`s run here
+/// are never its own.
 pub(crate) fn run_held_back_messages() {
     if EDITORS.with_borrow(Vec::is_empty) {
         return;
@@ -128,11 +140,40 @@ pub(crate) fn run_held_back_messages() {
     }
     // A copy: a plugin's paint may call back into the host, which must find
     // the list free.
-    for hwnd in EDITORS.with_borrow(Vec::clone) {
-        // SAFETY: a live editor window: it leaves the list before it is
-        // destroyed.
-        unsafe { RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN) };
+    for editor in EDITORS.with_borrow(Vec::clone) {
+        let mut windows = vec![editor];
+        // SAFETY: a live editor window (it leaves the list before it is
+        // destroyed), whose descendants are collected into `windows`, which
+        // outlives the call.
+        unsafe {
+            EnumChildWindows(
+                editor,
+                Some(collect_window),
+                &mut windows as *mut _ as LPARAM,
+            )
+        };
+        // SAFETY: a plain query.
+        let thread = unsafe { GetCurrentThreadId() };
+        for hwnd in windows {
+            // SAFETY: windows of this thread, painted now if they have a
+            // pending update region; `GetWindowThreadProcessId` takes any
+            // handle.
+            unsafe {
+                if GetWindowThreadProcessId(hwnd, null_mut()) == thread {
+                    RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_NOCHILDREN);
+                }
+            }
+        }
     }
+}
+
+/// `EnumChildWindows`' callback: adds `hwnd` to the `Vec<HWND>` behind
+/// `windows`, and goes on.
+unsafe extern "system" fn collect_window(hwnd: HWND, windows: LPARAM) -> BOOL {
+    // SAFETY: `windows` is the `&mut Vec<HWND>` `run_held_back_messages`
+    // passed, alive for the enumeration.
+    unsafe { (*(windows as *mut Vec<HWND>)).push(hwnd) };
+    1
 }
 
 /// The scale to tell a plugin before its view is attached: that of the
@@ -157,8 +198,11 @@ struct WindowState {
 /// the editor's `pump` tears the plugin's view down while the window is still
 /// on screen, then drops the window, which destroys it (as on macOS, so a
 /// slow plugin doesn't tear down behind an invisible window). A DPI change is
-/// recorded for the pump too, which tells the plugin; the window keeps its
-/// size until the plugin asks for its new one.
+/// recorded for the pump too, which tells the plugin. The window takes the
+/// rectangle Windows suggests with it at once: scaled for the new DPI and
+/// placed so the window stays on the monitor that caused the change. Growing
+/// or shrinking from its top-left corner instead could move its bulk back
+/// across the edge to the other monitor, and back again with the next change.
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     msg: u32,
@@ -181,6 +225,20 @@ unsafe extern "system" fn window_proc(
             WM_DPICHANGED => {
                 // The new DPI is in the low word (x and y are always equal).
                 state.pending_dpi.set(Some(u32::from(wparam as u16)));
+                // SAFETY: `lparam` points at the suggested rectangle for the
+                // length of the message; our own live window.
+                unsafe {
+                    let r = &*(lparam as *const RECT);
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        r.left,
+                        r.top,
+                        r.right - r.left,
+                        r.bottom - r.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
                 editor_keys::wake_ui();
                 return 0;
             }
