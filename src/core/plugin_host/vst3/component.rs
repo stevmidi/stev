@@ -35,7 +35,7 @@ use super::discovery::uid_from_hex;
 use super::enums::{AUDIO, EVENT, INPUT, OFFLINE, OUTPUT, REALTIME, SAMPLE_32};
 use super::events::MidiMap;
 use super::guard;
-use super::host::HostObjects;
+use super::host::{ComponentHandler, HostObjects};
 use super::module::cached_module;
 use super::params::{ParamReceiver, bridge};
 use super::state;
@@ -144,28 +144,14 @@ pub(super) fn load(
 
         // From here on the component is initialised, so a failure must
         // terminate it (and the controller) before the last `release` (#59).
-        let fail_after_initialize = |controller: Option<&ComPtr<IEditController>>,
-                                     controller_is_component: bool,
-                                     reason: String| {
-            hosts.handler.forget_controller();
-            // SAFETY (covered by this function's `unsafe` block): both halves
-            // are live and initialised, never activated, and nothing else
-            // holds them yet.
-            terminate_halves(&component, controller, controller_is_component, |thrown| {
-                error!("vst3: '{plugin_id}': after a failed load: {thrown}");
-            });
-            Err(reason)
-        };
+        let failed_load = format!("'{plugin_id}' after a failed load");
 
         let (controller, controller_is_component) =
             match obtain_controller(&component, module.factory(), &host_ptr) {
                 Ok(pair) => pair,
                 Err(e) => {
-                    return fail_after_initialize(
-                        None,
-                        false,
-                        format!("vst3: '{plugin_id}': edit controller's {e}"),
-                    );
+                    terminate_halves(&component, None, false, &hosts.handler, &failed_load);
+                    return Err(format!("vst3: '{plugin_id}': edit controller's {e}"));
                 }
             };
         if let Some(controller) = &controller {
@@ -176,51 +162,32 @@ pub(super) fn load(
             }
         }
 
-        // Every step that can fail once both halves are up, so one place
-        // tears them down again.
-        let prepared = (|| {
-            let processor = component
-                .cast::<IAudioProcessor>()
-                .ok_or_else(|| format!("vst3: '{plugin_id}' exposes no IAudioProcessor"))?;
-
-            // Before activation, and before the buses are configured, so a
-            // preset that changes the plugin's own bus layout is honoured by
-            // the query below rather than overwritten by it.
-            if let Some(bytes) = saved_state.filter(|b| !b.is_empty()) {
-                state::apply(
+        let prepared = prepare(
+            plugin_id,
+            &component,
+            controller.as_ref(),
+            controller_is_component,
+            saved_state,
+            activation,
+            max_frames,
+        );
+        let Prepared {
+            processor,
+            midi_map,
+            io,
+            tail_samples,
+            setup,
+        } = match prepared {
+            Ok(prepared) => prepared,
+            Err(e) => {
+                terminate_halves(
                     &component,
                     controller.as_ref(),
                     controller_is_component,
-                    bytes,
-                )
-                .map_err(|thrown| format!("vst3: '{plugin_id}': {thrown}"))?;
-            }
-
-            // Needs the controller, so it happens here rather than in the voice.
-            let midi_map = controller
-                .as_ref()
-                .and_then(|c| c.cast::<IMidiMapping>())
-                // SAFETY (covered by this function's `unsafe` block): a live
-                // mapping obtained from the initialised controller.
-                .map(|mapping| MidiMap::query(&mapping))
-                .unwrap_or_else(MidiMap::empty);
-
-            let io = configure_buses(&component, &processor);
-            check_bus_capacity(&io).map_err(|e| format!("vst3: '{plugin_id}': {e}"))?;
-            // Asked once: it is a property of this `setupProcessing`, not of
-            // any particular block.
-            let tail_samples = processor.getTailSamples();
-
-            // Last, so a failure before it leaves the plugin inactive and the
-            // teardown needs no `setActive(false)`.
-            let setup = activate(&component, &processor, activation, max_frames)
-                .map_err(|e| format!("vst3: '{plugin_id}' {e}"))?;
-            Ok((processor, midi_map, io, tail_samples, setup))
-        })();
-        let (processor, midi_map, io, tail_samples, setup) = match prepared {
-            Ok(prepared) => prepared,
-            Err(reason) => {
-                return fail_after_initialize(controller.as_ref(), controller_is_component, reason);
+                    &hosts.handler,
+                    &failed_load,
+                );
+                return Err(e);
             }
         };
 
@@ -236,6 +203,77 @@ pub(super) fn load(
             io,
             params: param_rx,
             midi_map,
+            tail_samples,
+            setup,
+        })
+    }
+}
+
+/// What [`prepare`] learns about a plugin, for its [`LoadedPlugin`].
+struct Prepared {
+    /// [`LoadedPlugin::processor`].
+    processor: ComPtr<IAudioProcessor>,
+    /// [`LoadedPlugin::midi_map`].
+    midi_map: MidiMap,
+    /// [`LoadedPlugin::io`].
+    io: AudioIoLayout,
+    /// [`LoadedPlugin::tail_samples`].
+    tail_samples: u32,
+    /// [`LoadedPlugin::setup`].
+    setup: Activation,
+}
+
+/// The steps of a load that can fail once both halves are up and connected:
+/// the audio processor, the saved preset, the buses, the processing setup and
+/// activation. One `Err`
+/// for [`load`] to tear the plugin down on.
+///
+/// # Safety
+///
+/// Main thread; `component` initialised, never activated, and `controller`
+/// (when given) initialised and connected to it.
+unsafe fn prepare(
+    plugin_id: &str,
+    component: &ComPtr<IComponent>,
+    controller: Option<&ComPtr<IEditController>>,
+    controller_is_component: bool,
+    saved_state: Option<&[u8]>,
+    activation: Activation,
+    max_frames: u32,
+) -> Result<Prepared, String> {
+    let processor = component
+        .cast::<IAudioProcessor>()
+        .ok_or_else(|| format!("vst3: '{plugin_id}' exposes no IAudioProcessor"))?;
+    // SAFETY: the caller's contract.
+    unsafe {
+        // Before activation, and before the buses are configured, so a preset
+        // that changes the plugin's own bus layout is honoured by the query
+        // below rather than overwritten by it.
+        if let Some(bytes) = saved_state.filter(|b| !b.is_empty()) {
+            state::apply(component, controller, controller_is_component, bytes)
+                .map_err(|thrown| format!("vst3: '{plugin_id}': {thrown}"))?;
+        }
+
+        // Needs the controller, so it happens here rather than in the voice.
+        let midi_map = controller
+            .and_then(|c| c.cast::<IMidiMapping>())
+            .map(|mapping| MidiMap::query(&mapping))
+            .unwrap_or_else(MidiMap::empty);
+
+        let io = configure_buses(component, &processor);
+        check_bus_capacity(&io).map_err(|e| format!("vst3: '{plugin_id}': {e}"))?;
+        // Asked once: it is a property of this `setupProcessing`, not of any
+        // particular block.
+        let tail_samples = processor.getTailSamples();
+
+        // Last, so a failure before it leaves the plugin inactive and the
+        // teardown needs no `setActive(false)`.
+        let setup = activate(component, &processor, activation, max_frames)
+            .map_err(|e| format!("vst3: '{plugin_id}' {e}"))?;
+        Ok(Prepared {
+            processor,
+            midi_map,
+            io,
             tail_samples,
             setup,
         })
@@ -453,11 +491,12 @@ unsafe fn disconnect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditCo
     }
 }
 
-/// The end of every teardown, a removal's and a failed load's alike: disconnect
-/// the two halves, terminate the controller if it is an object of its own,
-/// then the component — the reverse of `load` (`180` § Teardown order). Each
-/// `terminate` is guarded, and a throw goes to `report` while the teardown
-/// carries on: the plugin is on its way out, and there is nothing left to fail.
+/// The end of every teardown, a removal's and a failed load's alike: forget
+/// the controller in `handler`, disconnect the two halves, terminate the
+/// controller if it is an object of its own, then the component — the reverse
+/// of `load` (`180` § Teardown order). Each `terminate` is guarded, and a
+/// throw is logged under `label` while the teardown carries on: the plugin is
+/// on its way out, and there is nothing left to fail.
 ///
 /// # Safety
 ///
@@ -468,23 +507,27 @@ pub(super) unsafe fn terminate_halves(
     component: &ComPtr<IComponent>,
     controller: Option<&ComPtr<IEditController>>,
     controller_is_component: bool,
-    report: impl Fn(String),
+    handler: &ComponentHandler,
+    label: &str,
 ) {
+    // Before the controller goes, as `remember_controller` requires.
+    handler.forget_controller();
+    let report = |result: Result<_, String>| {
+        if let Err(thrown) = result {
+            error!("vst3: {label}: teardown: {thrown}");
+        }
+    };
     // SAFETY: the caller's contract.
     unsafe {
         if let Some(controller) = controller {
             disconnect(component, controller);
             // A single-component plugin's controller is the component,
             // terminated once, below.
-            if !controller_is_component
-                && let Err(thrown) = guard::terminate(controller.as_ptr().cast())
-            {
-                report(thrown);
+            if !controller_is_component {
+                report(guard::terminate(controller.as_ptr().cast()));
             }
         }
-        if let Err(thrown) = guard::terminate(component.as_ptr().cast()) {
-            report(thrown);
-        }
+        report(guard::terminate(component.as_ptr().cast()));
     }
 }
 

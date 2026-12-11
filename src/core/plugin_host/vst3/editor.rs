@@ -243,7 +243,6 @@ impl Vst3Editor {
         }
         self.finished = true;
         self.teardown_gui();
-        self.plugin.host.handler.forget_controller();
         // SAFETY: this is the main thread, which owns both objects; both are
         // live (nothing else terminates them) and this runs at most once. The
         // matching voice has already been dropped by the reclaim thread, so no
@@ -257,15 +256,15 @@ impl Vst3Editor {
             }
             // A plugin that throws here is logged and the teardown goes on:
             // there is nothing left to fail (`180` § A plugin that throws).
-            let report = |thrown: String| error!("vst3: {}: teardown: {thrown}", self.title);
             if let Err(thrown) = guard::set_active(self.plugin.component.as_ptr(), false) {
-                report(thrown);
+                error!("vst3: {}: teardown: {thrown}", self.title);
             }
             terminate_halves(
                 &self.plugin.component,
                 self.plugin.controller.as_ref(),
                 self.plugin.controller_is_component,
-                report,
+                &self.plugin.host.handler,
+                &self.title,
             );
         }
     }
