@@ -62,14 +62,16 @@ methods take a track's position and look the slot up in its `tracks` mirror
   block for every hosted format — no internal split). `start_plugin_host` also spawns a `"plugin-host"` thread, but
   it does **only** off-audio-thread voice reclamation (see shutdown below), not
   audio.
-- **`"plugin-catalog-scan"` thread** (`start_plugin_catalog_scan(CatalogScan)`,
-  called from `main` with `Launch` right after `start_plugin_host` succeeds, and
-  by the browser's Plugins refresh button with `Rescan`): runs `catalog::scan_catalog` —
+- **`"plugin-catalog-scan"` thread** (`PluginAudioHandle::start_catalog_scan(CatalogScan)`,
+  through `Display::start_plugin_catalog_scan`: from `main` with `Launch` once
+  the window exists, and by the browser's Plugins refresh button with
+  `Rescan`): runs `catalog::scan_catalog` —
   every format's scan, merged, loading every installed bundle's dylib just to
   read its metadata — and sends the `PluginCatalog` back on a
   `crossbeam_channel`. `Display::pump_instrument_editors` polls it every frame
   and keeps the latest in `Display::plugin_catalog`, so the browser never
-  blocks the eframe main thread on this scan. See Channels below.
+  blocks the eframe main thread on this scan; the thread wakes the UI
+  (`UiWake`) after each message and when it ends. See Channels below.
 - **Buffer size** is the audio engine's concern now (`src/core/audio/engine.rs`):
   it requests `DESIRED_BUFFER_FRAMES` (256) as `cpal::BufferSize::Fixed`, clamped
   by `pick_buffer_size` to the device's range and probe-tested with
@@ -356,7 +358,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
 
 | File | Responsibility |
 |---|---|
-| `mod.rs` | `start_plugin_host` (build `InstrumentMixer`, `EngineHandle::add_source` it into the audio engine, spawn the `"plugin-host"` thread), `start_plugin_catalog_scan` (spawns the `"plugin-catalog-scan"` thread), `load_instrument` (**the one place a format is chosen** - dispatches on `entry.format`, then `Insert`s the returned voice), `PluginAudioHandle` (`cmd_tx` / `voice_back_rx` / `shutdown` / `activation()` (the rate and mode a plugin is activated for now) / `reactivate` / `insert_ready` / `repaint` - the egui context slot `start_plugin_host` is handed once, so `load_instrument` takes no format-specific arguments - / `ui_wake`), `LoadedInstrument`, `reclaim_voices` (the `"plugin-host"` thread loop: drops removed voices, passes returned ones to the UI as `VoiceBack::Returned`, and makes the UI wakes `UiWake` asks for), `VoiceBack` / `ReturnedVoice` / `ReadyVoice` (a voice held for an audio restart's insert; `PreparedInstrument::into_ready` makes one from a reload). Voices are built for `core::audio::MAX_FRAMES`. |
+| `mod.rs` | `start_plugin_host` (build `InstrumentMixer`, `EngineHandle::add_source` it into the audio engine, spawn the `"plugin-host"` thread), `start_plugin_catalog_scan` (spawns the `"plugin-catalog-scan"` thread, reached through `PluginAudioHandle::start_catalog_scan`), `load_instrument` (**the one place a format is chosen** - dispatches on `entry.format`, then `Insert`s the returned voice), `PluginAudioHandle` (`cmd_tx` / `voice_back_rx` / `shutdown` / `activation()` (the rate and mode a plugin is activated for now) / `reactivate` / `insert_ready` / `repaint` - the egui context slot `start_plugin_host` is handed once, so `load_instrument` takes no format-specific arguments - / `ui_wake`), `LoadedInstrument`, `reclaim_voices` (the `"plugin-host"` thread loop: drops removed voices, passes returned ones to the UI as `VoiceBack::Returned`, and makes the UI wakes `UiWake` asks for), `VoiceBack` / `ReturnedVoice` / `ReadyVoice` (a voice held for an audio restart's insert; `PreparedInstrument::into_ready` makes one from a reload). Voices are built for `core::audio::MAX_FRAMES`. |
 | `voice.rs` | The `InstrumentVoice` trait, `Activation` / `ProcessMode` (what a voice was activated for: its rate, and real time or offline) and `VoiceMix` - the mixer-owned `sleeping` / `rendered` flags and gain-ramp endpoints every voice carries. Also `note_reset_messages`, the burst `queue_note_reset` queues into every new voice. They live on the voice rather than in a parallel array in the mixer because the render pass is the loop spread across worker threads, where each worker may only touch its own voice. |
 | `editor.rs` | The `InstrumentEditor` trait - the `!Send` main-thread half. `close` (= `teardown_gui`) and `toggle` (on `is_open`) are default methods, so a format supplies only `is_open`. |
 | `buffers.rs` | `AudioIoLayout` (a plugin's declared channels per input/output port or bus; `new` applies the one-stereo-output fallback) and `PortBuffers` - the `[port][channel]` buffer set every voice renders into: silent input feed, capacity-reserved outputs, `prepare_outputs(frames)`, `main_sample` (port-0-only, mono/empty/out-of-range-safe - what the mixer sums) and `main_output_silent`. Each format builds its own FFI view over it. Unit-tested. |
@@ -430,7 +432,7 @@ Created in `main` inside the macOS block, carried by `PluginAudioHandle`:
 | `voice_back_tx` → `voice_back_rx` | `"plugin-host"` reclaim thread → `Display` | `VoiceBack`, in the order the voices left: `Dropped(track)`, the ack, after which `Display` deactivates + drops the instance; or `Returned(track, voice)`, to reactivate |
 | `add_source` ring | `start_plugin_host` → audio engine | `Box<dyn AudioSource>` (the `InstrumentMixer`) — handed to the running engine once, an `rtrb` ring in `core::audio::engine` |
 
-Created in `main` by `start_plugin_catalog_scan`, attached with `Display::attach_plugin_catalog_rx` (and again by `Display::rescan_plugins`):
+Created by `Display::start_plugin_catalog_scan` (from `main`, and again by `Display::rescan_plugins`):
 
 | Channel | Direction | Payload |
 |---|---|---|

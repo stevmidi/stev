@@ -151,7 +151,7 @@ instantiates a class by id has to agree with it.
 `catalog::scan_catalog` takes a callback and, at launch, fires it **once per
 format**, each time with the whole catalog so far (plugins and failures), already
 sorted. `start_plugin_catalog_scan`
-forwards each to `Display`, which replaces what it holds; the sender is dropped
+forwards each to `Display` (waking the UI), which replaces what it holds; the sender is dropped
 when the scan finishes, so a **disconnected channel is what marks the scan
 complete** (and `plugin_catalog_rx.is_some()` therefore means "still scanning").
 

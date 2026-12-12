@@ -25,8 +25,9 @@ use crate::core::plugin_host::catalog::{
 /// discovery and every later instrument load for that bundle. Hosting several
 /// plugin instances off one shared entry/factory is the standard CLAP usage
 /// pattern, not a new safety assumption. Never evicted for the process
-/// lifetime — a plugin installed while the app is running still won't be
-/// picked up until restart, same as before this cache existed.
+/// lifetime: a Rescan finds a CLAP plugin installed while the app runs (a
+/// bundle not yet here), but one updated in place keeps its old code and
+/// descriptors until a restart (`docs/660-plugin-rescan.md` decision 11).
 static ENTRY_CACHE: LazyLock<Mutex<HashMap<PathBuf, PluginEntry>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -58,8 +59,9 @@ pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, PluginEntr
 /// Scans every installed `.clap` bundle and returns one entry per plugin
 /// descriptor. A bundle that fails to load or exposes no factory is listed
 /// as a failure, with a warning in the log. This loads each bundle's dylib
-/// to read its metadata, so it is not free — the caller runs it on a background thread
-/// ([`start_plugin_catalog_scan`](crate::core::plugin_host::start_plugin_catalog_scan));
+/// to read its metadata, so it is not free — the caller runs it on the
+/// `"plugin-catalog-scan"` thread
+/// ([`start_catalog_scan`](crate::core::plugin_host::PluginAudioHandle::start_catalog_scan));
 /// every entry it opens stays in [`ENTRY_CACHE`] afterward so a later
 /// [`load`](super::engine::load) of the same bundle skips straight to
 /// `instantiate()`. Sorting across formats is the shared

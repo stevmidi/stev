@@ -194,6 +194,12 @@ pub(crate) struct ReadyVoice {
 const PARAM_RING_CAPACITY: usize = 4096;
 
 impl PluginAudioHandle {
+    /// Starts a catalog scan on the `"plugin-catalog-scan"` thread
+    /// ([`start_plugin_catalog_scan`]), waking the UI as it reports.
+    pub(crate) fn start_catalog_scan(&self, scan: CatalogScan) -> Receiver<PluginCatalog> {
+        start_plugin_catalog_scan(scan, Arc::clone(&self.ui_wake))
+    }
+
     /// What a plugin loaded or reactivated now is activated for: the rate
     /// the stream runs at, and offline from the moment an audio export is
     /// asked for until it ends (`archive/490-offline-export.md` decision 6), real
@@ -382,22 +388,29 @@ fn reclaim_voices(
 /// Spawns a dedicated `"plugin-catalog-scan"` thread that runs [`scan_catalog`]
 /// and sends the catalog back. Discovery loads every installed bundle's
 /// executable just to read its metadata, which is far from free — running it
-/// here keeps the browser from blocking the eframe main thread. Called from
-/// `main` with [`CatalogScan::Launch`] right after [`start_plugin_host`]
-/// succeeds, and by the browser's Plugins refresh button with [`CatalogScan::Rescan`].
+/// here keeps the browser from blocking the eframe main thread. Started
+/// through [`PluginAudioHandle::start_catalog_scan`]: from `main` with
+/// [`CatalogScan::Launch`] once the window exists, and by the browser's
+/// Plugins refresh button with [`CatalogScan::Rescan`].
 ///
 /// At launch the receiver gets **one message per format**, each carrying the
 /// full catalog so far; a rescan sends one, at the end. The sender is dropped
 /// when the scan is done, so a disconnected channel is how the caller knows
-/// scanning has finished.
-pub(crate) fn start_plugin_catalog_scan(scan: CatalogScan) -> Receiver<PluginCatalog> {
+/// scanning has finished. `wake` wakes the reactive UI after each message and
+/// at the end, so the browser shows them with the pointer at rest.
+fn start_plugin_catalog_scan(scan: CatalogScan, wake: Arc<UiWake>) -> Receiver<PluginCatalog> {
     let (tx, rx) = unbounded();
     thread::Builder::new()
         .name("plugin-catalog-scan".to_string())
         .spawn(move || {
             scan_catalog(scan, |catalog| {
                 tx.send(catalog).ok();
+                wake.request();
             });
+            // The disconnect is what marks the scan done: the UI looks once
+            // the sender is gone.
+            drop(tx);
+            wake.request();
         })
         .expect("failed to spawn plugin-catalog-scan thread");
     rx

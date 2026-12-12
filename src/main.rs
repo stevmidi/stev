@@ -32,9 +32,7 @@ use crate::core::{
 
 use crate::core::midi::port::anchor_coremidi_to_main_thread;
 use crate::core::plugin_host::catalog::CatalogScan;
-use crate::core::plugin_host::{
-    install_editor_keys, run_if_scan_child, start_plugin_catalog_scan, start_plugin_host,
-};
+use crate::core::plugin_host::{install_editor_keys, run_if_scan_child, start_plugin_host};
 
 use crate::models::performance_lane::KeybedSize;
 use crate::view::appkit::{install_open_documents_handler, wire_app_menu};
@@ -368,7 +366,7 @@ fn main() {
             // which is why the scan used to start earlier. See
             // `180-vst3-host.md`.
             if plugin_host_started {
-                display.attach_plugin_catalog_rx(start_plugin_catalog_scan(CatalogScan::Launch));
+                display.start_plugin_catalog_scan(CatalogScan::Launch);
             }
             Ok(Box::new(display))
         }),

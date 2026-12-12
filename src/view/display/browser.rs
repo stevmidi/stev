@@ -40,7 +40,7 @@ use crate::core::{
     config::BROWSER_W_DEFAULT,
     input_event::{CLIP_CLIPBOARD_SENTINEL, is_pane_focus_key},
     keymap::Action,
-    plugin_host::catalog::ScanFailure,
+    plugin_host::catalog::{ScanFailure, ScanFailureKind},
     project::{
         Followed, LibraryChange, ProjectAction, ProjectOrigin, clip_path, copy_project,
         delete_clip, delete_project, delete_project_folder, delete_template, follow_recent,
@@ -350,15 +350,25 @@ pub(super) struct BrowserFailedPlugin {
 
 impl BrowserFailedPlugin {
     /// The dim text at the row's right end, where a plugin row shows its
-    /// format: the format and how the scan failed, e.g. `VST3 · threw`.
+    /// format: the format and that its scan failed, e.g. `VST3 · failed`.
+    /// How it failed is the footer's, in plain words; the kind's own word
+    /// (`threw`) is the log's.
     pub(super) fn tag(&self) -> String {
-        format!("{} · {}", self.format, self.failure.kind.label())
+        format!("{} · failed", self.format)
     }
 
-    /// The footer's line while the row is selected: the name and the
-    /// failure as the log gives it.
+    /// The footer's line while the row is selected: what happened, in plain
+    /// words. The technical detail (the signal, the exception, the load
+    /// error) is the log's: it can run to several lines of paths and means
+    /// little to someone choosing a plugin.
     pub(super) fn footer_line(&self) -> String {
-        format!("{} {}", self.name, self.failure)
+        let what = match self.failure.kind {
+            ScanFailureKind::Crashed => "crashed while it was being scanned",
+            ScanFailureKind::Hung => "stopped responding while it was being scanned",
+            ScanFailureKind::Threw => "ran into an error while loading",
+            ScanFailureKind::WouldNotLoad => "could not be loaded",
+        };
+        format!("{} {what}. The log has the details.", self.name)
     }
 }
 
@@ -526,7 +536,7 @@ impl BrowserItem {
     }
 
     /// The dim text at the row's right end: a plugin's format, a failed
-    /// plugin's format and how it failed; `None` for every other row.
+    /// plugin's format and `failed`; `None` for every other row.
     pub(super) fn tag(&self) -> Option<Cow<'static, str>> {
         match self {
             BrowserItem::Plugin(plugin) => Some(Cow::Borrowed(plugin.format)),
@@ -2293,11 +2303,18 @@ mod tests {
         );
         assert_eq!(
             tree.selected_footer_line().as_deref(),
-            Some("FM8 threw: bundleEntry threw std::runtime_error")
+            Some("FM8 ran into an error while loading. The log has the details.")
+        );
+        // Plain words, never the detail: the log has that.
+        let mut unloadable = failed("FM8");
+        unloadable.failure = ScanFailure::would_not_load("dlopen failed\n  tried: /a/b");
+        assert_eq!(
+            unloadable.footer_line(),
+            "FM8 could not be loaded. The log has the details."
         );
         assert_eq!(
             BrowserItem::FailedPlugin(failed("FM8")).tag().as_deref(),
-            Some("VST3 · threw")
+            Some("VST3 · failed")
         );
 
         // Left steps out to the category, which has no footer line.

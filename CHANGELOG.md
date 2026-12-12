@@ -29,10 +29,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
   the menu bar and can be clicked. `⌘N`, `⌘S` and `⇧⌘S` still work from a
   focused plugin editor, now as the menu's shortcuts.
 - The browser's Plugins category lists the plugins whose scan failed, dim,
-  with how each failed, and selecting one says why in the footer. A refresh
-  button on the Plugins row tries them again and picks up plugins installed
-  or updated since launch, without a restart; the old list stays until it
-  is done.
+  marked failed, and selecting one says what happened in the footer (the
+  log has the details). A refresh button on the Plugins row tries them
+  again and picks up plugins installed since launch, and VST3 plugins
+  updated since, without a restart (an updated CLAP plugin still needs
+  one); the old list stays until it is done.
 
 ### Changed
 

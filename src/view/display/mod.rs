@@ -147,7 +147,7 @@ use crate::core::keymap::Keymap;
 use crate::core::midi::input_tick::InputClock;
 use crate::core::midi::message::Midi3;
 use crate::core::plugin_host::PluginAudioHandle;
-use crate::core::plugin_host::catalog::PluginCatalog;
+use crate::core::plugin_host::catalog::CatalogScan;
 use crate::core::time::{Meter, pixels_to_ticks, px_per_beat_to_ppt, snap_to_grid};
 use crate::models::clip::{clip_window_with_edge_at, min_window_length};
 use crate::models::markers::{MAX_MARKER, Markers};
@@ -625,12 +625,15 @@ impl Display {
         self.settings.ai.attach(tx, enabled);
     }
 
-    /// Hands over the receiving end of the background plugin-catalog scan.
-    /// Called once from `main`, alongside `attach_instrument_audio`; the
-    /// browser's Plugins refresh button attaches a fresh one the same way
+    /// Starts a background plugin-catalog scan and keeps its receiving end;
+    /// nothing without a plugin host (`attach_instrument_audio`). Called
+    /// once from `main` with [`CatalogScan::Launch`], and by the browser's
+    /// Plugins refresh button with [`CatalogScan::Rescan`]
     /// (`rescan_plugins`).
-    pub(crate) fn attach_plugin_catalog_rx(&mut self, rx: Receiver<PluginCatalog>) {
-        self.instruments.plugin_catalog_rx = Some(rx);
+    pub(crate) fn start_plugin_catalog_scan(&mut self, scan: CatalogScan) {
+        if let Some(handle) = &self.instruments.audio {
+            self.instruments.plugin_catalog_rx = Some(handle.start_catalog_scan(scan));
+        }
     }
 
     /// Keeps eframe's GL context (current while eframe's app-creation

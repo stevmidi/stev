@@ -2,10 +2,11 @@
 //! plugin format.
 //!
 //! [`scan_catalog`] merges each format's own scan into one [`PluginCatalog`]
-//! sorted by display name: the plugins, and the bundles whose scan failed. Every format's scan is the same shape — walk the standard
-//! install roots for bundles with the format's extension, then ask each bundle
-//! what plugins it exposes — so the bundle walk lives here, and each format
-//! calls [`installed_bundles`].
+//! sorted by display name: the plugins, and the bundles whose scan failed.
+//! Every format's scan is the same shape — walk the standard install roots
+//! for bundles with the format's extension, then ask each bundle what
+//! plugins it exposes — so the bundle walk lives here, and each format calls
+//! [`installed_bundles`].
 //!
 //! Scanning loads each bundle's dylib just to read its metadata, so it is not
 //! free: the caller runs it on the `"plugin-catalog-scan"` thread

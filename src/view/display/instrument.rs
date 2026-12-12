@@ -33,7 +33,6 @@ use crate::core::plugin_host::catalog::{
 use crate::core::plugin_host::{
     Activation, InstrumentEditor, PluginAudioHandle, PluginHostCommand, PreparedInstrument,
     ProcessMode, ReadyVoice, ReturnedVoice, VoiceBack, load_instrument, prepare_instrument,
-    start_plugin_catalog_scan,
 };
 use crate::models::track::{InstrumentRef, TrackOutput};
 
@@ -98,8 +97,7 @@ pub(super) struct InstrumentHost {
     /// Polled every frame in `pump_instrument_editors` and
     /// dropped once the channel disconnects, which is what marks the scan
     /// complete. `Some` therefore also means "still scanning". `None` if
-    /// `attach_plugin_catalog_rx` was never called, e.g. `start_plugin_host`
-    /// failed.
+    /// no scan was started, e.g. `start_plugin_host` failed.
     pub(super) plugin_catalog_rx: Option<Receiver<PluginCatalog>>,
     /// A project being opened whose plugins are loading, one per frame
     /// (`restore_next_instrument`), under the `RestoringInstruments` overlay.
@@ -212,8 +210,9 @@ impl Display {
     /// at the shortest plugin timer cadence.
     pub(super) fn pump_instrument_editors(&mut self, ctx: &egui::Context) {
         // Drain the background catalog scan. Each message carries the whole
-        // catalog so far, so keep the last one and hold the receiver until the scan thread drops its
-        // sender — a disconnected channel is what marks the scan complete.
+        // catalog so far, so keep the last one and hold the receiver until
+        // the scan thread drops its sender — a disconnected channel is what
+        // marks the scan complete.
         if let Some(rx) = &self.instruments.plugin_catalog_rx {
             let mut disconnected = false;
             let mut changed = false;
@@ -329,14 +328,14 @@ impl Display {
 
     /// The Plugins row's refresh button: scans every plugin again on a fresh
     /// `"plugin-catalog-scan"` thread, trying the failures again and picking
-    /// up what was installed or updated since. The browser keeps the old
+    /// up what was installed since (and VST3 plugins updated since). The browser keeps the old
     /// list, ending in "Scanning…", until the new one arrives in one piece
     /// (`docs/660-plugin-rescan.md` decisions 9 and 10).
     pub(super) fn rescan_plugins(&mut self) {
         if !self.plugin_rescan_available() {
             return;
         }
-        self.attach_plugin_catalog_rx(start_plugin_catalog_scan(CatalogScan::Rescan));
+        self.start_plugin_catalog_scan(CatalogScan::Rescan);
         self.sync_browser_plugins();
     }
 
