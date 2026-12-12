@@ -189,14 +189,10 @@ the [roadmap](docs/280-roadmap.md):
 - detecting the meter from what you play: set it with the meter chip
 - audio tracks and audio recording, and so no freezing or bounce-in-place: Stev is a MIDI sequencer at heart
 - a built-in sampler or instrument: plugins cover it
-- track automation lanes and drawing controller data: the piano roll shows a
-  clip's pitch bend, mod wheel, sustain and parameter moves, and can clear them
 - mixing: EQ, compression, effect plugins, sends, a mixer panel. Stev arranges;
   a DAW mixes
 - MIDI clock, Ableton Link or other external sync
 - notation
-- whole-arrangement MIDI file export and multi-track import (one clip at a time
-  each way)
 - a richer browser: search, tags, favourites, preview playback
 - richer piano-roll editing: a draw mode, paint and erase gestures, drawing
   velocity
@@ -204,7 +200,7 @@ the [roadmap](docs/280-roadmap.md):
 - control-surface or DAW sync (Mackie Control and the like)
 - Linux and Windows: Stev is a macOS app ([fork it](CONTRIBUTING.md#linux-and-windows)
   to take it elsewhere)
-- VST2, ever: only VST3 and newer formats
+- VST2: only VST3 and newer formats
 
 Forks that take it somewhere else are welcome.
 
