@@ -251,6 +251,21 @@ mod tests {
                 failure: None,
             },
         );
+        // And a failure, whose reason the next launch's log still gives.
+        bundles.insert(
+            "/plugins/FM8.vst3".to_string(),
+            CachedBundle {
+                stamp: Stamp {
+                    mtime_ns: 1,
+                    size: 2,
+                },
+                classes: Vec::new(),
+                failure: Some(ScanFailure::new(
+                    ScanFailureKind::Crashed,
+                    "the scan child crashed (signal: 11 (SIGSEGV))",
+                )),
+            },
+        );
         let text = serde_json::to_string_pretty(&CacheFile {
             version: CACHE_VERSION,
             bundles: bundles.clone(),
@@ -373,41 +388,10 @@ mod tests {
             bundles: HashMap::new(),
             dirty: false,
         };
-        let failure = ScanFailure::new(
-            ScanFailureKind::Threw,
-            "bundleEntry threw std::runtime_error: thrower: entry",
-        );
+        let failure = ScanFailure::threw("bundleEntry threw std::runtime_error: thrower: entry");
         cache.insert(&bundle, Vec::new(), Some(failure.clone()));
         assert_eq!(cache.get(&bundle).expect("stored").failure, Some(failure));
         fs::remove_dir_all(&bundle).ok();
-    }
-
-    /// The reason survives the file, so the next launch's log can still say
-    /// why the plugin is skipped.
-    #[test]
-    fn a_failure_survives_the_cache_file() {
-        let mut bundles = HashMap::new();
-        bundles.insert(
-            "/plugins/FM8.vst3".to_string(),
-            CachedBundle {
-                stamp: Stamp {
-                    mtime_ns: 1,
-                    size: 2,
-                },
-                classes: Vec::new(),
-                failure: Some(ScanFailure::new(
-                    ScanFailureKind::Crashed,
-                    "the scan child crashed (signal: 11 (SIGSEGV))",
-                )),
-            },
-        );
-        let text = serde_json::to_string(&CacheFile {
-            version: CACHE_VERSION,
-            bundles: bundles.clone(),
-        })
-        .unwrap();
-        let back: CacheFile = serde_json::from_str(&text).unwrap();
-        assert_eq!(back.bundles, bundles);
     }
 
     /// A version-2 file holds `"failed": false` for a plugin that threw

@@ -95,6 +95,17 @@ impl ScanFailure {
             detail: detail.into(),
         }
     }
+
+    /// A bundle that would not load, for want of something other than a
+    /// throw.
+    pub(crate) fn would_not_load(detail: impl Into<String>) -> Self {
+        Self::new(ScanFailureKind::WouldNotLoad, detail)
+    }
+
+    /// A bundle that threw while it loaded.
+    pub(crate) fn threw(detail: impl Into<String>) -> Self {
+        Self::new(ScanFailureKind::Threw, detail)
+    }
 }
 
 impl fmt::Display for ScanFailure {

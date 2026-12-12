@@ -54,9 +54,8 @@ pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, PluginEntr
 }
 
 /// Scans every installed `.clap` bundle and returns one entry per plugin
-/// descriptor. A bundle that fails to load or exposes no factory is skipped,
-/// with a warning saying why. Nothing is cached across launches, so it is
-/// tried again at the next. This loads each bundle's dylib to read its metadata, so it is not
+/// descriptor. A bundle that fails to load or exposes no factory is skipped
+/// with a warning. This loads each bundle's dylib to read its metadata, so it is not
 /// free — the caller runs it on a background thread
 /// ([`start_plugin_catalog_scan`](crate::core::plugin_host::start_plugin_catalog_scan));
 /// every entry it opens stays in [`ENTRY_CACHE`] afterward so a later

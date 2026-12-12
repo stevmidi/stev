@@ -29,7 +29,7 @@
 //! plugin that crashes or hangs cost exactly itself: the parent records the
 //! failure and moves on with the rest of the catalog intact. A bundle that
 //! would not load, or threw while loading, is a result too: the child writes
-//! the reason (`ScanResult::error`). Only a crash or a hang leaves no result,
+//! the reason in place of the classes ([`ScanResult`]). Only a crash or a hang leaves no result,
 //! and the parent names those from how the child ended
 //! ([`failure_without_result`]).
 //!
@@ -57,7 +57,6 @@ use std::time::{Duration, Instant};
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-use serde::{Deserialize, Serialize};
 
 use crate::core::plugin_host::catalog::{ScanFailure, ScanFailureKind};
 use crate::core::plugin_host::exit_without_destructors;
@@ -75,41 +74,10 @@ pub(crate) const SCAN_FLAG: &str = "--scan-vst3-bundle";
 /// reinstall it. A hung child is killed.
 const SCAN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// What a scan child writes out.
-#[derive(Serialize, Deserialize, Default)]
-struct ScanResult {
-    /// The instrument classes found. Empty is a valid, cacheable answer — the
-    /// bundle is an effect.
-    classes: Vec<CachedClass>,
-    /// Why the bundle would not load, or what it threw while loading. `None`
-    /// for a bundle that loaded, whatever classes it has.
-    #[serde(default)]
-    error: Option<ScanFailure>,
-}
-
-impl ScanResult {
-    /// The result of scanning a bundle: its classes, or why it failed.
-    fn of(scan: Result<Vec<CachedClass>, ScanFailure>) -> Self {
-        match scan {
-            Ok(classes) => Self {
-                classes,
-                error: None,
-            },
-            Err(failure) => Self {
-                classes: Vec::new(),
-                error: Some(failure),
-            },
-        }
-    }
-
-    /// What the parent makes of it: the classes, or the failure to cache.
-    fn into_scan(self) -> Result<Vec<CachedClass>, ScanFailure> {
-        match self.error {
-            Some(failure) => Err(failure),
-            None => Ok(self.classes),
-        }
-    }
-}
+/// What a scan child writes out, as JSON: the bundle's instrument classes
+/// (empty is a valid, cacheable answer, the bundle is an effect), or why it
+/// would not load or what it threw while loading.
+type ScanResult = Result<Vec<CachedClass>, ScanFailure>;
 
 /// If this process was launched as a scan child, do the scan and never return.
 /// Call first thing in `main`, before any app setup: the child must not open
@@ -130,7 +98,7 @@ pub(crate) fn run_if_scan_child() {
     prepare_scan_child();
     // This is the whole point of the child: `main` runs on the main thread, so
     // a plugin that requires it during `bundleEntry` gets it.
-    let result = ScanResult::of(classes_in_bundle(Path::new(bundle)));
+    let result: ScanResult = classes_in_bundle(Path::new(bundle));
 
     // A child installs no logger (its stderr is discarded anyway, and it must
     // never rotate the app's log), so the result file carries the reason a
@@ -147,29 +115,19 @@ pub(crate) fn run_if_scan_child() {
 /// would not load or threw, or the child crashed or timed out — which the
 /// caller caches as a failure so it is not retried on every launch.
 pub(super) fn scan_bundle_out_of_process(bundle: &Path) -> Result<Vec<CachedClass>, ScanFailure> {
-    let exe = std::env::current_exe().map_err(|e| {
-        ScanFailure::new(
-            ScanFailureKind::WouldNotLoad,
-            format!("no path to our own binary: {e}"),
-        )
-    })?;
+    let exe = std::env::current_exe()
+        .map_err(|e| ScanFailure::would_not_load(format!("no path to our own binary: {e}")))?;
     let out_path = result_path(bundle);
     // A stale file from a previous run must not be mistaken for this run's
     // result if the child dies before writing.
     let _ = std::fs::remove_file(&out_path);
 
-    let mut child = scan_command(&exe, bundle, &out_path).spawn().map_err(|e| {
-        ScanFailure::new(
-            ScanFailureKind::WouldNotLoad,
-            format!("could not spawn a scan child: {e}"),
-        )
-    })?;
+    let mut child = scan_command(&exe, bundle, &out_path)
+        .spawn()
+        .map_err(|e| ScanFailure::would_not_load(format!("could not spawn a scan child: {e}")))?;
 
     let ending = wait_with_timeout(&mut child, SCAN_TIMEOUT).map_err(|e| {
-        ScanFailure::new(
-            ScanFailureKind::WouldNotLoad,
-            format!("could not wait for the scan child: {e}"),
-        )
+        ScanFailure::would_not_load(format!("could not wait for the scan child: {e}"))
     })?;
     let result = std::fs::read_to_string(&out_path)
         .ok()
@@ -179,7 +137,7 @@ pub(super) fn scan_bundle_out_of_process(bundle: &Path) -> Result<Vec<CachedClas
     match result {
         // A result file means the scan itself completed, whatever the plugin
         // got up to on its way out afterwards.
-        Some(result) => result.into_scan(),
+        Some(result) => result,
         None => Err(failure_without_result(ending)),
     }
 }
@@ -207,10 +165,9 @@ fn failure_without_result(ending: Ending) -> ScanFailure {
             ScanFailureKind::Crashed,
             format!("the scan child crashed ({status})"),
         ),
-        Ending::Exited(status) => ScanFailure::new(
-            ScanFailureKind::WouldNotLoad,
-            format!("the scan child ended without a result ({status})"),
-        ),
+        Ending::Exited(status) => {
+            ScanFailure::would_not_load(format!("the scan child ended without a result ({status})"))
+        }
     }
 }
 
@@ -312,22 +269,19 @@ mod tests {
     fn an_empty_class_list_round_trips_as_a_valid_result() {
         // "This bundle is an effect" must survive as a cacheable answer, not
         // decay into a parse failure.
-        let text = serde_json::to_string(&ScanResult::default()).unwrap();
+        let text = serde_json::to_string(&ScanResult::Ok(Vec::new())).unwrap();
         let back: ScanResult = serde_json::from_str(&text).unwrap();
-        assert_eq!(back.into_scan(), Ok(Vec::new()));
+        assert_eq!(back, Ok(Vec::new()));
     }
 
     /// A throw used to come back as an empty class list and be cached as an
     /// effect, with nothing logged (#54).
     #[test]
     fn a_load_error_reaches_the_parent_as_a_failure() {
-        let failure = ScanFailure::new(
-            ScanFailureKind::Threw,
-            "bundleEntry threw std::runtime_error: thrower: entry",
-        );
-        let text = serde_json::to_string(&ScanResult::of(Err(failure.clone()))).unwrap();
+        let failure = ScanFailure::threw("bundleEntry threw std::runtime_error: thrower: entry");
+        let text = serde_json::to_string(&ScanResult::Err(failure.clone())).unwrap();
         let back: ScanResult = serde_json::from_str(&text).unwrap();
-        assert_eq!(back.into_scan(), Err(failure));
+        assert_eq!(back, Err(failure));
     }
 
     /// A raw wait status, as `waitpid` reports it: a signal in the low bits,

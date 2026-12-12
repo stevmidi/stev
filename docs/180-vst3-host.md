@@ -196,7 +196,8 @@ The parent re-invokes **its own binary** with `--scan-vst3-bundle <bundle>
 <out.json>`, **one child per bundle**. The child scans that bundle on *its* main
 thread — which is free — writes the class list as JSON, and exits. A bundle
 that would not load, or threw while loading, is a result too: the child writes
-the reason in place of the classes (`ScanResult::error`, a `ScanFailure`), so
+the reason in place of the classes (`ScanResult`, a `Result` of the classes
+or a `ScanFailure`), so
 it is cached as a failure, not as an effect. Before `660` a throw came back as
 an empty list and was cached as "no instruments", with nothing logged.
 
