@@ -18,7 +18,7 @@
 | Stuck after a failure | **yes**, until the plugin changes | no |
 | Says why | no | no |
 
-So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plugin that **throws** while loading still closes Stev (#58); once #58 is fixed, that throw arrives here as an ordinary load error and is listed like any other (§ Decisions 6).
+So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plugin that **throws** from its entry or factory is listed as `threw` since `670`; one that throws from its own `init` or `activate` still closes Stev (#58).
 
 **Not covered:** the issue's VST2 bullet. On macOS a VST2 plugin is a `.vst` bundle, and `installed_bundles` walks only `.vst3` and `.clap`, so it is never seen. FM8's VST2 confusion (a `.dll` exporting `VSTPluginMain` in a VST3 folder) was Windows only.
 

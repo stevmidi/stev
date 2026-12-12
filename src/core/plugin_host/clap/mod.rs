@@ -8,6 +8,8 @@
 //! - [`editor`] is the `!Send` main-thread half, with the plugin's own window.
 //! - [`host`] is the `clack-host` `HostHandlers` implementation the plugin
 //!   calls back into.
+//! - [`guard`] catches a C++ exception the plugin throws from its entry or
+//!   plugin factory, which `clack-host` calls.
 //! - [`params`] is how the knobs reach the plugin's parameters: plain values
 //!   and the bridge between the two halves.
 //!
@@ -16,6 +18,7 @@
 mod discovery;
 mod editor;
 mod engine;
+mod guard;
 mod host;
 mod params;
 mod voice;

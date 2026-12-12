@@ -53,7 +53,7 @@ obligation. Most advice online predates this and should be disregarded.
 | `child.rs` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup keeps the child out of the Dock (`prepare_scan_child`, `configure_scan_command`). |
 | `cache.rs` | `ScanCache` — the on-disk record of what each bundle yielded, keyed by its code's mtime and size, so a cold scan happens once per plugin install rather than once per launch. |
 | `discovery.rs` | `scan_catalog()` (cache-or-spawn per bundle), `classes_in_bundle` (the child's actual work), the three-tier `getClassInfo*` fallback, the instrument filter, `uid_to_hex` / `uid_from_hex`. |
-| `guard.rs` | The load's and the teardown's plugin calls made through a C++ shim (`guard.cpp`, compiled by `build.rs` with `cc`) that catches an exception the plugin throws and returns it as an `Err` (§ A plugin that throws). `guard_test.cpp` holds what its tests call (entry points that throw, and a fake component laid out as `IComponent`, so each wrapper's vtable read is tested), linked into the test build only. |
+| `guard.rs` | The load's and the teardown's plugin calls made through a C++ shim (`guard.cpp`, compiled by `build.rs` with `cc`, its `try` and description shared with CLAP's in `../guard.hpp`) that catches an exception the plugin throws and returns it as an `Err` (§ A plugin that throws). `guard_test.cpp` holds what its tests call (entry points that throw, and a fake component laid out as `IComponent`, so each wrapper's vtable read is tested), linked into the test build only. |
 | `enums.rs` | The C-enum constants the host uses (bus directions and media types, process modes, the sample size, the `ProcessContext` flags) at the type the API takes (`int32`; the bindings type them `u32`). |
 | `component.rs` | `load()` — the COM lifecycle from a class id to an activated plugin — plus `LoadedPlugin`/`MainThreadHalf`, controller acquisition, connection-point wiring and unwiring, bus configuration, and `terminate_halves`, the end of every teardown (§ Teardown order). |
 | `host.rs` | The COM objects handed *to* a plugin: `Vst3Host` (`IHostApplication`, including `createInstance`), `ComponentHandler`, `HostEventList` (`IEventList`). |
@@ -360,7 +360,8 @@ there, and `bundleExit` is not guarded.
 
 `fixtures/plugins/thrower/` is a test plugin that throws at the stage
 `STEV_THROW_AT` names, for checking this by hand. CLAP plugins are not
-guarded: `clack-host` makes their entry and lifecycle calls itself (#58).
+guarded through tables of their own handed to `clack-host`, which makes the
+calls: the entry and the plugin factory only (`130` § A plugin that throws).
 
 ### The Send split
 

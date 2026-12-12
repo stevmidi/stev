@@ -61,6 +61,7 @@ pub(crate) mod editor;
 mod editor_keys;
 mod export;
 mod export_writer;
+mod guard;
 mod meter;
 mod mixer;
 mod note_ids;

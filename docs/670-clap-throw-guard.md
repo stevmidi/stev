@@ -1,0 +1,77 @@
+# A CLAP Plugin That Throws While Loading
+
+**Status: agreed and built 2026-12-12. One phase. Issue: #58 (a bug, opened before this doc).** A CLAP plugin that lets a C++ exception out of its entry's `init`, its factory or its `create_plugin` no longer closes Stev: the throw is caught in C++, as VST3's is (`180` § A plugin that throws), and the scan lists the plugin as failed (`threw`) or the load fails with the exception's text. The plugin's own `init`, `activate` and state load stay unguarded, since `clack-host` makes those calls and they can't be wrapped safely from outside it (§ What this does not cover); an upstream request asks for a way.
+
+## Why
+
+- **A throw closes Stev with the work unsaved.** Rust cannot catch a foreign exception. It unwinds through the Rust frames without their cleanup and the first `catch_unwind` it meets (winit's, around the frame) aborts with `Rust cannot catch foreign exceptions`. #53 was that for VST3 (FM8's `bundleEntry`), fixed by `vst3/guard.rs`.
+- **CLAP has the same risk.** Most CLAP plugins are C++ (JUCE, clap-wrapper, hand-written). None has been seen to throw, but the CLAP scan runs in process (`660` § What this covers), so a bundle whose entry throws would kill Stev at every launch, before the user can do anything about it.
+- **The VST3 fix doesn't carry over as is.** Stev makes the VST3 calls itself, so it puts the shim around each one. For CLAP, `clack-host` 0.2 makes them, from its own Rust code, through raw C function pointers:
+
+  | Call | Where `clack-host` makes it | Stev's call into it |
+  |---|---|---|
+  | `clap_plugin_entry.init` | `LoadedEntry::load` | `PluginEntry::load` in `discovery::cached_entry` (scan and load) |
+  | `clap_plugin_entry.get_factory` | `PluginEntry::get_factory` | `get_plugin_factory` (scan, load, `PluginInstance::new`) |
+  | `clap_plugin_factory.get_plugin_count` / `get_plugin_descriptor` | `PluginFactory::plugin_descriptors` | the scan, `engine::load` |
+  | `clap_plugin_factory.create_plugin` | `PluginInstance::new` | `engine::load` |
+  | `clap_plugin.init` | `PluginInstance::new` | `engine::load` |
+  | `clap_plugin.activate` | `PluginInstance::activate` | `engine::activate` (load, reactivation) |
+  | `clap_plugin_state.load` | `PluginState::load` | `engine::load` (a saved preset) |
+
+## What this covers
+
+The first four rows, which belong to the **entry** and the **factory**: tables the host only ever passes back to the plugin as the `this` of their own methods, so the host can hand `clack-host` copies that point at Stev's C++ instead. That covers a throw at module entry (FM8's kind) at the scan and the load, and a throw while the plugin constructs its instance (`create_plugin`, where JUCE builds its `AudioProcessor`).
+
+### What this does not cover
+
+The **plugin's** `init`, `activate` and its extensions (`state.load` among them). Its table can't be copied: the `clap_plugin*` is the instance's identity. `clack-host` would pass the copy's address to every later call, every extension's included, and a plugin that finds its object from that pointer, rather than from `plugin_data`, would read the copy. Writing the trampolines into the plugin's own table instead would work in practice, but the table is the plugin's `const` memory and that is undefined behaviour. Calling `PluginInstance::new` from inside a C++ `try` doesn't work either: clap-sys declares the pointers `extern "C"`, and a throw unwinding through them is undefined behaviour, not a catchable error.
+
+So these wait on `clack-host` (decision 9). A throw there still closes Stev, as one in VST3's `process` would.
+
+## Decisions
+
+1. **A C++ shim, beside VST3's.** `clap/guard.cpp` holds the trampolines and `clap/guard.rs` their Rust side, compiled by `build.rs` into the same `cc` build as `vst3/guard.cpp`. The `describe` and `try` helpers move to a shared header both use, so a throw is described the same way: its readable type, then its `what()`.
+
+2. **Stev loads the library; `clack-host` still initialises it.** `cached_entry` stops calling `PluginEntry::load`. It finds the bundle's executable itself, through `CFBundle`'s executable URL as `clack-host`'s own (crate-private) lookup does through `NSBundle`, opens it with `clack-host`'s `LibraryEntry::load_from_path`, which reads `clap_entry` without calling `init`, and wraps it in a `GuardedEntry`. `GuardedEntry` implements `clack-host`'s public `EntryProvider` trait: it owns the `LibraryEntry` and a boxed copy of its `EntryDescriptor` whose `init` and `get_factory` point at a trampoline, and it is handed to `PluginEntry::load_from(provider, bundle_path)`. Everything after that is `clack-host`'s as now: its own entry cache, `deinit` when the last handle goes, the version check.
+
+3. **One slot per bundle, because `init` and `get_factory` are told nothing.** `init(path)` and `get_factory(id)` get no pointer to find the original through. So the shim has a fixed table of slots, each with its own pair of trampolines (generated by a template over the slot index), holding the bundle's original `init`, `get_factory` and its wrapped plugin factory. A `GuardedEntry` claims a free slot when made and frees it when dropped. 256 slots: more than any machine has CLAP bundles. With none free the bundle loads unguarded, as today, with a warning in the log. `deinit` takes nothing and calls nothing back, so the copy keeps the plugin's own.
+
+4. **The plugin factory is wrapped; other factories pass through.** The slot's `get_factory` calls the original inside `try`. For `CLAP_PLUGIN_FACTORY_ID` it returns a wrapped factory: a struct whose first member is a `clap_plugin_factory` of trampolines, followed by the original's pointer, which each trampoline reads back from its `this`. `get_plugin_count`, `get_plugin_descriptor` and `create_plugin` call the original inside `try`. Built on the first request and kept in the slot. Any other factory id (preset discovery, say) returns the plugin's own pointer: Stev asks for none today.
+
+5. **A throw comes back through a thread-local.** A trampoline that catches returns what the CLAP call returns for a failure (`false` from `init`, null from the rest) and writes the description into a thread-local `Thrown` on the C++ side. Every guarded call reaches the plugin on the thread that called `clack-host`, synchronously, so `guard.rs`'s `take_thrown()` right after the `clack-host` call reads it on the same thread and clears it. A `clack-host` error (`EntryInitFailed`, `PluginNotFound`, a missing descriptor) with a throw behind it becomes `init threw std::runtime_error: …` or `create_plugin threw …`; without one it stays the error it is today.
+
+6. **The scan lists a throw as `threw`.** `scan_catalog` reads `take_thrown()` after loading the entry and after reading the descriptors, and lists the bundle as `ScanFailure::threw` (`660` decision 1) with the text. A descriptor read that threw lists the bundle as failed even if some descriptors came back: the plugin is in no known state after it. A load that threw fails as any failed load does: the track says it could not load, the log has the text.
+
+7. **A library whose entry threw stays mapped.** `clack-host` drops the provider when `init` fails. `GuardedEntry` leaks its `LibraryEntry` (`mem::forget`) when its `init` threw rather than unloading code that has just thrown, as VST3 leaves such a module mapped without `bundleExit` (`180` § A plugin that throws). Its slot is freed: nothing calls its trampolines again.
+
+8. **Not remembered.** As with VST3, a bundle that threw is not marked unusable. A rescan (`660`) or a later load calls it again, and fails the same way or succeeds once its cause is fixed. A bundle that threw at `init` isn't in `ENTRY_CACHE`, so it is retried; one that threw at `create_plugin` is (its entry loaded), and the next load calls `create_plugin` again.
+
+9. **Upstream, for the rest.** An issue on `clack` ([prokopyl/clack#106](https://github.com/prokopyl/clack/issues/106), opened 2026-12-12), asking for a way to make the instance's calls (`init`, `activate`, and ideally any plugin call) through a host-supplied wrapper, or for its function-pointer types to be `extern "C-unwind"` so a host can catch a throw around them. Linked from `130`. Not a fork: a vendored `clack-host` through `[patch.crates-io]` is a cost to carry for a throw nobody has seen.
+
+10. **`#58` stays open for the instance calls**, retitled to them (done 2026-12-12), and the commit says `Part of #58`. It closes when `clack-host` gives a way and Stev uses it, or if the user decides the entry and factory are enough.
+
+## Phase
+
+One phase.
+
+- The shared C++ header; `clap/guard.cpp` (slots, entry and factory trampolines, the thread-local `Thrown`); `clap/guard.rs` (`GuardedEntry`, slot claim and release, `take_thrown`); `build.rs` compiling it.
+- `discovery::cached_entry` and `scan_catalog`, `engine::load` reading the throw (5, 6).
+- Tests, through a `guard_test.cpp` as VST3's: an entry whose `init` throws gives `init threw …` and its slot freed; one whose `get_factory`, `get_plugin_descriptor` or `create_plugin` throws gives that call's text; a factory id other than the plugin factory comes back unwrapped; `take_thrown` is empty after it is read.
+- `fixtures/plugins/thrower/` builds a `Thrower.clap` beside `Thrower.vst3`, throwing at the stage `STEV_THROW_AT` names: `entry`, `factory`, `descriptor`, `create`, and the uncaught `init` and `activate`, which show what is still open (they close Stev, by design until 9). With the variable unset it loads, is an instrument that never makes sound, and prints `thrower: …` on each stage.
+- Docs: `130` § A plugin that throws (new; what is guarded and why the rest isn't, the upstream link) and its module layout (`clap/guard.rs`, `guard.rs`), § Process-wide entry cache (`GuardedEntry`); `180` § A plugin that throws (its last line, pointing at `130`); `660` § What this covers (the #58 note); the thrower's `README.md`.
+- `CHANGELOG.md` under `Fixed`: a CLAP plugin that throws while its bundle loads, or while it creates an instance, no longer closes Stev; it is listed as failed, or its track says it could not load.
+- The hand test, with the thrower: each caught stage listed as failed with its text (scan stages) or failing its track's load (`create`); a rescan with the variable unset lists it; `init` and `activate` still close Stev.
+
+## Changes while building
+
+- **The executable is found through `CFBundle`**, not `vst3::module::module_file` moved to a shared `bundle.rs` (decision 2): `module_file` guesses the name from the bundle's, where `CFBundle` reads `CFBundleExecutable` as `clack-host`'s loader did, so a CLAP bundle loads exactly as before.
+- **The shared parts are `plugin_host/guard.hpp` and `plugin_host/guard.rs`** (decision 1): the C++ `try` and description, and the Rust `Thrown` with its message, which `vst3/guard.rs` now uses too.
+- **No test for every slot taken.** Taking all 256 would starve the other guard tests running beside it; `GuardedEntry::new`'s fallback is a plain `if`.
+- **Checked against `Thrower.clap` by hand, through the real loader** (a throwaway test, not kept): `entry`, `factory` and `descriptor` fail the scan as `threw` with their text, `create` and `descriptor` fail `engine::load` with it, and with the variable unset it loads.
+- **A load's error names the bundle's path**, not the plugin's name: a throw may come before the name is known.
+
+## Open questions
+
+- **Guarding the plugin's `destroy`.** `clack-host` calls it from `Drop`; it is the instance's table again, so it waits on 9 too.
+- **Fewer slots.** 256 template instances cost a few kilobytes; 64 would almost surely do. Left at 256 until it matters.
+- **An out-of-process CLAP scan**, as VST3 has (`180` § Scanning runs out of process). It would also catch a crash or a hang at the scan, which this doesn't, but not at the load. A separate decision, not needed for #58.

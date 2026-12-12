@@ -72,6 +72,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
   not load. The log names the exception, and the app keeps running. FM8 did
   this when a folder it wanted was missing. The plugin's other calls are not
   yet covered (`docs/180-vst3-host.md` § A plugin that throws).
+- A CLAP plugin that throws a C++ exception while its bundle loads, while
+  listing its plugins, or while creating one no longer closes Stev (#58).
+  The scan lists it as failed, or its track says it could not load, and the
+  log names the exception. A throw from the plugin's own `init` or
+  `activate` still does, since `clack-host` makes those calls
+  (`docs/670-clap-throw-guard.md`).
 - A single-component VST3 plugin is terminated once when it is removed, not
   twice.
 - A VST3 plugin that fails to load partway, after it was initialised, is

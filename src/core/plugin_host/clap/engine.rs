@@ -18,6 +18,7 @@ use crate::core::plugin_host::ui_wake::UiWake;
 use crate::core::plugin_host::voice::{Activation, ProcessMode};
 
 use super::discovery::{cached_entry, descriptor_name};
+use super::guard::watch;
 use super::host::{ClapHostMainThread, ClapHostShared, StevClapHost};
 use super::params::{ClapParam, ParamValues};
 
@@ -174,6 +175,38 @@ pub(super) fn activate(
         .map_err(|e| format!("activate at {sample_rate} Hz: {e}"))
 }
 
+/// Finds `plugin_id` in `entry`'s factory and creates and initialises an
+/// instance of it, with its display name.
+fn instantiate(
+    entry: &PluginEntry,
+    plugin_id: &str,
+    host_info: &HostInfo,
+    wake: &Arc<UiWake>,
+) -> Result<(PluginInstance<StevClapHost>, String), String> {
+    let factory = entry
+        .get_plugin_factory()
+        .ok_or_else(|| "it exposes no plugin factory".to_string())?;
+
+    let (id, name) = factory
+        .plugin_descriptors()
+        .find_map(|d| {
+            let id = d.id()?;
+            (id.to_string_lossy() == plugin_id)
+                .then(|| (id.to_owned(), descriptor_name(d, plugin_id)))
+        })
+        .ok_or_else(|| format!("plugin id '{plugin_id}' not found"))?;
+
+    let instance = PluginInstance::<StevClapHost>::new(
+        |_| ClapHostShared::new(Arc::clone(wake)),
+        |shared| ClapHostMainThread::new(shared),
+        entry,
+        &id,
+        host_info,
+    )
+    .map_err(|e| format!("instantiate '{name}': {e}"))?;
+    Ok((instance, name))
+}
+
 /// A loaded, activated CLAP instrument, ready to be handed to the audio thread.
 pub(super) struct LoadedPlugin {
     /// Session-lived. `PluginInstance` is `!Send` and must stay on the eframe
@@ -218,25 +251,13 @@ pub(super) fn load(
     // Reuses the process-wide entry cache (see `discovery::ENTRY_CACHE`): if
     // the catalog scan or an earlier track's load already opened this
     // bundle, this skips straight past the dylib load + CLAP `init()`.
-    let entry = cached_entry(bundle_path).map_err(|e| {
+    let entry = cached_entry(bundle_path).map_err(|failure| {
         format!(
-            "load CLAP bundle '{path_str}': {e}{}",
+            "load CLAP bundle '{path_str}': {}{}",
+            failure.detail,
             available_bundles_hint()
         )
     })?;
-
-    let factory = entry
-        .get_plugin_factory()
-        .ok_or_else(|| format!("'{path_str}' exposes no plugin factory"))?;
-
-    let (id, name) = factory
-        .plugin_descriptors()
-        .find_map(|d| {
-            let id = d.id()?;
-            (id.to_string_lossy() == plugin_id)
-                .then(|| (id.to_owned(), descriptor_name(d, plugin_id)))
-        })
-        .ok_or_else(|| format!("plugin id '{plugin_id}' not found in '{path_str}'"))?;
 
     let host_info = HostInfo::new(
         "Stev",
@@ -246,14 +267,14 @@ pub(super) fn load(
     )
     .map_err(|e| format!("host info: {e}"))?;
 
-    let mut instance = PluginInstance::<StevClapHost>::new(
-        |_| ClapHostShared::new(Arc::clone(&wake)),
-        |shared| ClapHostMainThread::new(shared),
-        &entry,
-        &id,
-        &host_info,
-    )
-    .map_err(|e| format!("instantiate '{name}': {e}"))?;
+    // The factory's calls are guarded (`guard`): a throw from any of them
+    // fails the load with its text, whatever `clack-host` made of the
+    // failed call (`670` decision 5).
+    let (instantiated, thrown) = watch(|| instantiate(&entry, plugin_id, &host_info, &wake));
+    let (mut instance, name) = match (instantiated, thrown) {
+        (_, Some(thrown)) => return Err(format!("'{path_str}': {thrown}")),
+        (result, None) => result?,
+    };
 
     // Restore the persisted preset before activation — this is when a fresh
     // instance is expected to receive its state (matches how DAWs reload a

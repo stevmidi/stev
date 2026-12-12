@@ -370,6 +370,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
 | `catalog.rs` | `PluginFormat` (label - which is also its `Audio/Plug-Ins` subdirectory - and bundle extension), `ALL_FORMATS`, `PluginCatalogEntry { format, bundle_path, plugin_id, name }`, `ScanFailure { kind, detail }` and `ScanFailureKind` (crashed, hung, threw, would not load: why a bundle's scan failed, shared by the formats, `660`), `FailedPlugin { format, bundle_path, failure }` (a failed bundle as the browser lists it, named by its file stem), `PluginCatalog { entries, failures }` (what a scan found, each list sorted by name ignoring case, then format), `CatalogScan` (`Launch` or `Rescan`), `installed_bundles` (the shared depth-capped bundle walk over the install roots - what each format's scan calls), `scan_catalog` (runs every format's scan and reports the merged catalog **once per format** at launch — VST3 is slow enough that waiting for it would hide the CLAP plugins too — and once at the end for a rescan, so the browser keeps its old list meanwhile; `merge_scans` takes the scans as functions so each only starts after the previous one's delivery), `available_bundles_hint`. Runs on the background `"plugin-catalog-scan"` thread, result held in `Display::plugin_catalog`. Unit-tested. |
 | `export.rs` | The audio export's tap (§ Audio export): `ExportTap` (the mixer's half: takes the sequencer's `ExportMark`s and resolves them with `scheduled_frame`, `begin_block` / `tap` (or `tap_silence`) / `end_block` push each exported slot's raw samples and the gained mix, for an offline block only, waiting for room in a ring instead of dropping), `export_span` (the part of a block inside the export), `ExportShared` (the `ended` export id and silent-slots atomics the writer reads, the `begun` id the render sets with its first step, and the `given_up` id either side sets), `tap_missing` (silence for a slot with no voice, reported), `export_tap` (builds the tap and one ring per slot plus the mix, about a second of stereo each, at start-up). Unit-tested with a fake voice. |
 | `export_writer.rs` | The `"audio-export"` thread: `start_export_writer`, `ExportWriter::write` (one `WavWriter` per stem plus `Mix.wav`, the engine asked to render the run offline, the rings drained every 5 ms until the mixer has ended that export's id, then `SequencerCommand::AudioExportWritten`), progress into `AudioExportAtomics::written_ms`, `stop_reason` (3 s with nothing from the mixer once the render has begun, 20 s for it to begin, then `ExportShared::give_up`). `ExportRender` is the run as the engine renders it (`audio::OfflineRun`): `advance` sends the `"sequencer"` thread an `ExportStep` and waits for its answer, `is_done` reads the mixer's end. A failed file stops being written but its ring is still drained. It never removes files: a cancelled or stopped run's go in the handler (`event_handlers/audio_export.rs`). Unit-tested: draining across the ring's wrap, a failed write, a written export on disk, an abandoned export's leftovers, `stop_reason`, the render's steps. `offline_tests.rs` (tests only) runs a whole export on one thread, a real `Sequencer` through the engine's offline loop, this mixer and the tap: the length to the sample, Esc. |
+| `guard.rs` | `Thrown`, where a format's C++ shim writes what a plugin threw, and `Thrown::message` (`"<call> threw <type>: <what>"`). The shims (`vst3/guard.cpp`, `clap/guard.cpp`) share `guard.hpp`: the `try` around a call and the description of the throw (§ A plugin that throws). |
 | `ui_wake.rs` | `UiWake` - wakes the reactive UI from the audio thread, which can't take `request_repaint`'s lock: a flag and an `unpark` of the `"plugin-host"` thread, which makes the call. Every CLAP host callback wakes the UI through it, since `request_callback`, `request_resize` and `closed` may come from any thread. Unit-tested. |
 | `shutdown.rs` | `HostShutdown` - app-exit coordination (`requested` + `in_process`), one instance shared by the mixer and the reclaim thread. Unit-tested. |
 | `window.rs` | `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`; positions as `egui::Pos2` in screen coordinates, sizes in points (AppKit scales the view). `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. Format-agnostic. |
@@ -382,8 +383,9 @@ See also `180-vst3-host.md` for `vst3/`, the second format module.
 | File | Responsibility |
 |---|---|
 | `mod.rs` | `scan_catalog()` (a rescan is the same scan: CLAP caches nothing) and `load(handle, track, entry, state) -> LoadedInstrument` - CLAP's two entry points, the only items the core calls. The `UiWake` the host needs comes from `handle.ui_wake`. |
-| `discovery.rs` | `scan_catalog()` -> `PluginCatalog` - walks the installed `.clap` bundles (via the shared `catalog::installed_bundles`), loads each bundle's factory, enumerates descriptors. A bundle that won't load or exposes no factory is listed as a failure (`would not load`) with a warning saying why; nothing is cached across launches, so it is tried again at the next launch or Rescan. Also owns `ENTRY_CACHE` / `cached_entry` - the process-wide `PluginEntry` cache shared with `engine::load` (see below). |
+| `discovery.rs` | `scan_catalog()` -> `PluginCatalog` - walks the installed `.clap` bundles (via the shared `catalog::installed_bundles`), loads each bundle's factory, enumerates descriptors. A bundle that won't load or exposes no factory is listed as a failure (`would not load`), and one that throws from its entry or factory as `threw` (§ A plugin that throws), with a warning saying why; nothing is cached across launches, so it is tried again at the next launch or Rescan. Also owns `ENTRY_CACHE` / `cached_entry` - the process-wide `PluginEntry` cache shared with `engine::load` (see below). |
 | `engine.rs` | `load(bundle_path, plugin_id, sample_rate, max_frames, wake, state)` - get the bundle's entry via `discovery::cached_entry`, pick the descriptor (display name via `discovery::descriptor_name`, shared with the catalog), instantiate, apply the persisted CLAP `state` blob, query the audio-port layout (`query_audio_io` -> `AudioIoLayout`, before activation) and the parameters (`read_parameters` -> `ParamValues`), activate. Returns `LoadedPlugin { instance, processor, io, params, name }`. No hardcoded plugin consts. |
+| `guard.rs` | The entry and plugin factory `clack-host` calls, made through C++ trampolines (`guard.cpp`) that catch a throw: `load_entry` (the bundle's executable found through `CFBundle`, its library opened, a `GuardedEntry` handed to `PluginEntry::load_from`) and `watch` (runs a `clack-host` call and returns the throw the shim kept during it). `guard_test.cpp` holds what its tests call, linked into the test build only (§ A plugin that throws). |
 | `host.rs` | `StevClapHost` (`HostHandlers`) + `ClapHostShared` / `ClapHostMainThread`; log + gui + timer + state + params + thread-check host extensions (params: `request_flush` wakes the voice, `rescan` marks the values to read again; thread-check: main = AppKit main thread, audio = threads marked by `core::audio::enter_render_thread` — the `cpal` callback and every `WorkerPool` worker); `Timers` helper (unit-tested). |
 | `editor.rs` | `ClapEditor` - owns one `!Send` `PluginInstance` and `impl InstrumentEditor`; `create` (lazy, on first show), `show` / `is_open`, per-frame `pump`, `save_state` (CLAP `state.save` for persistence), `teardown_gui` (GUI `destroy` + window drop + remember its position - used by both `close` and a per-track remove), `deactivate` (after the voice-dropped ack), `reactivate` (deactivate and activate again at a new rate, through `ClapVoice::reactivated`), and the knobs' parameter methods over `EditorParams`. |
 | `params.rs` | How the knobs reach a plugin's parameters (`400` § Phase 3 as built): `ParamRange` (plain <-> normalized), `ParamValues` (every value in force, reading `ParamReport`s as `ParameterGesture`s), `ReportFeed` (the `OutputEventBuffer` `process` writes to), `bridge` -> `EditorParams` / `VoiceParams`, the two rings' ends. Unit-tested: the mapping, the output-event parsing, the bridge. |
@@ -452,6 +454,53 @@ reached a bundle, picking one of its plugins (or restoring several tracks
 that share it) skips straight to `instantiate()`/`activate()`. Never evicted
 for the process lifetime — consistent with a plugin installed while the app
 runs not being picked up until restart (already true of the catalog itself).
+The entry is loaded by `guard::load_entry`, not `PluginEntry::load`, so its
+calls are guarded (§ A plugin that throws).
+
+### A plugin that throws
+
+A CLAP plugin is usually C++, and one may let an exception out of a call into
+it. Rust cannot catch one: it aborts the app (`180` § A plugin that throws,
+#53). For VST3 Stev makes each call from a C++ shim; for CLAP `clack-host`
+makes them, so Stev hands it tables whose functions are that shim
+(`clap/guard.cpp`, `docs/670-clap-throw-guard.md`):
+
+- **The entry.** `load_entry` opens the bundle's library with `clack-host`'s
+  `LibraryEntry` (which reads `clap_entry` and calls nothing) and wraps it in
+  a `GuardedEntry`, an `EntryProvider` owning a copy of the entry table whose
+  `init` and `get_factory` are trampolines. `init` and `get_factory` are told
+  nothing that says which bundle they belong to, so each bundle claims one of
+  256 slots, each with its own pair of trampolines holding its originals. With
+  none free the bundle loads unguarded, with a warning. `deinit` is the
+  plugin's own.
+- **The plugin factory.** The slot's `get_factory` returns a wrapped
+  `clap_plugin_factory` for the plugin factory id: a table of trampolines
+  followed by the original, which each finds through its `this`.
+  `get_plugin_count`, `get_plugin_descriptor` and `create_plugin` are guarded.
+  Any other factory id gets the plugin's own pointer.
+
+A trampoline that catches returns what the call returns for a failure (false,
+or null) and keeps the throw in a thread-local, the first since it was last
+read. `guard::watch` clears it, runs the `clack-host` call, and reads it: the
+scan lists the bundle as `threw` with the text, and a load fails with it,
+e.g. `'…/Thrower.clap': create_plugin threw std::runtime_error: thrower:
+create`, whatever `clack-host` made of the failed call. A factory that threw
+fails the bundle even if some descriptors came back: the plugin is in no
+known state. A library whose `init` threw is left mapped (`GuardedEntry`'s
+`drop`), as VST3 leaves such a module. Nothing is remembered: a rescan or a
+later load calls it again.
+
+**Not guarded: the plugin's own calls**, `init`, `activate`, `destroy` and
+every extension (`state.load` among them). Its `clap_plugin*` is the
+instance's identity: a copy of its table would be the pointer `clack-host`
+passes to every later call, extensions included, and a plugin that finds its
+object from that pointer rather than `plugin_data` would read the copy.
+Writing trampolines into the plugin's own (`const`) table is undefined
+behaviour. A throw there still closes Stev, until `clack-host` offers a way
+(#58, asked upstream in [prokopyl/clack#106](https://github.com/prokopyl/clack/issues/106)).
+
+`fixtures/plugins/thrower/` builds a `Thrower.clap` that throws at the stage
+`STEV_THROW_AT` names, for checking this by hand.
 
 ## Sample-accurate scheduling
 

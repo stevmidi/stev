@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
-use clack_host::entry::PluginEntryError;
 use clack_host::plugin::PluginDescriptor;
 use clack_host::prelude::*;
 use log::warn;
@@ -15,6 +14,8 @@ use log::warn;
 use crate::core::plugin_host::catalog::{
     FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure, installed_bundles,
 };
+
+use super::guard::{load_entry, watch};
 
 /// Process-wide cache of loaded CLAP entries, keyed by bundle path. Loading a
 /// bundle (dylib load + CLAP `init()`) is the expensive part of both
@@ -43,22 +44,22 @@ pub(super) fn descriptor_name(descriptor: &PluginDescriptor, plugin_id: &str) ->
 }
 
 /// Returns the cached entry for `bundle_path`, loading (and caching) it if
-/// this is the first request for this bundle in the process's lifetime.
-pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, PluginEntryError> {
+/// this is the first request for this bundle in the process's lifetime. The
+/// entry and its plugin factory are guarded ([`load_entry`]): a throw from
+/// its `init` fails as `threw`.
+pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, ScanFailure> {
     let mut cache = ENTRY_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(entry) = cache.get(bundle_path) {
         return Ok(entry.clone());
     }
-    // SAFETY: we trust the CLAP bundles installed on this machine to be
-    // compliant entry points — acceptable for a local PoC.
-    let entry = unsafe { PluginEntry::load(bundle_path) }?;
+    let entry = load_entry(bundle_path)?;
     cache.insert(bundle_path.to_path_buf(), entry.clone());
     Ok(entry)
 }
 
 /// Scans every installed `.clap` bundle and returns one entry per plugin
-/// descriptor. A bundle that fails to load or exposes no factory is listed
-/// as a failure, with a warning in the log. This loads each bundle's dylib
+/// descriptor. A bundle that fails to load, throws while it loads (`threw`)
+/// or exposes no factory is listed as a failure, with a warning in the log. This loads each bundle's dylib
 /// to read its metadata, so it is not free — the caller runs it on the
 /// `"plugin-catalog-scan"` thread
 /// ([`start_catalog_scan`](crate::core::plugin_host::PluginAudioHandle::start_catalog_scan));
@@ -76,31 +77,43 @@ pub(super) fn scan_catalog() -> PluginCatalog {
     for bundle in installed_bundles(PluginFormat::Clap) {
         let entry = match cached_entry(&bundle) {
             Ok(entry) => entry,
-            Err(e) => {
-                fail(&bundle, ScanFailure::would_not_load(e.to_string()));
+            Err(failure) => {
+                fail(&bundle, failure);
                 continue;
             }
         };
-        let Some(factory) = entry.get_plugin_factory() else {
-            fail(
+        // A throw from the factory, even with some descriptors read, leaves
+        // the plugin in no known state, so the whole bundle fails
+        // (`670` decision 6).
+        let (listed, thrown) = watch(|| bundle_plugins(&entry, &bundle));
+        match (listed, thrown) {
+            (_, Some(thrown)) => fail(&bundle, ScanFailure::threw(thrown)),
+            (None, None) => fail(
                 &bundle,
                 ScanFailure::would_not_load("it exposes no plugin factory"),
-            );
-            continue;
-        };
-        for descriptor in factory.plugin_descriptors() {
-            let Some(id) = descriptor.id() else {
-                continue;
-            };
-            let plugin_id = id.to_string_lossy().into_owned();
-            let name = descriptor_name(descriptor, &plugin_id);
-            entries.push(PluginCatalogEntry {
-                format: PluginFormat::Clap,
-                bundle_path: bundle.clone(),
-                plugin_id,
-                name,
-            });
+            ),
+            (Some(listed), None) => entries.extend(listed),
         }
     }
     PluginCatalog { entries, failures }
+}
+
+/// The plugins `entry`'s factory lists, as catalog entries for `bundle`;
+/// `None` when it has no plugin factory.
+fn bundle_plugins(entry: &PluginEntry, bundle: &Path) -> Option<Vec<PluginCatalogEntry>> {
+    let factory = entry.get_plugin_factory()?;
+    let listed = factory
+        .plugin_descriptors()
+        .filter_map(|descriptor| {
+            let plugin_id = descriptor.id()?.to_string_lossy().into_owned();
+            let name = descriptor_name(descriptor, &plugin_id);
+            Some(PluginCatalogEntry {
+                format: PluginFormat::Clap,
+                bundle_path: bundle.to_path_buf(),
+                plugin_id,
+                name,
+            })
+        })
+        .collect();
+    Some(listed)
 }

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Builds Thrower.vst3 (both architectures, signed for local use) into
-# target/thrower/. --install copies it to ~/Library/Audio/Plug-Ins/VST3/;
-# --check runs the smoke loader once per throw stage. See README.md.
+# Builds Thrower.vst3 and Thrower.clap (both architectures, signed for local
+# use) into target/thrower/. --install copies them to
+# ~/Library/Audio/Plug-Ins/VST3/ and CLAP/; --check runs the VST3 smoke
+# loader once per throw stage. See README.md.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,6 +20,18 @@ clang++ -std=c++17 -O1 -Wall -Werror -bundle -fvisibility=hidden \
 codesign -s - --force "$bundle"
 echo "built $bundle"
 
+clap="$out/Thrower.clap"
+rm -rf "$clap"
+mkdir -p "$clap/Contents/MacOS"
+sed 's/com.stevmidi.test.thrower/com.stevmidi.test.thrower-clap/' "$here/Info.plist" \
+    > "$clap/Contents/Info.plist"
+printf 'BNDL????' > "$clap/Contents/PkgInfo"
+clang++ -std=c++17 -O1 -Wall -Werror -bundle -fvisibility=hidden \
+    -arch arm64 -arch x86_64 \
+    "$here/thrower_clap.cpp" -o "$clap/Contents/MacOS/Thrower"
+codesign -s - --force "$clap"
+echo "built $clap"
+
 for arg in "$@"; do
     case "$arg" in
     --check)
@@ -34,6 +47,11 @@ for arg in "$@"; do
         rm -rf "$dest/Thrower.vst3"
         cp -R "$bundle" "$dest/"
         echo "installed $dest/Thrower.vst3"
+        dest="$HOME/Library/Audio/Plug-Ins/CLAP"
+        mkdir -p "$dest"
+        rm -rf "$dest/Thrower.clap"
+        cp -R "$clap" "$dest/"
+        echo "installed $dest/Thrower.clap"
         ;;
     *)
         echo "unknown option: $arg" >&2

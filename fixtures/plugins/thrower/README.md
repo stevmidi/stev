@@ -1,4 +1,4 @@
-# Thrower.vst3
+# Thrower.vst3 and Thrower.clap
 
 A test instrument that throws a C++ exception while it loads, for issue #53
 (a plugin that throws while loading closes Stev), and that shows a failed
@@ -22,12 +22,32 @@ what it initialised (#59). It never makes sound. No VST3 SDK is needed:
 the interfaces are declared by hand for the macOS ABI. It prints
 `thrower: throwing at <stage>` to stderr before each throw.
 
+## Thrower.clap
+
+The CLAP twin, for issue #58 (`docs/670-clap-throw-guard.md`). It lists one
+instrument, **Thrower**, and throws `std::runtime_error("thrower: <stage>")`
+at the stage `STEV_THROW_AT` names:
+
+| `STEV_THROW_AT` | Throws in | Stev |
+|---|---|---|
+| `entry` | `clap_plugin_entry.init` | caught: the scan lists it as `threw` |
+| `factory` | `clap_plugin_entry.get_factory` | caught: the scan lists it as `threw` |
+| `descriptor` | `get_plugin_descriptor` | caught: the scan lists it, a load fails |
+| `create` | `create_plugin` | caught: a load fails |
+| `init` | `clap_plugin.init` | **not caught: closes Stev** |
+| `activate` | `clap_plugin.activate` | **not caught: closes Stev** |
+
+With the variable unset it loads as an instrument that never makes sound.
+CLAP has no scan cache, so a stage set at launch is seen by the scan; set
+`create`, `init` or `activate` to see a load. To remove it:
+`rm -rf ~/Library/Audio/Plug-Ins/CLAP/Thrower.clap`.
+
 ## Building
 
 ```sh
 fixtures/plugins/thrower/build.sh            # into target/thrower/
 fixtures/plugins/thrower/build.sh --check    # and run the smoke loader
-fixtures/plugins/thrower/build.sh --install  # and copy to ~/Library/Audio/Plug-Ins/VST3/
+fixtures/plugins/thrower/build.sh --install  # and copy to ~/Library/Audio/Plug-Ins/VST3/ and CLAP/
 ```
 
 Needs the Xcode command-line tools (`clang++`, `codesign`).
