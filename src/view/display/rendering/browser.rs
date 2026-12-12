@@ -76,7 +76,8 @@ enum BrowserIcon {
 
 impl BrowserIcon {
     /// The icon of `item`, given whether it is expanded (`None` for a row
-    /// that can't be); `None` for a category or "Scanning…", which have none.
+    /// that can't be); `None` for a category, "Scanning…" or "Rescan", which
+    /// have none.
     fn of(item: &BrowserItem, expanded: Option<bool>) -> Option<Self> {
         match item {
             BrowserItem::Folder(_) | BrowserItem::NewFolder => Some(BrowserIcon::Folder {
@@ -86,8 +87,8 @@ impl BrowserIcon {
                 Some(BrowserIcon::Project)
             }
             BrowserItem::Clip(_) => Some(BrowserIcon::Clip),
-            BrowserItem::Plugin(_) => Some(BrowserIcon::Plugin),
-            BrowserItem::Category(_) | BrowserItem::Scanning => None,
+            BrowserItem::Plugin(_) | BrowserItem::FailedPlugin(_) => Some(BrowserIcon::Plugin),
+            BrowserItem::Category(_) | BrowserItem::Scanning | BrowserItem::Rescan => None,
         }
     }
 
@@ -456,7 +457,18 @@ impl Display {
                     );
                     (plugin.name.clone(), false)
                 }
+                BrowserItem::FailedPlugin(failed) => {
+                    painter.text(
+                        pos2(row_rect.max.x - FORMAT_RIGHT_X, mid_y),
+                        Align2::RIGHT_CENTER,
+                        failed.tag(),
+                        font.clone(),
+                        theme::fg_dim(),
+                    );
+                    (failed.name.clone(), false)
+                }
                 BrowserItem::Scanning => ("Scanning…".to_owned(), false),
+                BrowserItem::Rescan => ("Rescan".to_owned(), false),
                 // Its name field sits over it.
                 BrowserItem::NewFolder => (String::new(), false),
             };
@@ -485,7 +497,11 @@ impl Display {
             // rows are dim, selected or not, until the paste moves it.
             let dim = matches!(
                 row.item,
-                BrowserItem::Clip(_) | BrowserItem::Scanning | BrowserItem::Category(_)
+                BrowserItem::Clip(_)
+                    | BrowserItem::FailedPlugin(_)
+                    | BrowserItem::Scanning
+                    | BrowserItem::Rescan
+                    | BrowserItem::Category(_)
             ) && !(is_selected && focused);
             let color = if dim || self.browser.is_cut(&row.item) {
                 theme::fg_dim()
@@ -658,6 +674,7 @@ mod tests {
         let clip = BrowserItem::Clip("Riff".to_owned());
         assert_eq!(BrowserIcon::of(&clip, None), Some(BrowserIcon::Clip));
         assert_eq!(BrowserIcon::of(&BrowserItem::Scanning, None), None);
+        assert_eq!(BrowserIcon::of(&BrowserItem::Rescan, None), None);
         let category = BrowserItem::Category(BrowserCategory::Projects);
         assert_eq!(BrowserIcon::of(&category, Some(true)), None);
     }

@@ -84,7 +84,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use log::{debug, info};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use catalog::{PluginCatalogEntry, PluginFormat};
+use catalog::{CatalogScan, PluginCatalog, PluginCatalogEntry, PluginFormat};
 use export::export_tap;
 use export_writer::{ExportWriter, start_export_writer};
 use mixer::{InstrumentMixer, LeavingVoice, VoiceExit};
@@ -380,21 +380,22 @@ fn reclaim_voices(
 }
 
 /// Spawns a dedicated `"plugin-catalog-scan"` thread that runs [`scan_catalog`]
-/// and sends the catalog back as each format finishes. Discovery loads every
-/// installed bundle's executable just to read its metadata, which is far from
-/// free — running it here keeps the first Track-modal open from blocking the
-/// eframe main thread. Call once from `main`, right after
-/// [`start_plugin_host`] succeeds.
+/// and sends the catalog back. Discovery loads every installed bundle's
+/// executable just to read its metadata, which is far from free — running it
+/// here keeps the browser from blocking the eframe main thread. Called from
+/// `main` with [`CatalogScan::Launch`] right after [`start_plugin_host`]
+/// succeeds, and by the browser's Rescan row with [`CatalogScan::Rescan`].
 ///
-/// The receiver gets **one message per format**, each carrying the full catalog
-/// so far; the sender is dropped when the scan is done, so a disconnected
-/// channel is how the caller knows scanning has finished.
-pub(crate) fn start_plugin_catalog_scan() -> Receiver<Vec<PluginCatalogEntry>> {
+/// At launch the receiver gets **one message per format**, each carrying the
+/// full catalog so far; a rescan sends one, at the end. The sender is dropped
+/// when the scan is done, so a disconnected channel is how the caller knows
+/// scanning has finished.
+pub(crate) fn start_plugin_catalog_scan(scan: CatalogScan) -> Receiver<PluginCatalog> {
     let (tx, rx) = unbounded();
     thread::Builder::new()
         .name("plugin-catalog-scan".to_string())
         .spawn(move || {
-            scan_catalog(|catalog| {
+            scan_catalog(scan, |catalog| {
                 tx.send(catalog).ok();
             });
         })

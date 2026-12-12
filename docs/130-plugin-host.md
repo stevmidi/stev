@@ -62,13 +62,14 @@ methods take a track's position and look the slot up in its `tracks` mirror
   block for every hosted format — no internal split). `start_plugin_host` also spawns a `"plugin-host"` thread, but
   it does **only** off-audio-thread voice reclamation (see shutdown below), not
   audio.
-- **`"plugin-catalog-scan"` thread** (`start_plugin_catalog_scan`, called from
-  `main` right after `start_plugin_host` succeeds): runs `catalog::scan_catalog()`
-  once — every format's scan, merged — — loading every installed bundle's dylib just to read its metadata —
-  and sends the result back on a `crossbeam_channel`. `Display::pump_instrument_editors`
-  polls it every frame and stores the first result into `Display::plugin_catalog`,
-  so the browser's first show never blocks the eframe main thread on this
-  scan. See Channels below.
+- **`"plugin-catalog-scan"` thread** (`start_plugin_catalog_scan(CatalogScan)`,
+  called from `main` with `Launch` right after `start_plugin_host` succeeds, and
+  by the browser's Rescan row with `Rescan`): runs `catalog::scan_catalog` —
+  every format's scan, merged, loading every installed bundle's dylib just to
+  read its metadata — and sends the `PluginCatalog` back on a
+  `crossbeam_channel`. `Display::pump_instrument_editors` polls it every frame
+  and keeps the latest in `Display::plugin_catalog`, so the browser never
+  blocks the eframe main thread on this scan. See Channels below.
 - **Buffer size** is the audio engine's concern now (`src/core/audio/engine.rs`):
   it requests `DESIRED_BUFFER_FRAMES` (256) as `cpal::BufferSize::Fixed`, clamped
   by `pick_buffer_size` to the device's range and probe-tested with
@@ -364,7 +365,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
 | `note_ids.rs` | `NoteIds`, the format-agnostic table pairing each sounding note-on with the id its off repeats, per `NoteSource`. "No note" is `None`: VST3 turns it into `-1`, and CLAP drops the off (§ Native CLAP notes). |
 | `test_voice.rs` | `#[cfg(test)]` `ConstantVoice`, a format-free `InstrumentVoice` playing a constant, shared by the mixer's and the export tap's tests. |
 | `transport.rs` | `TransportState` (the shared atomics) and `BlockTransport` (the plain `Copy` snapshot taken once per block and handed to every voice, in app-native units - ticks and microseconds-per-quarter - plus `bpm()`, `bar_number()` and `bar_start_beats()` - the bar maths in the project's `Meter`, carried in the snapshot from the `SharedAtomics.meter` atomic, floored for a pre-roll playhead; `bar_start_beats` is in quarter notes). Each format converts it in its own `render_block`; that conversion is a handful of float ops, so doing it per voice rather than once per block costs nothing and keeps every plugin type out of the mixer. Unit-tested. |
-| `catalog.rs` | `PluginFormat` (label - which is also its `Audio/Plug-Ins` subdirectory - and bundle extension), `ALL_FORMATS`, `PluginCatalogEntry { format, bundle_path, plugin_id, name }`, `ScanFailure { kind, detail }` and `ScanFailureKind` (crashed, hung, threw, would not load: why a bundle's scan failed, shared by the formats, `660`), `installed_bundles` (the shared depth-capped bundle walk over the install roots - what each format's scan calls), `scan_catalog` (runs every format's scan and reports the merged, name-sorted list **once per format** — VST3 is slow enough that waiting for it would hide the CLAP plugins too; `merge_scans` takes the scans as functions so each only starts after the previous one's delivery), `available_bundles_hint`. Runs on the background `"plugin-catalog-scan"` thread, result held in `Display::plugin_catalog`. Unit-tested. |
+| `catalog.rs` | `PluginFormat` (label - which is also its `Audio/Plug-Ins` subdirectory - and bundle extension), `ALL_FORMATS`, `PluginCatalogEntry { format, bundle_path, plugin_id, name }`, `ScanFailure { kind, detail }` and `ScanFailureKind` (crashed, hung, threw, would not load: why a bundle's scan failed, shared by the formats, `660`), `FailedPlugin { format, bundle_path, failure }` (a failed bundle as the browser lists it, named by its file stem), `PluginCatalog { entries, failures }` (what a scan found, each list sorted by name ignoring case, then format), `CatalogScan` (`Launch` or `Rescan`), `installed_bundles` (the shared depth-capped bundle walk over the install roots - what each format's scan calls), `scan_catalog` (runs every format's scan and reports the merged catalog **once per format** at launch — VST3 is slow enough that waiting for it would hide the CLAP plugins too — and once at the end for a rescan, so the browser keeps its old list meanwhile; `merge_scans` takes the scans as functions so each only starts after the previous one's delivery), `available_bundles_hint`. Runs on the background `"plugin-catalog-scan"` thread, result held in `Display::plugin_catalog`. Unit-tested. |
 | `export.rs` | The audio export's tap (§ Audio export): `ExportTap` (the mixer's half: takes the sequencer's `ExportMark`s and resolves them with `scheduled_frame`, `begin_block` / `tap` (or `tap_silence`) / `end_block` push each exported slot's raw samples and the gained mix, for an offline block only, waiting for room in a ring instead of dropping), `export_span` (the part of a block inside the export), `ExportShared` (the `ended` export id and silent-slots atomics the writer reads, the `begun` id the render sets with its first step, and the `given_up` id either side sets), `tap_missing` (silence for a slot with no voice, reported), `export_tap` (builds the tap and one ring per slot plus the mix, about a second of stereo each, at start-up). Unit-tested with a fake voice. |
 | `export_writer.rs` | The `"audio-export"` thread: `start_export_writer`, `ExportWriter::write` (one `WavWriter` per stem plus `Mix.wav`, the engine asked to render the run offline, the rings drained every 5 ms until the mixer has ended that export's id, then `SequencerCommand::AudioExportWritten`), progress into `AudioExportAtomics::written_ms`, `stop_reason` (3 s with nothing from the mixer once the render has begun, 20 s for it to begin, then `ExportShared::give_up`). `ExportRender` is the run as the engine renders it (`audio::OfflineRun`): `advance` sends the `"sequencer"` thread an `ExportStep` and waits for its answer, `is_done` reads the mixer's end. A failed file stops being written but its ring is still drained. It never removes files: a cancelled or stopped run's go in the handler (`event_handlers/audio_export.rs`). Unit-tested: draining across the ring's wrap, a failed write, a written export on disk, an abandoned export's leftovers, `stop_reason`, the render's steps. `offline_tests.rs` (tests only) runs a whole export on one thread, a real `Sequencer` through the engine's offline loop, this mixer and the tap: the length to the sample, Esc. |
 | `ui_wake.rs` | `UiWake` - wakes the reactive UI from the audio thread, which can't take `request_repaint`'s lock: a flag and an `unpark` of the `"plugin-host"` thread, which makes the call. Every CLAP host callback wakes the UI through it, since `request_callback`, `request_resize` and `closed` may come from any thread. Unit-tested. |
@@ -378,8 +379,8 @@ See also `180-vst3-host.md` for `vst3/`, the second format module.
 
 | File | Responsibility |
 |---|---|
-| `mod.rs` | `scan_catalog()` and `load(handle, track, entry, state) -> LoadedInstrument` - CLAP's two entry points, the only items the core calls. The `UiWake` the host needs comes from `handle.ui_wake`. |
-| `discovery.rs` | `scan_catalog()` -> `Vec<PluginCatalogEntry>` - walks the installed `.clap` bundles (via the shared `catalog::installed_bundles`), loads each bundle's factory, enumerates descriptors. A bundle that won't load or exposes no factory is skipped with a warning saying why; nothing is cached across launches, so it is tried again at the next. Also owns `ENTRY_CACHE` / `cached_entry` - the process-wide `PluginEntry` cache shared with `engine::load` (see below). |
+| `mod.rs` | `scan_catalog(CatalogScan)` (a rescan is the same scan: CLAP caches nothing) and `load(handle, track, entry, state) -> LoadedInstrument` - CLAP's two entry points, the only items the core calls. The `UiWake` the host needs comes from `handle.ui_wake`. |
+| `discovery.rs` | `scan_catalog()` -> `PluginCatalog` - walks the installed `.clap` bundles (via the shared `catalog::installed_bundles`), loads each bundle's factory, enumerates descriptors. A bundle that won't load or exposes no factory is listed as a failure (`would not load`) with a warning saying why; nothing is cached across launches, so it is tried again at the next launch or Rescan. Also owns `ENTRY_CACHE` / `cached_entry` - the process-wide `PluginEntry` cache shared with `engine::load` (see below). |
 | `engine.rs` | `load(bundle_path, plugin_id, sample_rate, max_frames, wake, state)` - get the bundle's entry via `discovery::cached_entry`, pick the descriptor (display name via `discovery::descriptor_name`, shared with the catalog), instantiate, apply the persisted CLAP `state` blob, query the audio-port layout (`query_audio_io` -> `AudioIoLayout`, before activation) and the parameters (`read_parameters` -> `ParamValues`), activate. Returns `LoadedPlugin { instance, processor, io, params, name }`. No hardcoded plugin consts. |
 | `host.rs` | `StevClapHost` (`HostHandlers`) + `ClapHostShared` / `ClapHostMainThread`; log + gui + timer + state + params + thread-check host extensions (params: `request_flush` wakes the voice, `rescan` marks the values to read again; thread-check: main = AppKit main thread, audio = threads marked by `core::audio::enter_render_thread` — the `cpal` callback and every `WorkerPool` worker); `Timers` helper (unit-tested). |
 | `editor.rs` | `ClapEditor` - owns one `!Send` `PluginInstance` and `impl InstrumentEditor`; `create` (lazy, on first show), `show` / `is_open`, per-frame `pump`, `save_state` (CLAP `state.save` for persistence), `teardown_gui` (GUI `destroy` + window drop + remember its position - used by both `close` and a per-track remove), `deactivate` (after the voice-dropped ack), `reactivate` (deactivate and activate again at a new rate, through `ClapVoice::reactivated`), and the knobs' parameter methods over `EditorParams`. |
@@ -429,11 +430,11 @@ Created in `main` inside the macOS block, carried by `PluginAudioHandle`:
 | `voice_back_tx` → `voice_back_rx` | `"plugin-host"` reclaim thread → `Display` | `VoiceBack`, in the order the voices left: `Dropped(track)`, the ack, after which `Display` deactivates + drops the instance; or `Returned(track, voice)`, to reactivate |
 | `add_source` ring | `start_plugin_host` → audio engine | `Box<dyn AudioSource>` (the `InstrumentMixer`) — handed to the running engine once, an `rtrb` ring in `core::audio::engine` |
 
-Created in `main` by `start_plugin_catalog_scan`, attached with `Display::attach_plugin_catalog_rx`:
+Created in `main` by `start_plugin_catalog_scan`, attached with `Display::attach_plugin_catalog_rx` (and again by `Display::rescan_plugins`):
 
 | Channel | Direction | Payload |
 |---|---|---|
-| `plugin_catalog_rx` | `"plugin-catalog-scan"` thread → `Display` | `Vec<PluginCatalogEntry>` — sent once; `pump_instrument_editors` drains it and drops the receiver |
+| `plugin_catalog_rx` | `"plugin-catalog-scan"` thread → `Display` | `PluginCatalog` — once per format at launch, once for a rescan, each the whole catalog so far; `pump_instrument_editors` keeps the last and drops the receiver when the sender goes |
 
 ### Process-wide entry cache
 
@@ -1159,11 +1160,14 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
   landing within one buffer of a clip note-on (rare, timing-dependent stuck
   notes); the mixer now places every `Immediate` event after its track's queued
   events (`immediate_target_frame`), which closes the whole class.
-- **The catalog is scanned once**, on the background `"plugin-catalog-scan"`
-  thread started right after `start_plugin_host`, and cached for the session
-  (`Display::plugin_catalog`) — a plugin installed while the app runs won't
-  appear until restart. While the scan runs the browser's Plugins
-  category ends in a "Scanning…" row rather than reading as complete.
+- **The catalog is scanned at launch**, on the background `"plugin-catalog-scan"`
+  thread started right after `start_plugin_host`, and held for the session
+  (`Display::plugin_catalog`) — a plugin installed while the app runs appears
+  after the browser's Rescan row (`660`), not before. While a scan runs the
+  browser's Plugins category ends in a "Scanning…" row rather than reading as
+  complete. Nothing already loaded moves on a rescan: a track holds its plugin
+  by bundle path and id, and a CLAP bundle already in `ENTRY_CACHE` keeps its
+  old code until a restart and is listed again from that entry.
 - **`instantiate()`/`activate()` still run on the main thread, sequentially,
   once per instrument track on every project load** (`restore_next_instrument`,
   one per frame under the restore panel, before the project is applied —

@@ -40,7 +40,7 @@ use std::sync::Arc;
 use log::info;
 
 use crate::core::audio::MAX_FRAMES;
-use crate::core::plugin_host::catalog::PluginCatalogEntry;
+use crate::core::plugin_host::catalog::{CatalogScan, PluginCatalog, PluginCatalogEntry};
 use crate::core::plugin_host::voice::Activation;
 use crate::core::plugin_host::{LoadedInstrument, PluginAudioHandle};
 
@@ -94,6 +94,6 @@ pub(super) fn load(
 /// VST3's half of the shared catalog scan — see
 /// [`catalog::scan_catalog`](crate::core::plugin_host::catalog::scan_catalog),
 /// which merges every format's results and sorts them.
-pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
-    discovery::scan_catalog()
+pub(super) fn scan_catalog(scan: CatalogScan) -> PluginCatalog {
+    discovery::scan_catalog(scan)
 }

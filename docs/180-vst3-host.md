@@ -48,7 +48,7 @@ obligation. Most advice online predates this and should be disregarded.
 
 | File | Responsibility |
 |---|---|
-| `mod.rs` | `scan_catalog()` — VST3's single entry point into the shared catalog. |
+| `mod.rs` | `scan_catalog(CatalogScan)` — VST3's single entry point into the shared catalog. |
 | `module.rs` | `Vst3Module` (a loaded module + its `IPluginFactory`), `with_module` (load, use, unload; the scan), `cached_module` (load and keep; instantiation), `module_file` (the file holding a bundle's code, the cache's key). The loading itself is `Library` (`CFBundle`, `bundleEntry`/`bundleExit`). |
 | `child.rs` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup keeps the child out of the Dock (`prepare_scan_child`, `configure_scan_command`). |
 | `cache.rs` | `ScanCache` — the on-disk record of what each bundle yielded, keyed by its code's mtime and size, so a cold scan happens once per plugin install rather than once per launch. |
@@ -148,8 +148,9 @@ instantiates a class by id has to agree with it.
 
 ## Catalog delivery is incremental
 
-`catalog::scan_catalog` takes a callback and fires it **once per format**, each
-time with the whole catalog so far, already sorted. `start_plugin_catalog_scan`
+`catalog::scan_catalog` takes a callback and, at launch, fires it **once per
+format**, each time with the whole catalog so far (plugins and failures), already
+sorted. `start_plugin_catalog_scan`
 forwards each to `Display`, which replaces what it holds; the sender is dropped
 when the scan finishes, so a **disconnected channel is what marks the scan
 complete** (and `plugin_catalog_rx.is_some()` therefore means "still scanning").
@@ -161,6 +162,13 @@ been a regression against the CLAP-only behaviour. Formats are scanned cheapest
 first. While the scan is still running the Plugins category ends in a dim
 `Scanning…` row, so a plugin that simply hasn't been found *yet* doesn't read
 as one that isn't installed.
+
+A **rescan** (the browser's Rescan row, `CatalogScan::Rescan`, `660`) fires it
+once, at the end: the browser already has a list, and a delivery after CLAP
+would drop every VST3 plugin from it until VST3 finished, which is 30 s per
+hung plugin. It runs the whole scan again on a fresh thread after
+`ScanCache::clear_failures`: unchanged good bundles are cache hits, the failed
+ones, new installs and updated plugins are scanned.
 
 ## Scanning runs out of process, and it has to
 
@@ -268,8 +276,9 @@ Three things are deliberately cached that might look like they need not be:
 - **Failed scans, with the reason** (`CachedBundle::failure`), so a plugin that
   crashes or hangs its child, or won't load, is skipped next launch rather
   than costing its full timeout every single start. Each launch logs the skip
-  with the reason. Changing the plugin clears it; nothing else does yet
-  (`660` phase 2 adds a Rescan).
+  with the reason and lists the bundle as a failure in the browser. Changing
+  the plugin clears it, and so does the browser's Rescan
+  (`clear_failures`); it is never retried on its own (`660` decision 5).
 - **Nothing about uninstalled bundles** — `retain_installed` drops them, so the
   file does not grow forever.
 

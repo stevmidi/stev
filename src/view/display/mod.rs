@@ -147,7 +147,7 @@ use crate::core::keymap::Keymap;
 use crate::core::midi::input_tick::InputClock;
 use crate::core::midi::message::Midi3;
 use crate::core::plugin_host::PluginAudioHandle;
-use crate::core::plugin_host::catalog::PluginCatalogEntry;
+use crate::core::plugin_host::catalog::PluginCatalog;
 use crate::core::time::{Meter, pixels_to_ticks, px_per_beat_to_ppt, snap_to_grid};
 use crate::models::clip::{clip_window_with_edge_at, min_window_length};
 use crate::models::markers::{MAX_MARKER, Markers};
@@ -626,8 +626,10 @@ impl Display {
     }
 
     /// Hands over the receiving end of the background plugin-catalog scan.
-    /// Called once from `main`, alongside `attach_instrument_audio`.
-    pub(crate) fn attach_plugin_catalog_rx(&mut self, rx: Receiver<Vec<PluginCatalogEntry>>) {
+    /// Called once from `main`, alongside `attach_instrument_audio`; the
+    /// browser's Rescan row attaches a fresh one the same way
+    /// (`rescan_plugins`).
+    pub(crate) fn attach_plugin_catalog_rx(&mut self, rx: Receiver<PluginCatalog>) {
         self.instruments.plugin_catalog_rx = Some(rx);
     }
 

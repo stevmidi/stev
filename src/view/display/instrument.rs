@@ -27,10 +27,13 @@ use crate::core::config::MAX_TRACKS;
 use uuid::Uuid;
 
 use crate::core::input_event::InputEvent;
-use crate::core::plugin_host::catalog::PluginCatalogEntry;
+use crate::core::plugin_host::catalog::{
+    CatalogScan, FailedPlugin, PluginCatalog, PluginCatalogEntry,
+};
 use crate::core::plugin_host::{
     Activation, InstrumentEditor, PluginAudioHandle, PluginHostCommand, PreparedInstrument,
     ProcessMode, ReadyVoice, ReturnedVoice, VoiceBack, load_instrument, prepare_instrument,
+    start_plugin_catalog_scan,
 };
 use crate::models::track::{InstrumentRef, TrackOutput};
 
@@ -83,19 +86,21 @@ pub(super) struct InstrumentHost {
     /// reactivated, the voice itself (`take_back_voice`). Each slot's
     /// entries are finished first in, first out (`take_pending_drop`).
     pub(super) pending_instance_drop: Vec<(usize, Box<dyn InstrumentEditor>)>,
-    /// Catalog of installed instrument plugins for the browser's Plugins
-    /// category, `None`
-    /// until the background scan (`plugin_catalog_rx`) delivers it.
-    pub(super) plugin_catalog: Option<Vec<PluginCatalogEntry>>,
+    /// Catalog of installed instrument plugins, and of the bundles whose
+    /// scan failed, for the browser's Plugins category; `None` until the
+    /// background scan (`plugin_catalog_rx`) delivers it, and for good if
+    /// the plugin host never started.
+    pub(super) plugin_catalog: Option<PluginCatalog>,
     /// Receives the catalog from the background `"plugin-catalog-scan"` thread
-    /// — once per plugin format, each message carrying the whole catalog so far
-    /// (VST3 discovery is slow enough that waiting for it would hide the CLAP
-    /// plugins too). Polled every frame in `pump_instrument_editors` and
+    /// — at launch once per plugin format, each message carrying the whole
+    /// catalog so far (VST3 discovery is slow enough that waiting for it
+    /// would hide the CLAP plugins too); after a Rescan once, at the end.
+    /// Polled every frame in `pump_instrument_editors` and
     /// dropped once the channel disconnects, which is what marks the scan
     /// complete. `Some` therefore also means "still scanning". `None` if
     /// `attach_plugin_catalog_rx` was never called, e.g. `start_plugin_host`
     /// failed.
-    pub(super) plugin_catalog_rx: Option<Receiver<Vec<PluginCatalogEntry>>>,
+    pub(super) plugin_catalog_rx: Option<Receiver<PluginCatalog>>,
     /// A project being opened whose plugins are loading, one per frame
     /// (`restore_next_instrument`), under the `RestoringInstruments` overlay.
     /// `None` when no load is staging. See [`ProjectStaging`].
@@ -206,9 +211,8 @@ impl Display {
     /// Per-frame: finish any pending per-track teardown, then pump every editor and schedule the next repaint
     /// at the shortest plugin timer cadence.
     pub(super) fn pump_instrument_editors(&mut self, ctx: &egui::Context) {
-        // Drain the background catalog scan. It reports once per plugin
-        // format, each message carrying the whole catalog so far, so keep the
-        // last one and hold the receiver until the scan thread drops its
+        // Drain the background catalog scan. Each message carries the whole
+        // catalog so far, so keep the last one and hold the receiver until the scan thread drops its
         // sender — a disconnected channel is what marks the scan complete.
         if let Some(rx) = &self.instruments.plugin_catalog_rx {
             let mut disconnected = false;
@@ -301,7 +305,38 @@ impl Display {
     /// (`pump_instrument_editors` polls it every frame). Whether the scan is
     /// still running is [`plugin_catalog_scanning`](Self::plugin_catalog_scanning).
     pub(super) fn plugin_catalog(&self) -> &[PluginCatalogEntry] {
-        self.instruments.plugin_catalog.as_deref().unwrap_or(&[])
+        self.instruments
+            .plugin_catalog
+            .as_ref()
+            .map_or(&[], |catalog| &catalog.entries)
+    }
+
+    /// The bundles whose scan failed, with why — empty until the scan
+    /// delivers (`docs/660-plugin-rescan.md`).
+    pub(super) fn plugin_scan_failures(&self) -> &[FailedPlugin] {
+        self.instruments
+            .plugin_catalog
+            .as_ref()
+            .map_or(&[], |catalog| &catalog.failures)
+    }
+
+    /// Whether the browser can offer a Rescan: a scan has delivered (so the
+    /// plugin host is running) and none is running now.
+    pub(super) fn plugin_rescan_available(&self) -> bool {
+        self.instruments.plugin_catalog.is_some() && !self.plugin_catalog_scanning()
+    }
+
+    /// The browser's Rescan row: scans every plugin again on a fresh
+    /// `"plugin-catalog-scan"` thread, trying the failures again and picking
+    /// up what was installed or updated since. The browser keeps the old
+    /// list, with "Scanning…" in place of Rescan, until the new one arrives
+    /// in one piece (`docs/660-plugin-rescan.md` decisions 9 and 10).
+    pub(super) fn rescan_plugins(&mut self) {
+        if !self.plugin_rescan_available() {
+            return;
+        }
+        self.attach_plugin_catalog_rx(start_plugin_catalog_scan(CatalogScan::Rescan));
+        self.sync_browser_plugins();
     }
 
     /// Where the plugin `plugin_id` in the bundle at `bundle_path` sits in

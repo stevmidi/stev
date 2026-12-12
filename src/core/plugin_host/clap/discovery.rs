@@ -12,7 +12,9 @@ use clack_host::plugin::PluginDescriptor;
 use clack_host::prelude::*;
 use log::warn;
 
-use crate::core::plugin_host::catalog::{PluginCatalogEntry, PluginFormat, installed_bundles};
+use crate::core::plugin_host::catalog::{
+    FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure, installed_bundles,
+};
 
 /// Process-wide cache of loaded CLAP entries, keyed by bundle path. Loading a
 /// bundle (dylib load + CLAP `init()`) is the expensive part of both
@@ -54,28 +56,37 @@ pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, PluginEntr
 }
 
 /// Scans every installed `.clap` bundle and returns one entry per plugin
-/// descriptor. A bundle that fails to load or exposes no factory is skipped
-/// with a warning. This loads each bundle's dylib to read its metadata, so it is not
-/// free — the caller runs it on a background thread
+/// descriptor. A bundle that fails to load or exposes no factory is listed
+/// as a failure, with a warning in the log. This loads each bundle's dylib
+/// to read its metadata, so it is not free — the caller runs it on a background thread
 /// ([`start_plugin_catalog_scan`](crate::core::plugin_host::start_plugin_catalog_scan));
 /// every entry it opens stays in [`ENTRY_CACHE`] afterward so a later
 /// [`load`](super::engine::load) of the same bundle skips straight to
 /// `instantiate()`. Sorting across formats is the shared
 /// [`scan_catalog`](crate::core::plugin_host::catalog::scan_catalog)'s job.
-pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
-    let mut out = Vec::new();
+pub(super) fn scan_catalog() -> PluginCatalog {
+    let mut failures = Vec::new();
+    let mut fail = |bundle: PathBuf, failure: ScanFailure| {
+        warn!("clap: scan of {} failed: {failure}", bundle.display());
+        failures.push(FailedPlugin {
+            format: PluginFormat::Clap,
+            bundle_path: bundle,
+            failure,
+        });
+    };
+    let mut entries = Vec::new();
     for bundle in installed_bundles(PluginFormat::Clap) {
         let entry = match cached_entry(&bundle) {
             Ok(entry) => entry,
             Err(e) => {
-                warn!("clap: {} would not load: {e}", bundle.display());
+                fail(bundle, ScanFailure::would_not_load(e.to_string()));
                 continue;
             }
         };
         let Some(factory) = entry.get_plugin_factory() else {
-            warn!(
-                "clap: {} would not load: it exposes no plugin factory",
-                bundle.display()
+            fail(
+                bundle,
+                ScanFailure::would_not_load("it exposes no plugin factory"),
             );
             continue;
         };
@@ -85,7 +96,7 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
             };
             let plugin_id = id.to_string_lossy().into_owned();
             let name = descriptor_name(descriptor, &plugin_id);
-            out.push(PluginCatalogEntry {
+            entries.push(PluginCatalogEntry {
                 format: PluginFormat::Clap,
                 bundle_path: bundle.clone(),
                 plugin_id,
@@ -93,5 +104,5 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
             });
         }
     }
-    out
+    PluginCatalog { entries, failures }
 }

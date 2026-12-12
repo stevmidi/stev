@@ -768,7 +768,8 @@ impl Display {
     /// The footer band: a framed bottom edge across the whole window, under
     /// the browser panel too, holding the passing message, an armed
     /// browser delete's question, or else `hint`,
-    /// the hovered control's key (`footer_hint.rs`). It is painted on the
+    /// the hovered control's key (`footer_hint.rs`), or else why the
+    /// selected failed plugin's scan failed. It is painted on the
     /// canvas's layer but reaches left of the canvas by the panel's width
     /// (`footer_rect`), so it doesn't move when the panel shows or hides.
     pub(super) fn draw_status_bar(&self, painter: &Painter, hint: Option<&str>) {
@@ -797,7 +798,9 @@ impl Display {
         // time is up — unless an armed browser delete's question is newer
         // (`StatusMessage::outranks`), which shows in `fg` like the other
         // standing lines until it is answered. Otherwise the hovered
-        // control's key, dim, while the pointer stays on it. Otherwise a
+        // control's key, dim, while the pointer stays on it. Otherwise, in
+        // the shown browser, why the selected failed plugin's scan failed,
+        // dim (`docs/660-plugin-rescan.md` decision 7). Otherwise a
         // running audio export's progress, or an open take session's name,
         // for as long as it is open: the one place the mode shows beyond the
         // take itself.
@@ -812,6 +815,13 @@ impl Display {
             Some((prompt, theme::fg()))
         } else if let Some(hint) = hint {
             Some((hint.to_owned(), theme::fg_dim()))
+        } else if let Some(failure) = self
+            .browser
+            .visible
+            .then(|| self.browser.tree.failure_line())
+            .flatten()
+        {
+            Some((failure, theme::fg_dim()))
         } else if self.is_exporting_audio() {
             let progress = &self.audio_export;
             let text = export_progress_text(

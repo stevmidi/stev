@@ -11,7 +11,9 @@
 //! lists the `.mid` files in the `Clips` folder, where a clip export lands:
 //! Enter or a drag imports one. **Plugins** lists every installed instrument
 //! plugin: Enter puts the selected one on the selected track, a drag onto a
-//! track puts it there. The panel replaced the ⌘O Project modal. `⌘⌥B` toggles
+//! track puts it there; after them come the plugins whose scan failed, dim
+//! and inert, the reason in the footer, and a Rescan row that scans them
+//! again (`docs/660-plugin-rescan.md`). The panel replaced the ⌘O Project modal. `⌘⌥B` toggles
 //! it, `⌘O` shows it.
 //!
 //! Its keyboard focus is view-local: while focused it takes the arrows,
@@ -234,8 +236,8 @@ pub(super) fn browser_icon_x(depth: u8) -> f32 {
 }
 
 /// Where the text of `row` starts, from the row's left edge: past the icon
-/// column, which every row but a category has — iconless "Scanning…" too, so
-/// the names line up.
+/// column, which every row but a category has — iconless "Scanning…" and
+/// "Rescan" too, so the names line up.
 pub(super) fn browser_text_x(row: &BrowserRow) -> f32 {
     let icon = if matches!(row.item, BrowserItem::Category(_)) {
         0.0
@@ -299,22 +301,77 @@ pub(super) struct BrowserPlugin {
     pub(super) plugin_id: String,
 }
 
-/// What the Plugins category lists: the plugins found so far, in catalog
-/// order, and whether the background scan is still finding more.
+/// A plugin bundle whose scan failed, as the Plugins category lists it after
+/// the plugins: dim and inert, its reason in the footer while it is selected
+/// (`docs/660-plugin-rescan.md` decision 7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct BrowserFailedPlugin {
+    /// The bundle's file stem: a bundle that would not load has no class
+    /// names to show.
+    pub(super) name: String,
+    /// The format's short label (`CLAP`, `VST3`).
+    pub(super) format: &'static str,
+    /// How its scan failed, in a word or three (`threw`, `would not load`).
+    pub(super) kind: &'static str,
+    /// What happened, in full, for the footer.
+    pub(super) detail: String,
+    /// Path to the plugin bundle: two failed rows of the same name (one per
+    /// install root) are told apart by it.
+    pub(super) bundle_path: PathBuf,
+}
+
+impl BrowserFailedPlugin {
+    /// The dim text at the row's right end, where a plugin row shows its
+    /// format: the format and how the scan failed, e.g. `VST3 · threw`.
+    pub(super) fn tag(&self) -> String {
+        format!("{} · {}", self.format, self.kind)
+    }
+
+    /// The footer's line while the row is selected.
+    pub(super) fn footer_line(&self) -> String {
+        format!("{} {}: {}", self.name, self.kind, self.detail)
+    }
+}
+
+/// Where the catalog scan stands, for the row that ends the Plugins category.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum PluginScan {
+    /// Running: the "Scanning…" row ends the category.
+    Running,
+    /// Done: the Rescan row ends the category.
+    Done,
+    /// Never run (no plugin host): neither row.
+    #[default]
+    Off,
+}
+
+/// What the Plugins category lists: the plugins found so far and the
+/// bundles whose scan failed, each in catalog order, and where the
+/// background scan stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct PluginListing {
     /// The plugins, in the order given.
     plugins: Vec<BrowserPlugin>,
-    /// Whether the catalog scan is still running.
-    scanning: bool,
+    /// The failed bundles, in the order given.
+    failures: Vec<BrowserFailedPlugin>,
+    /// Where the catalog scan stands.
+    scan: PluginScan,
 }
 
 impl PluginListing {
-    /// `plugins` as listed — the catalog already sorts by name, ignoring
-    /// case, then format, so the same plugin as CLAP and VST3 sits side by
-    /// side (`plugin_host::catalog`).
-    pub(super) fn new(plugins: Vec<BrowserPlugin>, scanning: bool) -> Self {
-        Self { plugins, scanning }
+    /// `plugins` and `failures` as listed — the catalog already sorts each
+    /// by name, ignoring case, then format, so the same plugin as CLAP and
+    /// VST3 sits side by side (`plugin_host::catalog`).
+    pub(super) fn new(
+        plugins: Vec<BrowserPlugin>,
+        failures: Vec<BrowserFailedPlugin>,
+        scan: PluginScan,
+    ) -> Self {
+        Self {
+            plugins,
+            failures,
+            scan,
+        }
     }
 }
 
@@ -355,9 +412,16 @@ pub(super) enum BrowserItem {
     /// dragged out of the panel, on the track it is dropped on
     /// (`input/plugin_drag.rs`).
     Plugin(BrowserPlugin),
+    /// A plugin bundle whose scan failed. Inert: Enter and a double-click
+    /// do nothing, and it can't be dragged.
+    FailedPlugin(BrowserFailedPlugin),
     /// The inert "Scanning…" row ending the Plugins category while the
     /// catalog scan runs.
     Scanning,
+    /// The "Rescan" row ending the Plugins category once the scan is done:
+    /// Enter scans every plugin again (`docs/660-plugin-rescan.md`
+    /// decision 8).
+    Rescan,
     /// The row a new folder is named on: first under Projects while its
     /// name field is open (⌘⇧N, or the `+` on the Projects row). Nothing is
     /// on disk until Enter.
@@ -381,9 +445,10 @@ impl BrowserItem {
             }
             BrowserItem::Template(_) => Some(BrowserItem::Category(BrowserCategory::Templates)),
             BrowserItem::Clip(_) => Some(BrowserItem::Category(BrowserCategory::Clips)),
-            BrowserItem::Plugin(_) | BrowserItem::Scanning => {
-                Some(BrowserItem::Category(BrowserCategory::Plugins))
-            }
+            BrowserItem::Plugin(_)
+            | BrowserItem::FailedPlugin(_)
+            | BrowserItem::Scanning
+            | BrowserItem::Rescan => Some(BrowserItem::Category(BrowserCategory::Plugins)),
         }
     }
 
@@ -437,6 +502,12 @@ impl BrowserItem {
             }
             _ => false,
         }
+    }
+
+    /// Whether a press on this row can become a drag out of the panel: a
+    /// clip (an import) or a plugin (onto a track). A failed plugin can't.
+    pub(super) fn is_draggable(&self) -> bool {
+        matches!(self, BrowserItem::Clip(_) | BrowserItem::Plugin(_))
     }
 
     /// Whether Delete arms a delete on this row: a project, template, clip
@@ -502,6 +573,8 @@ pub(super) enum BrowserAction {
     OpenTemplate(String),
     /// Put this plugin on the selected track.
     LoadPlugin(BrowserPlugin),
+    /// Scan every plugin again.
+    RescanPlugins,
     /// Import this clip (its file stem) on the selected track at the cursor.
     ImportClip(String),
     /// Delete this project, template, clip or folder — a folder with its
@@ -654,7 +727,8 @@ impl BrowserTree {
     /// then the projects root's loose projects. Under **Templates** (when
     /// expanded): the templates. Under **Clips** (when
     /// expanded): the clips. Under **Plugins** (when listed and expanded):
-    /// the plugins, then "Scanning…" while the scan runs.
+    /// the plugins, then the failed ones, then "Scanning…" while the scan
+    /// runs or "Rescan" once it is done.
     fn rebuild_rows(&mut self) {
         let mut rows = vec![BrowserRow {
             item: BrowserItem::Category(BrowserCategory::Recent),
@@ -710,10 +784,20 @@ impl BrowserTree {
             });
             if self.is_category_expanded(BrowserCategory::Plugins) {
                 let plugins = listing.plugins.iter().cloned().map(BrowserItem::Plugin);
-                let scanning = listing.scanning.then_some(BrowserItem::Scanning);
+                let failures = listing
+                    .failures
+                    .iter()
+                    .cloned()
+                    .map(BrowserItem::FailedPlugin);
+                let last = match listing.scan {
+                    PluginScan::Running => Some(BrowserItem::Scanning),
+                    PluginScan::Done => Some(BrowserItem::Rescan),
+                    PluginScan::Off => None,
+                };
                 rows.extend(
                     plugins
-                        .chain(scanning)
+                        .chain(failures)
+                        .chain(last)
                         .map(|item| BrowserRow { item, depth: 1 }),
                 );
             }
@@ -851,6 +935,15 @@ impl BrowserTree {
         Some(format!("Delete {what}? Enter deletes, Esc cancels"))
     }
 
+    /// The selected failed plugin's line for the footer: its name, how its
+    /// scan failed and why. `None` for any other row.
+    pub(super) fn failure_line(&self) -> Option<String> {
+        match self.selected.as_ref()? {
+            BrowserItem::FailedPlugin(failed) => Some(failed.footer_line()),
+            _ => None,
+        }
+    }
+
     /// Selects `item` and disarms a pending delete.
     pub(super) fn select(&mut self, item: BrowserItem) {
         self.selected = Some(item);
@@ -963,8 +1056,8 @@ impl BrowserTree {
 
     /// Enter: confirms a pending delete (a project, template, clip or
     /// folder); else opens the selected project or template, expands/collapses
-    /// the selected folder or category, imports the selected clip or puts the
-    /// selected plugin on the selected track.
+    /// the selected folder or category, imports the selected clip, puts the
+    /// selected plugin on the selected track or rescans the plugins.
     /// A folder is never made the default here: Save As starts in the
     /// default folder, whatever is selected (`ProjectViewState`).
     pub(super) fn activate(&mut self) -> Option<BrowserAction> {
@@ -979,7 +1072,8 @@ impl BrowserTree {
                 None
             }
             BrowserItem::Plugin(plugin) => Some(BrowserAction::LoadPlugin(plugin)),
-            BrowserItem::Scanning | BrowserItem::NewFolder => None,
+            BrowserItem::Rescan => Some(BrowserAction::RescanPlugins),
+            BrowserItem::FailedPlugin(_) | BrowserItem::Scanning | BrowserItem::NewFolder => None,
             BrowserItem::Project { folder, name } | BrowserItem::Recent { folder, name } => {
                 Some(BrowserAction::OpenProject { folder, name })
             }
@@ -1237,8 +1331,16 @@ impl Display {
     }
 
     /// Re-lists the Plugins category from the plugin catalog — on showing
-    /// the panel and whenever the background scan reports.
+    /// the panel, whenever the background scan reports, and as a rescan
+    /// starts.
     pub(super) fn sync_browser_plugins(&mut self) {
+        let scan = if self.plugin_catalog_scanning() {
+            PluginScan::Running
+        } else if self.plugin_rescan_available() {
+            PluginScan::Done
+        } else {
+            PluginScan::Off
+        };
         let listing = Some(PluginListing::new(
             self.plugin_catalog()
                 .iter()
@@ -1249,7 +1351,17 @@ impl Display {
                     plugin_id: entry.plugin_id.clone(),
                 })
                 .collect(),
-            self.plugin_catalog_scanning(),
+            self.plugin_scan_failures()
+                .iter()
+                .map(|failed| BrowserFailedPlugin {
+                    name: failed.name(),
+                    format: failed.format.label(),
+                    kind: failed.failure.kind.label(),
+                    detail: failed.failure.detail.clone(),
+                    bundle_path: failed.bundle_path.clone(),
+                })
+                .collect(),
+            scan,
         ));
         self.browser.tree.set_plugins(listing);
     }
@@ -1548,7 +1660,7 @@ impl Display {
         let disclosure_x = f32::from(depth) * BROWSER_INDENT_X;
         let on_disclosure = (disclosure_x..disclosure_x + BROWSER_DISCLOSURE_W)
             .contains(&(x + self.browser_width()));
-        if !double && matches!(item, BrowserItem::Clip(_) | BrowserItem::Plugin(_)) {
+        if !double && item.is_draggable() {
             self.browser.press = Some(BrowserPress {
                 item: item.clone(),
                 origin: (x, y),
@@ -1680,6 +1792,7 @@ impl Display {
                     self.put_plugin_on_track(track_idx, &plugin);
                 }
             }
+            BrowserAction::RescanPlugins => self.rescan_plugins(),
             BrowserAction::ImportClip(name) => {
                 self.import_midi_file(&clip_path(&name));
             }
@@ -1864,7 +1977,11 @@ mod tests {
         let row = |item, depth| BrowserRow { item, depth };
         let category = row(BrowserItem::Category(BrowserCategory::Clips), 0);
         assert_eq!(browser_text_x(&category), browser_icon_x(0));
-        for item in [BrowserItem::Clip("riff".to_owned()), BrowserItem::Scanning] {
+        for item in [
+            BrowserItem::Clip("riff".to_owned()),
+            BrowserItem::Scanning,
+            BrowserItem::Rescan,
+        ] {
             assert_eq!(
                 browser_text_x(&row(item, 1)),
                 browser_icon_x(1) + BROWSER_ICON_W
@@ -1974,11 +2091,39 @@ mod tests {
         }
     }
 
-    /// [`tree`] with a Plugins category listing `plugins`.
-    /// `tree()` with the Plugins category listed and expanded.
+    fn failed(name: &str) -> BrowserFailedPlugin {
+        BrowserFailedPlugin {
+            name: name.into(),
+            format: "VST3",
+            kind: "threw",
+            detail: "bundleEntry threw std::runtime_error".into(),
+            bundle_path: PathBuf::from(format!("/{name}.vst3")),
+        }
+    }
+
+    /// `scanning` as the scan's state: running, else done.
+    fn scan(scanning: bool) -> PluginScan {
+        if scanning {
+            PluginScan::Running
+        } else {
+            PluginScan::Done
+        }
+    }
+
+    /// `tree()` with the Plugins category listing `plugins`, expanded.
     fn tree_with_plugins(plugins: Vec<BrowserPlugin>, scanning: bool) -> BrowserTree {
+        tree_with_failures(plugins, Vec::new(), scan(scanning))
+    }
+
+    /// `tree()` with the Plugins category listing `plugins` and `failures`,
+    /// expanded.
+    fn tree_with_failures(
+        plugins: Vec<BrowserPlugin>,
+        failures: Vec<BrowserFailedPlugin>,
+        scan: PluginScan,
+    ) -> BrowserTree {
         let mut tree = tree();
-        tree.set_plugins(Some(PluginListing::new(plugins, scanning)));
+        tree.set_plugins(Some(PluginListing::new(plugins, failures, scan)));
         tree.set_item_expanded(&BrowserItem::Category(BrowserCategory::Plugins), true);
         tree
     }
@@ -2022,7 +2167,11 @@ mod tests {
     #[test]
     fn the_clips_and_plugins_categories_start_collapsed() {
         let mut tree = BrowserTree::default();
-        tree.set_plugins(Some(PluginListing::new(vec![plugin("Diva", "CLAP")], true)));
+        tree.set_plugins(Some(PluginListing::new(
+            vec![plugin("Diva", "CLAP")],
+            Vec::new(),
+            PluginScan::Running,
+        )));
         assert_eq!(items(&tree).last(), Some(&plugins()));
         assert!(!tree.is_category_expanded(BrowserCategory::Plugins));
         assert!(!tree.is_category_expanded(BrowserCategory::Clips));
@@ -2067,6 +2216,93 @@ mod tests {
 
         let done = tree_with_plugins(vec![plugin("Analog", "VST3")], false);
         assert!(!items(&done).contains(&BrowserItem::Scanning));
+    }
+
+    /// The plugins, then the failed ones, then "Scanning…" while the scan
+    /// runs or Rescan once it is done — never both; neither without a scan.
+    #[test]
+    fn failures_follow_the_plugins_and_one_scan_row_ends_the_category() {
+        let tail = |scan| {
+            let tree = tree_with_failures(
+                vec![plugin("Diva", "CLAP")],
+                vec![failed("FM8"), failed("zebra")],
+                scan,
+            );
+            items(&tree)
+                .into_iter()
+                .skip_while(|item| *item != plugins())
+                .skip(1)
+                .collect::<Vec<_>>()
+        };
+        let listed = |last: Option<BrowserItem>| {
+            let mut rows = vec![
+                BrowserItem::Plugin(plugin("Diva", "CLAP")),
+                BrowserItem::FailedPlugin(failed("FM8")),
+                BrowserItem::FailedPlugin(failed("zebra")),
+            ];
+            rows.extend(last);
+            rows
+        };
+        assert_eq!(
+            tail(PluginScan::Running),
+            listed(Some(BrowserItem::Scanning))
+        );
+        assert_eq!(tail(PluginScan::Done), listed(Some(BrowserItem::Rescan)));
+        assert_eq!(tail(PluginScan::Off), listed(None));
+    }
+
+    #[test]
+    fn a_failed_plugin_is_inert_and_says_why_in_the_footer() {
+        let mut tree = tree_with_failures(Vec::new(), vec![failed("FM8")], PluginScan::Done);
+        tree.select(BrowserItem::FailedPlugin(failed("FM8")));
+        assert_eq!(tree.activate(), None);
+        tree.arm_delete();
+        assert!(
+            tree.delete_armed.is_none(),
+            "a failed plugin is never deleted"
+        );
+        assert_eq!(
+            tree.failure_line().as_deref(),
+            Some("FM8 threw: bundleEntry threw std::runtime_error")
+        );
+        assert_eq!(failed("FM8").tag(), "VST3 · threw");
+
+        // Left steps out to the category, which has no footer line.
+        tree.collapse();
+        assert_eq!(tree.selected(), Some(&plugins()));
+        assert_eq!(tree.failure_line(), None);
+    }
+
+    #[test]
+    fn enter_on_rescan_asks_for_a_rescan() {
+        let mut tree = tree_with_plugins(Vec::new(), false);
+        tree.select(BrowserItem::Rescan);
+        assert_eq!(tree.activate(), Some(BrowserAction::RescanPlugins));
+    }
+
+    #[test]
+    fn only_clips_and_plugins_drag_out_of_the_panel() {
+        assert!(BrowserItem::Clip("riff".to_owned()).is_draggable());
+        assert!(BrowserItem::Plugin(plugin("Diva", "CLAP")).is_draggable());
+        assert!(!BrowserItem::FailedPlugin(failed("FM8")).is_draggable());
+        assert!(!BrowserItem::Rescan.is_draggable());
+        assert!(!BrowserItem::Scanning.is_draggable());
+    }
+
+    /// A rescan swaps Rescan for "Scanning…" under a selected Rescan row:
+    /// the selection moves to the row in its place, so a second Enter is
+    /// inert rather than lost.
+    #[test]
+    fn a_selected_rescan_hands_the_selection_to_scanning() {
+        let mut tree = tree_with_plugins(vec![plugin("Diva", "CLAP")], false);
+        tree.select(BrowserItem::Rescan);
+        tree.set_plugins(Some(PluginListing::new(
+            vec![plugin("Diva", "CLAP")],
+            Vec::new(),
+            PluginScan::Running,
+        )));
+        assert_eq!(tree.selected(), Some(&BrowserItem::Scanning));
+        assert_eq!(tree.activate(), None);
     }
 
     #[test]
@@ -2120,7 +2356,8 @@ mod tests {
         tree.select(BrowserItem::Plugin(plugin("Diva", "CLAP")));
         tree.set_plugins(Some(PluginListing::new(
             vec![plugin("Diva", "CLAP"), plugin("Analog", "VST3")],
-            false,
+            Vec::new(),
+            PluginScan::Done,
         )));
         assert_eq!(
             tree.selected(),

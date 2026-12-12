@@ -67,7 +67,8 @@ pub(super) struct CachedBundle {
     /// load or threw. Such a bundle is **skipped on later runs** rather than
     /// retried, because retrying means paying its full cost (and possibly its
     /// crash) on every single app start. Updating or reinstalling the plugin
-    /// changes its stamp and clears this.
+    /// changes its stamp and clears this, and so does a Rescan
+    /// ([`ScanCache::clear_failures`]).
     #[serde(default)]
     pub(super) failure: Option<ScanFailure>,
 }
@@ -159,6 +160,18 @@ impl ScanCache {
             .collect();
         let before = self.bundles.len();
         self.bundles.retain(|path, _| installed.contains(path));
+        if self.bundles.len() != before {
+            self.dirty = true;
+        }
+    }
+
+    /// Forgets every bundle whose scan failed, so this scan tries them again:
+    /// a Rescan from the browser (`docs/660-plugin-rescan.md` decision 9).
+    /// Good entries are kept, since one only goes stale when its plugin
+    /// changes, and that already rescans it.
+    pub(super) fn clear_failures(&mut self) {
+        let before = self.bundles.len();
+        self.bundles.retain(|_, cached| cached.failure.is_none());
         if self.bundles.len() != before {
             self.dirty = true;
         }
@@ -394,6 +407,36 @@ mod tests {
         cache.insert(&bundle, Vec::new(), Some(failure.clone()));
         assert_eq!(cache.get(&bundle).expect("stored").failure, Some(failure));
         fs::remove_dir_all(&bundle).ok();
+    }
+
+    /// A Rescan clears the failures and keeps the good entries, which only
+    /// go stale when their plugin changes.
+    #[test]
+    fn clear_failures_drops_failed_entries_and_keeps_the_rest() {
+        let good = temp_bundle("clear-good");
+        let bad = temp_bundle("clear-bad");
+        let mut cache = ScanCache {
+            bundles: HashMap::new(),
+            dirty: false,
+        };
+        cache.insert(&good, vec![class("Synth")], None);
+        cache.insert(&bad, Vec::new(), Some(ScanFailure::would_not_load("test")));
+        cache.dirty = false;
+
+        cache.clear_failures();
+        assert!(cache.get(&bad).is_none(), "the failure is scanned again");
+        assert_eq!(
+            cache.get(&good).expect("kept").classes,
+            vec![class("Synth")]
+        );
+        assert!(cache.dirty, "the cleared failure is written back");
+
+        // Nothing to clear leaves the file alone.
+        cache.dirty = false;
+        cache.clear_failures();
+        assert!(!cache.dirty);
+        fs::remove_dir_all(&good).ok();
+        fs::remove_dir_all(&bad).ok();
     }
 
     /// A version-2 file holds `"failed": false` for a plugin that threw

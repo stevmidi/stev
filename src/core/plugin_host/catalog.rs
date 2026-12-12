@@ -1,8 +1,8 @@
 //! The installed-plugin catalog the Track modal offers, across every hosted
 //! plugin format.
 //!
-//! [`scan_catalog`] merges each format's own scan into one list sorted by
-//! display name. Every format's scan is the same shape — walk the standard
+//! [`scan_catalog`] merges each format's own scan into one [`PluginCatalog`]
+//! sorted by display name: the plugins, and the bundles whose scan failed. Every format's scan is the same shape — walk the standard
 //! install roots for bundles with the format's extension, then ask each bundle
 //! what plugins it exposes — so the bundle walk lives here, and each format
 //! calls [`installed_bundles`].
@@ -74,6 +74,63 @@ impl PluginCatalogEntry {
     }
 }
 
+/// A plugin bundle whose scan failed, as the browser lists it
+/// (`docs/660-plugin-rescan.md` decision 6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FailedPlugin {
+    /// Which format's scan failed on it.
+    pub(crate) format: PluginFormat,
+    /// Path to the plugin bundle.
+    pub(crate) bundle_path: PathBuf,
+    /// Why its scan failed.
+    pub(crate) failure: ScanFailure,
+}
+
+impl FailedPlugin {
+    /// The name it is listed by: the bundle's file stem, since a bundle that
+    /// would not load has no class names to show.
+    pub(crate) fn name(&self) -> String {
+        self.bundle_path
+            .file_stem()
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+    }
+}
+
+/// What a catalog scan found: the plugins to offer, and the bundles whose
+/// scan failed. Each list is sorted by name, ignoring case, then format.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PluginCatalog {
+    /// The plugins a track can load.
+    pub(crate) entries: Vec<PluginCatalogEntry>,
+    /// The bundles whose scan failed, with why.
+    pub(crate) failures: Vec<FailedPlugin>,
+}
+
+impl PluginCatalog {
+    /// Adds `other`'s plugins and failures, keeping both lists sorted.
+    fn merge(&mut self, other: PluginCatalog) {
+        self.entries.extend(other.entries);
+        self.entries
+            .sort_by_cached_key(|e| (e.name.to_lowercase(), e.format));
+        self.failures.extend(other.failures);
+        self.failures
+            .sort_by_cached_key(|f| (f.name().to_lowercase(), f.format));
+    }
+}
+
+/// Which catalog scan is running: the one at launch, or a Rescan from the
+/// browser (`docs/660-plugin-rescan.md` decisions 9 and 10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CatalogScan {
+    /// The launch scan: the catalog is sent after each format, so the fast
+    /// CLAP list shows first.
+    Launch,
+    /// A rescan: the cached VST3 failures are cleared so they are tried
+    /// again, and the catalog is sent once, at the end, so the browser keeps
+    /// its old list until then.
+    Rescan,
+}
+
 /// Why a plugin bundle's scan failed: a word for how it failed, chosen by
 /// Stev from how the scan ended (never parsed out of the message), and the
 /// full message for the log. Shared by every format; a VST3 failure is also
@@ -131,7 +188,7 @@ pub(crate) enum ScanFailureKind {
 }
 
 impl ScanFailureKind {
-    /// The word for it, in the log (and, later, the browser).
+    /// The word for it, in the log and the browser.
     pub(crate) fn label(self) -> &'static str {
         match self {
             ScanFailureKind::Crashed => "crashed",
@@ -203,38 +260,42 @@ pub(crate) fn installed_bundles(format: PluginFormat) -> Vec<PathBuf> {
 const BUNDLE_SCAN_DEPTH: u8 = 4;
 
 /// Scans every hosted format, calling `deliver` with the catalog so far after
-/// each format completes.
+/// each format completes at launch, or once at the end for a rescan.
 ///
-/// It reports per format rather than once at the end because the formats are
-/// nowhere near equally expensive: a CLAP scan is close to instant, while
-/// scanning ~60 installed VST3 bundles takes the better part of a minute (see
-/// [`super::vst3::scan_catalog`]). Waiting for the slow one
-/// would leave the Track modal empty of *every* plugin for that whole time.
-/// Each call hands over the full list so far, already sorted, so the caller
-/// just replaces what it holds.
+/// The launch scan reports per format because the formats are nowhere near
+/// equally expensive: a CLAP scan is close to instant, while scanning ~60
+/// installed VST3 bundles cold takes the better part of a minute (see
+/// [`super::vst3::scan_catalog`]). Waiting for the slow one would leave the
+/// browser empty of *every* plugin for that whole time. A rescan has a list
+/// to show already, so it keeps that one until it is done rather than drop
+/// the VST3 plugins while VST3 is scanned. Each call hands over the full
+/// catalog so far, already sorted, so the caller just replaces what it holds.
 ///
 /// Sorting by name across formats — rather than grouping by format — is
 /// deliberate: the user is looking for a plugin by its name, and several are
 /// installed in both formats, so the two land adjacent and the format tag in
-/// the Track modal is what tells them apart.
-pub(crate) fn scan_catalog(deliver: impl FnMut(Vec<PluginCatalogEntry>)) {
-    // Cheapest format first, so something reaches the modal quickly.
-    merge_scans([clap::scan_catalog, vst3::scan_catalog], deliver);
+/// the browser is what tells them apart.
+pub(crate) fn scan_catalog(scan: CatalogScan, deliver: impl FnMut(PluginCatalog)) {
+    // Cheapest format first, so something reaches the browser quickly.
+    merge_scans(scan, [clap::scan_catalog, vst3::scan_catalog], deliver);
 }
 
-/// Runs each of `scans` in turn, delivering the merged, sorted list after
-/// each one. Each scan only *starts* after the previous one's delivery —
-/// which is the point: the formats are handed over as functions rather than
-/// as their results, so a slow scan cannot hold back a fast one's list.
+/// Runs each of `scans` in turn, delivering the merged, sorted catalog after
+/// each one at launch, or once after the last for a rescan. Each scan only
+/// *starts* after the previous one's delivery — which is the point: the
+/// formats are handed over as functions rather than as their results, so a
+/// slow scan cannot hold back a fast one's list.
 fn merge_scans<const N: usize>(
-    scans: [fn() -> Vec<PluginCatalogEntry>; N],
-    mut deliver: impl FnMut(Vec<PluginCatalogEntry>),
+    scan: CatalogScan,
+    scans: [fn(CatalogScan) -> PluginCatalog; N],
+    mut deliver: impl FnMut(PluginCatalog),
 ) {
-    let mut out = Vec::new();
-    for scan in scans {
-        out.extend(scan());
-        out.sort_by_cached_key(|e| (e.name.to_lowercase(), e.format));
-        deliver(out.clone());
+    let mut out = PluginCatalog::default();
+    for (i, format_scan) in scans.into_iter().enumerate() {
+        out.merge(format_scan(scan));
+        if scan == CatalogScan::Launch || i + 1 == N {
+            deliver(out.clone());
+        }
     }
 }
 
@@ -297,27 +358,44 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_scan_is_delivered_before_the_next_one_starts() {
-        fn fast() -> Vec<PluginCatalogEntry> {
-            SCAN_LOG.with(|log| log.borrow_mut().push(0));
-            vec![
+    fn failed(format: PluginFormat, stem: &str) -> FailedPlugin {
+        FailedPlugin {
+            format,
+            bundle_path: PathBuf::from(format!("/Plug-Ins/{stem}.bundle")),
+            failure: ScanFailure::would_not_load("test"),
+        }
+    }
+
+    fn fast(_: CatalogScan) -> PluginCatalog {
+        SCAN_LOG.with(|log| log.borrow_mut().push(0));
+        PluginCatalog {
+            entries: vec![
                 entry(PluginFormat::Clap, "zeta"),
                 entry(PluginFormat::Clap, "Alpha"),
-            ]
+            ],
+            failures: vec![failed(PluginFormat::Clap, "Wobble")],
         }
-        fn slow() -> Vec<PluginCatalogEntry> {
-            SCAN_LOG.with(|log| log.borrow_mut().push(1));
-            vec![
+    }
+
+    fn slow(_: CatalogScan) -> PluginCatalog {
+        SCAN_LOG.with(|log| log.borrow_mut().push(1));
+        PluginCatalog {
+            entries: vec![
                 entry(PluginFormat::Vst3, "alpha"),
                 entry(PluginFormat::Vst3, "Mid"),
-            ]
+            ],
+            failures: vec![failed(PluginFormat::Vst3, "fm8")],
         }
+    }
 
+    #[test]
+    fn each_scan_is_delivered_before_the_next_one_starts() {
         let mut deliveries: Vec<Vec<String>> = Vec::new();
-        merge_scans([fast, slow], |list| {
+        let mut failures: Vec<Vec<String>> = Vec::new();
+        merge_scans(CatalogScan::Launch, [fast, slow], |catalog| {
             SCAN_LOG.with(|log| log.borrow_mut().push(10 + deliveries.len()));
-            deliveries.push(list.into_iter().map(|e| e.name).collect());
+            deliveries.push(catalog.entries.into_iter().map(|e| e.name).collect());
+            failures.push(catalog.failures.iter().map(FailedPlugin::name).collect());
         });
 
         // Regression: the slow scan must not run before the fast one's list
@@ -329,6 +407,24 @@ mod tests {
         // Sorted case-insensitively by name; a tie keeps CLAP first.
         assert_eq!(deliveries[0], vec!["Alpha", "zeta"]);
         assert_eq!(deliveries[1], vec!["Alpha", "alpha", "Mid", "zeta"]);
+        // The failures are merged and sorted the same way, by bundle stem.
+        assert_eq!(failures[1], vec!["fm8", "Wobble"]);
+    }
+
+    #[test]
+    fn a_rescan_is_delivered_once_at_the_end() {
+        let mut deliveries: Vec<Vec<String>> = Vec::new();
+        merge_scans(CatalogScan::Rescan, [fast, slow], |catalog| {
+            deliveries.push(catalog.entries.into_iter().map(|e| e.name).collect());
+        });
+        // Regression: a delivery after the fast scan would drop every slow
+        // plugin from the browser until the slow scan finished.
+        assert_eq!(deliveries, vec![vec!["Alpha", "alpha", "Mid", "zeta"]]);
+    }
+
+    #[test]
+    fn a_failed_plugin_is_named_by_its_bundle_stem() {
+        assert_eq!(failed(PluginFormat::Vst3, "FM8").name(), "FM8");
     }
 
     #[test]

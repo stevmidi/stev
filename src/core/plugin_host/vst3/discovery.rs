@@ -23,7 +23,8 @@ use vst3::Steinberg::{
 use vst3::Steinberg::{IPluginFactory2, IPluginFactory3};
 
 use crate::core::plugin_host::catalog::{
-    PluginCatalogEntry, PluginFormat, ScanFailure, installed_bundles,
+    CatalogScan, FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure,
+    installed_bundles,
 };
 
 use super::cache::{CachedClass, ScanCache};
@@ -69,25 +70,39 @@ struct ClassInfo {
 /// warm one is a single file read.
 ///
 /// A bundle whose scan failed is remembered with the reason and skipped until
-/// the plugin changes, so one bad plugin costs its own absence rather than a
-/// crash or a minute of every launch; the log says why at each launch.
+/// the plugin changes or a [`Rescan`](CatalogScan::Rescan) clears it, so one
+/// bad plugin costs its own absence rather than a crash or a minute of every
+/// launch; it is listed with the reason as a failure, and the log says why
+/// at each launch.
 /// Sorting across formats is the shared
 /// [`scan_catalog`](crate::core::plugin_host::catalog::scan_catalog)'s job.
-pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
+pub(super) fn scan_catalog(scan: CatalogScan) -> PluginCatalog {
     let bundles = installed_bundles(PluginFormat::Vst3);
     let mut cache = ScanCache::load();
     cache.retain_installed(&bundles);
+    if scan == CatalogScan::Rescan {
+        cache.clear_failures();
+    }
 
-    let mut out = Vec::new();
+    let mut failures = Vec::new();
+    let mut fail = |bundle: &Path, failure: ScanFailure| {
+        failures.push(FailedPlugin {
+            format: PluginFormat::Vst3,
+            bundle_path: bundle.to_path_buf(),
+            failure,
+        });
+    };
+    let mut entries = Vec::new();
     for bundle in &bundles {
         let classes = match cache.get(bundle) {
             Some(cached) => {
                 if let Some(failure) = &cached.failure {
                     info!(
                         "vst3: skipping {}: its last scan failed ({failure}); \
-                         it is scanned again when the plugin changes",
+                         Rescan in the browser to try again",
                         bundle.display()
                     );
+                    fail(bundle, failure.clone());
                     continue;
                 }
                 cached.classes.clone()
@@ -99,7 +114,8 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
                 }
                 Ok(Err(failure)) => {
                     warn!("vst3: scan of {} failed: {failure}", bundle.display());
-                    cache.insert(bundle, Vec::new(), Some(failure));
+                    cache.insert(bundle, Vec::new(), Some(failure.clone()));
+                    fail(bundle, failure);
                     continue;
                 }
                 // Nothing the plugin did: cache nothing, so the next launch
@@ -113,7 +129,7 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
                 }
             },
         };
-        out.extend(classes.into_iter().map(|class| PluginCatalogEntry {
+        entries.extend(classes.into_iter().map(|class| PluginCatalogEntry {
             format: PluginFormat::Vst3,
             bundle_path: bundle.clone(),
             plugin_id: class.plugin_id,
@@ -122,7 +138,7 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
     }
 
     cache.save();
-    out
+    PluginCatalog { entries, failures }
 }
 
 /// Loads one bundle and returns its **instrument** classes, ready to cache.
