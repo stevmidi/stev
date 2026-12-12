@@ -294,7 +294,9 @@ impl BrowserCategory {
     /// again, while `rescan` (a scan has delivered and none is running;
     /// `docs/660-plugin-rescan.md`). The one place a button is given its
     /// work — the press, the icon and the footer hint all read it, through
-    /// `Display::browser_category_button`.
+    /// `Display::browser_category_button`. While a scan runs, Plugins'
+    /// arrow turns in the button's place, an indicator, not a button
+    /// (`Display::browser_category_scanning`).
     pub(super) fn button(self, rescan: bool) -> Option<CategoryButton> {
         match self {
             BrowserCategory::Projects => Some(CategoryButton::NewFolder),
@@ -1495,6 +1497,12 @@ impl Display {
     pub(super) fn browser_category_button_rect(&self, category: BrowserCategory) -> Option<Rect> {
         self.browser_visible_row(&BrowserItem::Category(category))
             .map(|(_, row)| category_button_rect(row))
+    }
+
+    /// Whether `category`'s row turns its refresh arrow, in place of its
+    /// button: the Plugins row while a plugin scan runs.
+    pub(super) fn browser_category_scanning(&self, category: BrowserCategory) -> bool {
+        category == BrowserCategory::Plugins && self.plugin_catalog_scanning()
     }
 
     /// The button `category`'s row shows now, if any

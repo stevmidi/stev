@@ -10,7 +10,7 @@ use egui::{Id, LayerId, Order, Pos2, Shape, StrokeKind, Vec2, epaint::QuadraticB
 use super::super::browser::{
     BROWSER_DISCLOSURE_W, BROWSER_FONT_SIZE, BROWSER_ICON_W, BROWSER_INDENT_X, BROWSER_LIST_PAD_Y,
     BROWSER_ROW_H, BrowserCategory, BrowserItem, CategoryButton, TOGGLE_WASH_SIZE, browser_icon_x,
-    browser_row_rect, browser_text_x,
+    browser_row_rect, browser_text_x, category_button_rect,
 };
 use super::*;
 
@@ -518,8 +518,8 @@ impl Display {
             // A running plugin scan turns the Plugins row's refresh arrow,
             // hovered or not; its button is back once the scan is done.
             if let BrowserItem::Category(category) = row.item {
-                if category == BrowserCategory::Plugins && self.plugin_catalog_scanning() {
-                    self.draw_plugin_scan(&painter);
+                if self.browser_category_scanning(category) {
+                    draw_scan_arrow(&painter, category_button_rect(row_rect));
                 } else if hovered == Some(i)
                     && let Some(kind) = self.browser_category_button(category)
                 {
@@ -558,23 +558,20 @@ impl Display {
             }
         }
     }
+}
 
-    /// The Plugins row's refresh arrow, turning while a plugin scan runs
-    /// (the launch scan or a rescan) in place of its button: `fg_dim`, no
-    /// wash, inert — `CategoryButton::Rescan` is back once the scan is done
-    /// (`docs/660-plugin-rescan.md` decision 8). It asks for the next frame
-    /// only when drawn, so the arrow turns, and costs frames, only while the
-    /// row is on screen.
-    fn draw_plugin_scan(&self, painter: &Painter) {
-        let Some(button) = self.browser_category_button_rect(BrowserCategory::Plugins) else {
-            return;
-        };
-        let ctx = painter.ctx();
-        let turn = (ctx.input(|i| i.time) / SCAN_TURN_SECS).fract() as f32 * TAU;
-        let stroke = Stroke::new(ICON_STROKE, theme::fg_dim());
-        painter.extend(refresh_arrow(button.center().round(), turn, stroke));
-        ctx.request_repaint_after(MOVING_FRAME);
-    }
+/// The Plugins row's refresh arrow in `button`, turning while a plugin scan
+/// runs (the launch scan or a rescan) in place of its button: `fg_dim`, no
+/// wash, inert — `CategoryButton::Rescan` is back once the scan is done
+/// (`docs/660-plugin-rescan.md` decision 8). It asks for the next frame only
+/// when drawn, so the arrow turns, and costs frames, only while the row is
+/// on screen.
+fn draw_scan_arrow(painter: &Painter, button: Rect) {
+    let ctx = painter.ctx();
+    let turn = (ctx.input(|i| i.time) / SCAN_TURN_SECS).fract() as f32 * TAU;
+    let stroke = Stroke::new(ICON_STROKE, theme::fg_dim());
+    painter.extend(refresh_arrow(button.center().round(), turn, stroke));
+    ctx.request_repaint_after(MOVING_FRAME);
 }
 
 /// The Plugins row's refresh arrow about `centre`, turned `turn` radians
@@ -606,11 +603,11 @@ fn refresh_arrow_head(centre: Pos2, end: f32) -> [Pos2; 3] {
 mod tests {
     use super::*;
 
-    /// The arc leaves its gap at the top, between its two ends; the head
-    /// sits on the arc's end and points on clockwise, rightwards across
-    /// the gap.
+    /// At rest the arc leaves its gap at the top, between its two ends.
+    /// Turned any way while a scan runs, the head sits on the arc's end and
+    /// points on clockwise into the gap (rightwards at rest).
     #[test]
-    fn the_refresh_arrow_is_open_at_the_top_and_points_clockwise() {
+    fn the_refresh_arrow_is_open_at_the_top_and_its_head_points_clockwise() {
         let centre = pos2(50.0, 50.0);
         let at = |angle: f32| centre + vec2(angle.cos(), angle.sin()) * CATEGORY_ICON_HALF;
         let (first, last) = (at(REFRESH_FROM), at(REFRESH_TO));
@@ -622,31 +619,16 @@ mod tests {
             first.x > centre.x && last.x < centre.x,
             "the gap is between them"
         );
-        let [tip, a, b] = refresh_arrow_head(centre, REFRESH_TO);
-        assert!((a.lerp(b, 0.5) - last).length() < 1e-3);
-        assert!(tip.x > last.x);
-    }
-
-    /// Turning while a scan runs, the head stays on the arc's end and points
-    /// on clockwise: a quarter turn puts the gap at the right, the head
-    /// pointing down across it.
-    #[test]
-    fn a_turning_refresh_arrow_keeps_its_head_on_the_arcs_end() {
-        let centre = pos2(50.0, 50.0);
         for turn in [0.0, 1.0, FRAC_PI_2, 4.0, TAU - 0.1] {
             let end = REFRESH_TO + turn;
-            let last = centre + vec2(end.cos(), end.sin()) * CATEGORY_ICON_HALF;
             let [tip, a, b] = refresh_arrow_head(centre, end);
-            assert!((a.lerp(b, 0.5) - last).length() < 1e-3, "turn {turn}");
-            assert!(
-                ((tip - centre).length() - CATEGORY_ICON_HALF).abs() < REFRESH_HEAD,
-                "turn {turn}: the tip stays near the circle"
-            );
+            assert!((a.lerp(b, 0.5) - at(end)).length() < 1e-3, "turn {turn}");
+            // The clockwise tangent: screen y points down.
+            let clockwise = vec2(-end.sin(), end.cos());
+            assert!((tip - at(end)).dot(clockwise) > 0.0, "turn {turn}");
         }
-        let [tip, _, _] = refresh_arrow_head(centre, REFRESH_TO + FRAC_PI_2);
-        let last = REFRESH_TO + FRAC_PI_2;
-        let last = centre + vec2(last.cos(), last.sin()) * CATEGORY_ICON_HALF;
-        assert!(last.x > centre.x && tip.y > last.y);
+        let [tip, _, _] = refresh_arrow_head(centre, REFRESH_TO);
+        assert!(tip.x > last.x);
     }
 
     #[test]
