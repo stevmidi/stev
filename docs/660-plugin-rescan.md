@@ -1,6 +1,6 @@
 # Rescanning Plugins That Failed, and Saying Why
 
-**Status: proposed 2026-12-12, not yet agreed. Two phases. Issue: #54 (opened before this doc, from the Windows FM8 hunt; its Windows wording is history).** A plugin whose scan failed is listed in the browser's Plugins category with the reason it failed, and a Rescan row tries those plugins again without restarting Stev. The log says why each one failed. Today a VST3 plugin whose scan failed is skipped silently until its file changes, and a CLAP plugin that won't load is skipped with nothing logged.
+**Status: agreed 2026-12-12 as proposed; phase 1 built 2026-12-12. Two phases. Issue: #54 (opened before this doc, from the Windows FM8 hunt; its Windows wording is history).** A plugin whose scan failed is listed in the browser's Plugins category with the reason it failed, and a Rescan row tries those plugins again without restarting Stev. The log says why each one failed. Today a VST3 plugin whose scan failed is skipped silently until its file changes, and a CLAP plugin that won't load is skipped with nothing logged.
 
 ## Why
 
@@ -53,6 +53,7 @@ So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plu
 - `ScanFailure { kind, detail }` and its kinds, beside the catalog types (`plugin_host/catalog.rs`), shared by both formats.
 - VST3: `classes_in_bundle` returning a `Result` (2), `ScanResult::error`, the parent's exit-status naming (3), `CachedBundle::failure` and `CACHE_VERSION` 3 (4), the log lines with reasons.
 - CLAP: a `warn!` with the reason for a bundle that won't load or has no factory.
+- Until phase 2 the skip's log line ends `it is scanned again when the plugin changes`; phase 2 makes it point at Rescan (decision 4).
 - Tests: the exit-status naming (a signal, the timeout, a non-zero exit); `ScanResult` round-tripping an error; a cached failure round-tripping its kind and detail; a version-2 cache discarded. Through `fixtures/plugins/thrower/`, by hand: the thrower is cached as `threw` (it was cached as an effect).
 - Docs: `180` § The cache (a failure with its reason, version 3) and the child's protocol; `130` if it describes the CLAP scan's silence.
 - `CHANGELOG.md` under `Changed`: the log says why a plugin's scan failed, and a VST3 plugin that throws while it is scanned is remembered as failed, not as an effect.

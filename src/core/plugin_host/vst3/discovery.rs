@@ -22,7 +22,9 @@ use vst3::Steinberg::{
 };
 use vst3::Steinberg::{IPluginFactory2, IPluginFactory3};
 
-use crate::core::plugin_host::catalog::{PluginCatalogEntry, PluginFormat, installed_bundles};
+use crate::core::plugin_host::catalog::{
+    PluginCatalogEntry, PluginFormat, ScanFailure, installed_bundles,
+};
 
 use super::cache::{CachedClass, ScanCache};
 use super::child::scan_bundle_out_of_process;
@@ -66,9 +68,10 @@ struct ClassInfo {
 /// first run: a cold scan of ~60 bundles takes the better part of a minute, a
 /// warm one is a single file read.
 ///
-/// A bundle whose scan failed is remembered as failed and skipped until the
-/// plugin changes, so one bad plugin costs its own absence rather than a crash
-/// or a minute of every launch. Sorting across formats is the shared
+/// A bundle whose scan failed is remembered with the reason and skipped until
+/// the plugin changes, so one bad plugin costs its own absence rather than a
+/// crash or a minute of every launch; the log says why at each launch.
+/// Sorting across formats is the shared
 /// [`scan_catalog`](crate::core::plugin_host::catalog::scan_catalog)'s job.
 pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
     let bundles = installed_bundles(PluginFormat::Vst3);
@@ -79,9 +82,10 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
     for bundle in &bundles {
         let classes = match cache.get(bundle) {
             Some(cached) => {
-                if cached.failed {
+                if let Some(failure) = &cached.failure {
                     info!(
-                        "vst3: skipping {} — a previous scan of it failed",
+                        "vst3: skipping {}: its last scan failed ({failure}); \
+                         it is scanned again when the plugin changes",
                         bundle.display()
                     );
                     continue;
@@ -90,12 +94,12 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
             }
             None => match scan_bundle_out_of_process(bundle) {
                 Ok(classes) => {
-                    cache.insert(bundle, classes.clone(), false);
+                    cache.insert(bundle, classes.clone(), None);
                     classes
                 }
-                Err(e) => {
-                    warn!("vst3: scan of {} failed: {e}", bundle.display());
-                    cache.insert(bundle, Vec::new(), true);
+                Err(failure) => {
+                    warn!("vst3: scan of {} failed: {failure}", bundle.display());
+                    cache.insert(bundle, Vec::new(), Some(failure));
                     continue;
                 }
             },
@@ -116,22 +120,20 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
 ///
 /// This is the part that actually touches a plugin, and it only ever runs in a
 /// scan child (see [`child::run_if_scan_child`](super::child::run_if_scan_child)),
-/// on that child's main thread. A load failure yields an empty list — the
-/// caller cannot distinguish "no instruments" from "would not load", and does
-/// not need to: both mean nothing to offer from this bundle. Nor is the
-/// reason logged: a scan child has no logger.
-pub(super) fn classes_in_bundle(bundle: &Path) -> Vec<CachedClass> {
-    let Ok(found) = with_module(bundle, |module| classes(module.factory())) else {
-        return Vec::new();
-    };
-    found
+/// on that child's main thread. An empty list is a bundle that loaded and has
+/// no instruments (an effect); a bundle that would not load, or threw while
+/// loading, is an `Err` with the reason, which the child hands to the parent
+/// to log and cache, since a scan child has no logger.
+pub(super) fn classes_in_bundle(bundle: &Path) -> Result<Vec<CachedClass>, ScanFailure> {
+    let found = with_module(bundle, |module| classes(module.factory()))?;
+    Ok(found
         .into_iter()
         .filter(|info| is_instrument_class(&info.category, &info.sub_categories))
         .map(|info| CachedClass {
             plugin_id: uid_to_hex(&info.cid),
             name: info.name,
         })
-        .collect()
+        .collect())
 }
 
 /// Every class a factory lists, read through the richest `getClassInfo*` call

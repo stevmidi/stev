@@ -44,11 +44,13 @@ Finder.
    `Rust cannot catch foreign exceptions`; guarded, the track says it could
    not load, the log has the exception's text, and Stev keeps running.
 
-The scan cache is keyed on the bundle's modification time, so with
-`entry` or `factory` set the cached scan stands and the throw happens in
-the app's own load. If the bundle is rebuilt while the variable is set, the
-scan child crashes instead and Thrower drops out of the picker; start once
-without it to bring it back.
+The scan cache is keyed on the bundle's code file (its modification time
+and size), so with `entry` or `factory` set the cached scan stands and the
+throw happens in the app's own load. If the bundle is rebuilt while the
+variable is set, the scan child catches the throw: Thrower drops out of the
+picker, and the log says why (`vst3: scan of … failed: threw: …`) and, at
+each later launch, that it is skipped (#54). Rebuild it and start once
+without the variable to bring it back.
 
 ## Checking #59
 

@@ -12,8 +12,8 @@
 //!
 //! Effects are cached too, as an entry with no classes. Most installed bundles
 //! are effects, so *not* remembering them would leave most of the scan cost in
-//! place. Bundles whose scan failed are remembered as well — see
-//! [`CachedBundle::failed`]. See `docs/180-vst3-host.md`.
+//! place. Bundles whose scan failed are remembered as well, with the reason —
+//! see [`CachedBundle::failure`]. See `docs/180-vst3-host.md`.
 
 use std::collections::HashMap;
 use std::fs;
@@ -23,6 +23,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 
 use crate::core::paths::{VST3_CACHE_FILE_NAME, cache_dir};
+use crate::core::plugin_host::catalog::ScanFailure;
 
 use super::module::module_file;
 
@@ -32,7 +33,10 @@ use super::module::module_file;
 ///
 /// 2: keyed on the module file's mtime and size, not the bundle folder's
 /// mtime (`archive/630-windows-vst3-host.md` decision 12).
-const CACHE_VERSION: u32 = 2;
+/// 3: a failure kept with its reason (`failure`), not a `failed` flag; a
+/// plugin that threw while it was scanned, cached as an effect by version 2,
+/// is scanned again (`docs/660-plugin-rescan.md`).
+const CACHE_VERSION: u32 = 3;
 
 /// One plugin class remembered from a scan.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -56,13 +60,14 @@ pub(super) struct CachedBundle {
     /// bundles are effects, and rescanning them every launch is most of the
     /// cost this cache exists to avoid.
     pub(super) classes: Vec<CachedClass>,
-    /// Set when the scan of this bundle did not complete — the child process
-    /// crashed, hung past its timeout, or reported an error. Such a bundle is
-    /// **skipped on later runs** rather than retried, because retrying means
-    /// paying its full cost (and possibly its crash) on every single app start.
-    /// Updating or reinstalling the plugin changes its stamp and clears this.
+    /// Why the scan of this bundle failed, if it did — the child process
+    /// crashed, hung past its timeout, or reported that the bundle would not
+    /// load or threw. Such a bundle is **skipped on later runs** rather than
+    /// retried, because retrying means paying its full cost (and possibly its
+    /// crash) on every single app start. Updating or reinstalling the plugin
+    /// changes its stamp and clears this.
     #[serde(default)]
-    pub(super) failed: bool,
+    pub(super) failure: Option<ScanFailure>,
 }
 
 /// When and how big the file holding a bundle's code was, which is what says
@@ -102,9 +107,7 @@ impl ScanCache {
     pub(super) fn load() -> Self {
         let bundles = fs::read_to_string(cache_path())
             .ok()
-            .and_then(|text| serde_json::from_str::<CacheFile>(&text).ok())
-            .filter(|file| file.version == CACHE_VERSION)
-            .map(|file| file.bundles)
+            .and_then(|text| read_bundles(&text))
             .unwrap_or_default();
         Self {
             bundles,
@@ -123,8 +126,14 @@ impl ScanCache {
             .filter(|cached| cached.stamp == stamp)
     }
 
-    /// Records a scan result against the bundle's current stamp.
-    pub(super) fn insert(&mut self, bundle: &Path, classes: Vec<CachedClass>, failed: bool) {
+    /// Records a scan result against the bundle's current stamp: its classes,
+    /// or why its scan failed.
+    pub(super) fn insert(
+        &mut self,
+        bundle: &Path,
+        classes: Vec<CachedClass>,
+        failure: Option<ScanFailure>,
+    ) {
         let Some(stamp) = stamp(bundle) else {
             return;
         };
@@ -133,7 +142,7 @@ impl ScanCache {
             CachedBundle {
                 stamp,
                 classes,
-                failed,
+                failure,
             },
         );
         self.dirty = true;
@@ -169,6 +178,15 @@ impl ScanCache {
     }
 }
 
+/// The bundles in a cache file's `text`, or `None` if it doesn't parse or was
+/// written by a different [`CACHE_VERSION`].
+fn read_bundles(text: &str) -> Option<HashMap<String, CachedBundle>> {
+    serde_json::from_str::<CacheFile>(text)
+        .ok()
+        .filter(|file| file.version == CACHE_VERSION)
+        .map(|file| file.bundles)
+}
+
 /// Where the cache file lives — the app's platform cache directory, since it
 /// rebuilds itself if lost.
 fn cache_path() -> PathBuf {
@@ -201,6 +219,7 @@ fn stamp(bundle: &Path) -> Option<Stamp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::plugin_host::catalog::ScanFailureKind;
 
     fn class(name: &str) -> CachedClass {
         CachedClass {
@@ -229,7 +248,7 @@ mod tests {
                     size: 12_345,
                 },
                 classes: vec![class("Synth")],
-                failed: false,
+                failure: None,
             },
         );
         let text = serde_json::to_string_pretty(&CacheFile {
@@ -249,10 +268,10 @@ mod tests {
             bundles: HashMap::new(),
             dirty: false,
         };
-        cache.insert(&bundle, vec![class("Synth")], false);
+        cache.insert(&bundle, vec![class("Synth")], None);
         let hit = cache.get(&bundle).expect("just inserted");
         assert_eq!(hit.classes, vec![class("Synth")]);
-        assert!(!hit.failed);
+        assert!(hit.failure.is_none());
         fs::remove_dir_all(&bundle).ok();
     }
 
@@ -263,7 +282,7 @@ mod tests {
             bundles: HashMap::new(),
             dirty: false,
         };
-        cache.insert(&bundle, vec![class("Synth")], false);
+        cache.insert(&bundle, vec![class("Synth")], None);
         // Rewrite the stored mtime to something the bundle no longer has —
         // exactly what reinstalling the plugin does.
         let key = bundle.to_string_lossy().into_owned();
@@ -281,7 +300,7 @@ mod tests {
             bundles: HashMap::new(),
             dirty: false,
         };
-        cache.insert(&bundle, Vec::new(), false);
+        cache.insert(&bundle, Vec::new(), None);
         let hit = cache.get(&bundle).expect("effects are cached too");
         assert!(hit.classes.is_empty());
         fs::remove_dir_all(&bundle).ok();
@@ -308,7 +327,7 @@ mod tests {
             bundles: HashMap::new(),
             dirty: false,
         };
-        cache.insert(&bundle, vec![class("Synth")], false);
+        cache.insert(&bundle, vec![class("Synth")], None);
         assert!(cache.get(&bundle).is_some());
         fs::write(&module, b"version 2").unwrap();
         assert!(cache.get(&bundle).is_none());
@@ -332,8 +351,8 @@ mod tests {
             bundles: HashMap::new(),
             dirty: false,
         };
-        cache.insert(&kept, vec![class("A")], false);
-        cache.insert(&gone, vec![class("B")], false);
+        cache.insert(&kept, vec![class("A")], None);
+        cache.insert(&gone, vec![class("B")], None);
         cache.retain_installed(std::slice::from_ref(&kept));
         assert!(cache.get(&kept).is_some());
         assert!(cache.get(&gone).is_none());
@@ -343,19 +362,64 @@ mod tests {
 
     #[test]
     fn a_cache_from_another_version_is_discarded_not_misread() {
-        let file: CacheFile = serde_json::from_str(r#"{"version":0,"bundles":{}}"#).unwrap();
-        assert_ne!(file.version, CACHE_VERSION);
+        assert!(read_bundles(r#"{"version":0,"bundles":{}}"#).is_none());
+        assert!(read_bundles("not json").is_none());
     }
 
     #[test]
-    fn a_failed_scan_round_trips() {
+    fn a_failed_scan_is_kept_with_its_reason() {
         let bundle = temp_bundle("failed");
         let mut cache = ScanCache {
             bundles: HashMap::new(),
             dirty: false,
         };
-        cache.insert(&bundle, Vec::new(), true);
-        assert!(cache.get(&bundle).expect("stored").failed);
+        let failure = ScanFailure::new(
+            ScanFailureKind::Threw,
+            "bundleEntry threw std::runtime_error: thrower: entry",
+        );
+        cache.insert(&bundle, Vec::new(), Some(failure.clone()));
+        assert_eq!(cache.get(&bundle).expect("stored").failure, Some(failure));
         fs::remove_dir_all(&bundle).ok();
+    }
+
+    /// The reason survives the file, so the next launch's log can still say
+    /// why the plugin is skipped.
+    #[test]
+    fn a_failure_survives_the_cache_file() {
+        let mut bundles = HashMap::new();
+        bundles.insert(
+            "/plugins/FM8.vst3".to_string(),
+            CachedBundle {
+                stamp: Stamp {
+                    mtime_ns: 1,
+                    size: 2,
+                },
+                classes: Vec::new(),
+                failure: Some(ScanFailure::new(
+                    ScanFailureKind::Crashed,
+                    "the scan child crashed (signal: 11 (SIGSEGV))",
+                )),
+            },
+        );
+        let text = serde_json::to_string(&CacheFile {
+            version: CACHE_VERSION,
+            bundles: bundles.clone(),
+        })
+        .unwrap();
+        let back: CacheFile = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.bundles, bundles);
+    }
+
+    /// A version-2 file holds `"failed": false` for a plugin that threw
+    /// while it was scanned, so it must be scanned again, not read.
+    #[test]
+    fn a_version_2_cache_is_discarded() {
+        let entry = r#"{"/plugins/FM8.vst3":
+            {"stamp":{"mtime_ns":1,"size":2},"classes":[],"failed":false}}"#;
+        assert!(read_bundles(&format!(r#"{{"version":2,"bundles":{entry}}}"#)).is_none());
+        // The same entry under the current version is read (the old field
+        // ignored), so it is the version alone that discards it.
+        let current = format!(r#"{{"version":{CACHE_VERSION},"bundles":{entry}}}"#);
+        assert_eq!(read_bundles(&current).map(|b| b.len()), Some(1));
     }
 }

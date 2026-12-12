@@ -10,6 +10,7 @@ use std::sync::{LazyLock, Mutex};
 use clack_host::entry::PluginEntryError;
 use clack_host::plugin::PluginDescriptor;
 use clack_host::prelude::*;
+use log::warn;
 
 use crate::core::plugin_host::catalog::{PluginCatalogEntry, PluginFormat, installed_bundles};
 
@@ -53,8 +54,9 @@ pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, PluginEntr
 }
 
 /// Scans every installed `.clap` bundle and returns one entry per plugin
-/// descriptor. Bundles that fail to load or expose no factory are skipped
-/// silently. This loads each bundle's dylib to read its metadata, so it is not
+/// descriptor. A bundle that fails to load or exposes no factory is skipped,
+/// with a warning saying why. Nothing is cached across launches, so it is
+/// tried again at the next. This loads each bundle's dylib to read its metadata, so it is not
 /// free — the caller runs it on a background thread
 /// ([`start_plugin_catalog_scan`](crate::core::plugin_host::start_plugin_catalog_scan));
 /// every entry it opens stays in [`ENTRY_CACHE`] afterward so a later
@@ -64,10 +66,18 @@ pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, PluginEntr
 pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
     let mut out = Vec::new();
     for bundle in installed_bundles(PluginFormat::Clap) {
-        let Ok(entry) = cached_entry(&bundle) else {
-            continue;
+        let entry = match cached_entry(&bundle) {
+            Ok(entry) => entry,
+            Err(e) => {
+                warn!("clap: {} would not load: {e}", bundle.display());
+                continue;
+            }
         };
         let Some(factory) = entry.get_plugin_factory() else {
+            warn!(
+                "clap: {} would not load: it exposes no plugin factory",
+                bundle.display()
+            );
             continue;
         };
         for descriptor in factory.plugin_descriptors() {

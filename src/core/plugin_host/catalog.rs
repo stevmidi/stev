@@ -12,7 +12,10 @@
 //! ([`start_plugin_catalog_scan`](super::start_plugin_catalog_scan)).
 
 use std::ffi::OsString;
+use std::fmt;
 use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
 
 use super::{clap, vst3};
 
@@ -68,6 +71,63 @@ impl PluginCatalogEntry {
     /// — a plugin's identity, whatever its display name.
     pub(crate) fn is(&self, bundle_path: &Path, plugin_id: &str) -> bool {
         self.bundle_path == bundle_path && self.plugin_id == plugin_id
+    }
+}
+
+/// Why a plugin bundle's scan failed: a word for how it failed, chosen by
+/// Stev from how the scan ended (never parsed out of the message), and the
+/// full message for the log. Shared by every format; a VST3 failure is also
+/// cached with its bundle (`vst3::cache`). See `docs/660-plugin-rescan.md`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ScanFailure {
+    /// How the scan failed.
+    pub(crate) kind: ScanFailureKind,
+    /// What happened, in full: the signal, the timeout, what the plugin
+    /// threw, or the load error.
+    pub(crate) detail: String,
+}
+
+impl ScanFailure {
+    /// A failure of `kind`, described by `detail`.
+    pub(crate) fn new(kind: ScanFailureKind, detail: impl Into<String>) -> Self {
+        Self {
+            kind,
+            detail: detail.into(),
+        }
+    }
+}
+
+impl fmt::Display for ScanFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.kind.label(), self.detail)
+    }
+}
+
+/// How a plugin bundle's scan failed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ScanFailureKind {
+    /// The scan child died of a signal: the plugin crashed it.
+    Crashed,
+    /// The scan child outlived its timeout and was killed.
+    Hung,
+    /// The plugin threw a C++ exception while it loaded.
+    Threw,
+    /// Anything else that stopped the bundle loading: no code, a missing
+    /// export, an entry call or factory that refused, a scan child that
+    /// ended without a result.
+    WouldNotLoad,
+}
+
+impl ScanFailureKind {
+    /// The word for it, in the log (and, later, the browser).
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            ScanFailureKind::Crashed => "crashed",
+            ScanFailureKind::Hung => "hung",
+            ScanFailureKind::Threw => "threw",
+            ScanFailureKind::WouldNotLoad => "would not load",
+        }
     }
 }
 

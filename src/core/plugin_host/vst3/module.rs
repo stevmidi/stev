@@ -27,6 +27,8 @@ use objc2_core_foundation::{CFBundle, CFRetained, CFString, CFURL, CFURLPathStyl
 use vst3::ComPtr;
 use vst3::Steinberg::IPluginFactory;
 
+use crate::core::plugin_host::catalog::{ScanFailure, ScanFailureKind};
+
 use super::guard;
 
 /// `IPluginFactory* GetPluginFactory()` — the class factory every VST3 module
@@ -104,7 +106,7 @@ pub(super) fn cached_module(bundle_path: &Path) -> Result<Vst3Module, String> {
     if let Some(module) = cache.get(bundle_path) {
         return Ok(module.clone());
     }
-    let module = load_module(bundle_path)?;
+    let module = load_module(bundle_path).map_err(|failure| failure.detail)?;
     cache.insert(bundle_path.to_path_buf(), module.clone());
     Ok(module)
 }
@@ -129,7 +131,7 @@ pub(super) fn cached_module(bundle_path: &Path) -> Result<Vst3Module, String> {
 pub(super) fn with_module<T>(
     bundle_path: &Path,
     f: impl FnOnce(&Vst3Module) -> T,
-) -> Result<T, String> {
+) -> Result<T, ScanFailure> {
     let module = load_module(bundle_path)?;
     let out = f(&module);
     module.unload();
@@ -137,13 +139,17 @@ pub(super) fn with_module<T>(
 }
 
 /// Loads one `.vst3` module: map its code, run its entry call, and adopt the
-/// factory `GetPluginFactory` returns.
-fn load_module(bundle_path: &Path) -> Result<Vst3Module, String> {
+/// factory `GetPluginFactory` returns. A throw from either call is
+/// [`ScanFailureKind::Threw`], any other failure
+/// [`WouldNotLoad`](ScanFailureKind::WouldNotLoad), so the scan can say which.
+fn load_module(bundle_path: &Path) -> Result<Vst3Module, ScanFailure> {
     let library = Library::load(bundle_path)?;
     let path = bundle_path.display();
     let Some(get_factory) = library.symbol(c"GetPluginFactory") else {
         library.unload();
-        return Err(format!("vst3: {path} exports no GetPluginFactory"));
+        return Err(would_not_load(format!(
+            "vst3: {path} exports no GetPluginFactory"
+        )));
     };
     // SAFETY: the symbol was just resolved out of this loaded module, and the
     // signature is the one the VST3 module ABI fixes for it. The module's entry
@@ -158,12 +164,24 @@ fn load_module(bundle_path: &Path) -> Result<Vst3Module, String> {
         Ok(Some(factory)) => Ok(Vst3Module { library, factory }),
         Ok(None) => {
             library.unload();
-            Err(format!("vst3: {path} returned a null plugin factory"))
+            Err(would_not_load(format!(
+                "vst3: {path} returned a null plugin factory"
+            )))
         }
         // Left mapped without its `bundleExit`, as for an entry that threw:
         // a module that just threw may throw again there, unguarded.
-        Err(thrown) => Err(format!("vst3: {path}: {thrown}")),
+        Err(thrown) => Err(threw(format!("vst3: {path}: {thrown}"))),
     }
+}
+
+/// A load that failed without a throw.
+fn would_not_load(detail: String) -> ScanFailure {
+    ScanFailure::new(ScanFailureKind::WouldNotLoad, detail)
+}
+
+/// A load the plugin threw out of.
+fn threw(detail: String) -> ScanFailure {
+    ScanFailure::new(ScanFailureKind::Threw, detail)
 }
 
 /// The file holding a `.vst3`'s code, which the scan cache keys on: its
@@ -205,12 +223,12 @@ struct Library(CFRetained<CFBundle>);
 
 impl Library {
     /// Maps `bundle_path`'s executable and runs `bundleEntry` on it.
-    fn load(bundle_path: &Path) -> Result<Self, String> {
+    fn load(bundle_path: &Path) -> Result<Self, ScanFailure> {
         let path = bundle_path.to_str().ok_or_else(|| {
-            format!(
+            would_not_load(format!(
                 "vst3: bundle path is not valid UTF-8: {}",
                 bundle_path.display()
-            )
+            ))
         })?;
         let url = CFURL::with_file_system_path(
             None,
@@ -218,10 +236,10 @@ impl Library {
             CFURLPathStyle::CFURLPOSIXPathStyle,
             true,
         )
-        .ok_or_else(|| format!("vst3: could not build a URL for {path}"))?;
+        .ok_or_else(|| would_not_load(format!("vst3: could not build a URL for {path}")))?;
 
         let bundle = CFBundle::new(None, Some(&url))
-            .ok_or_else(|| format!("vst3: {path} is not a loadable bundle"))?;
+            .ok_or_else(|| would_not_load(format!("vst3: {path} is not a loadable bundle")))?;
 
         // SAFETY: `bundle` is a live `CFBundle` we just created; loading its
         // executable is exactly what this call is for. We trust the `.vst3`
@@ -229,12 +247,14 @@ impl Library {
         // the same trust `clap::discovery` extends to installed `.clap`
         // bundles.
         if !unsafe { bundle.load_executable() } {
-            return Err(format!("vst3: failed to load the executable in {path}"));
+            return Err(would_not_load(format!(
+                "vst3: failed to load the executable in {path}"
+            )));
         }
         let library = Library(bundle);
         let entry = library
             .symbol(c"bundleEntry")
-            .ok_or_else(|| format!("vst3: {path} exports no bundleEntry"))?;
+            .ok_or_else(|| would_not_load(format!("vst3: {path} exports no bundleEntry")))?;
         // SAFETY: resolved out of this bundle's loaded executable, with the
         // signature the VST3 module ABI fixes for it. It takes the
         // `CFBundleRef` it will keep for resource lookup, so it is handed this
@@ -247,8 +267,10 @@ impl Library {
         };
         match entered {
             Ok(true) => Ok(library),
-            Ok(false) => Err(format!("vst3: bundleEntry failed for {path}")),
-            Err(thrown) => Err(format!("vst3: {path}: {thrown}")),
+            Ok(false) => Err(would_not_load(format!(
+                "vst3: bundleEntry failed for {path}"
+            ))),
+            Err(thrown) => Err(threw(format!("vst3: {path}: {thrown}"))),
         }
     }
 

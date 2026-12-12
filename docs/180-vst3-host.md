@@ -194,7 +194,11 @@ this, which is why the CLAP scan has always been a plain background thread.
 
 The parent re-invokes **its own binary** with `--scan-vst3-bundle <bundle>
 <out.json>`, **one child per bundle**. The child scans that bundle on *its* main
-thread — which is free — writes the class list as JSON, and exits.
+thread — which is free — writes the class list as JSON, and exits. A bundle
+that would not load, or threw while loading, is a result too: the child writes
+the reason in place of the classes (`ScanResult::error`, a `ScanFailure`), so
+it is cached as a failure, not as an effect. Before `660` a throw came back as
+an empty list and was cached as "no instruments", with nothing logged.
 
 - `run_if_scan_child` is the **first statement in `main`**, before any app
   setup. A scan child must not open an audio device, MIDI ports or a window.
@@ -226,6 +230,13 @@ thread — which is free — writes the class list as JSON, and exits.
 - A child that outlives `SCAN_TIMEOUT` (30 s) is killed and recorded as failed.
   Generous on purpose: the heaviest sampler libraries take seconds to
   initialise, and a false timeout costs the user that plugin.
+- **A child that leaves no result is named from how it ended**
+  (`failure_without_result`): killed by a signal is `crashed` (the detail
+  names it, e.g. `signal: 11 (SIGSEGV)`), killed at the timeout is `hung`, any
+  other exit is `would not load` with its status. A throw is `threw` and any
+  other load error `would not load`, both from the child's result. The kind is
+  chosen from how the scan ended, never parsed from the message
+  (`660` § Decisions 1–3).
 
 ### The cache
 
@@ -247,14 +258,18 @@ Three things are deliberately cached that might look like they need not be:
 - **Effect-only bundles**, as an entry with no classes. Most installed bundles
   are effects, so not remembering them would leave most of the scan cost in
   place.
-- **Failed scans**, so a plugin that crashes or hangs its child is skipped next
-  launch rather than costing its full timeout every single start. Changing the
-  plugin clears the flag.
+- **Failed scans, with the reason** (`CachedBundle::failure`), so a plugin that
+  crashes or hangs its child, or won't load, is skipped next launch rather
+  than costing its full timeout every single start. Each launch logs the skip
+  with the reason. Changing the plugin clears it; nothing else does yet
+  (`660` phase 2 adds a Rescan).
 - **Nothing about uninstalled bundles** — `retain_installed` drops them, so the
   file does not grow forever.
 
 `CACHE_VERSION` guards the format; a file from another version is discarded
 rather than misread, which is always safe because the scan is reproducible.
+Version 3 (`660`) keeps a failure's reason in place of a `failed` flag, and
+discards version 2's files because they hold throwing plugins as effects.
 
 ### Testing limitation
 
@@ -318,7 +333,7 @@ fails the load, as a throw in any load call does: the plugin is in no known
 state after it. A throw in the teardown is logged and the teardown goes on,
 since the plugin is on its way out and `Drop` has nothing to fail. The scan's
 entry and factory go through the same `load_module`, so a scan child records
-a throwing plugin as an error rather than crashing. Not guarded: `process` on
+a throwing plugin as a failure (`threw`, with the text) rather than crashing. Not guarded: `process` on
 the audio thread, where a guard would cost every block and a throw mid-render
 is past saving; and the rest of the main-thread calls (buses, the handler,
 the editor's view, `getState`), none seen to throw. A plugin that threw is not
@@ -329,7 +344,7 @@ there, and `bundleExit` is not guarded.
 
 `fixtures/plugins/thrower/` is a test plugin that throws at the stage
 `STEV_THROW_AT` names, for checking this by hand. CLAP plugins are not
-guarded: `clack-host` makes their entry and lifecycle calls itself.
+guarded: `clack-host` makes their entry and lifecycle calls itself (#58).
 
 ### The Send split
 

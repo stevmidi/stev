@@ -38,6 +38,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - The VST3 plugin list is rebuilt once on the first launch after updating, a
   cold scan like a first install: the scan cache now notices a plugin
   updated in place, keyed on the plugin's own file rather than its folder.
+- The log says why a plugin's scan failed (it crashed, hung, threw, or would
+  not load) and, at each launch, why a VST3 plugin is skipped. A VST3 plugin
+  that throws while it is scanned is now remembered as failed, where it was
+  taken for an effect and skipped with nothing logged. The VST3 plugin list
+  is rebuilt once, as a cold scan, on the first launch after updating.
 
 ### Removed
 
