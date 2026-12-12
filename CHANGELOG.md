@@ -37,12 +37,14 @@ Breaking entries are marked **Breaking** and say what to do about them.
   leaves them where playback stopped until the cursor moves.
 - The VST3 plugin list is rebuilt once on the first launch after updating, a
   cold scan like a first install: the scan cache now notices a plugin
-  updated in place, keyed on the plugin's own file rather than its folder.
+  updated in place, keyed on the plugin's own file rather than its folder,
+  and keeps why a plugin's scan failed.
 - The log says why a plugin's scan failed (it crashed, hung, threw, or would
   not load) and, at each launch, why a VST3 plugin is skipped. A VST3 plugin
   that throws while it is scanned is now remembered as failed, where it was
-  taken for an effect and skipped with nothing logged. The VST3 plugin list
-  is rebuilt once, as a cold scan, on the first launch after updating.
+  taken for an effect and skipped with nothing logged. A scan that failed for
+  Stev's own reasons (say, a full disk) no longer marks the plugin as failed:
+  it is tried again at the next launch.
 
 ### Removed
 

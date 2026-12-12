@@ -26,9 +26,11 @@ So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plu
 
 1. **A failure has a kind and a detail.** The kind is one of a few words the browser can show: `crashed`, `hung`, `threw`, `would not load`. The detail is the full message for the log and the footer: the signal (`SIGSEGV`), the timeout, the plugin's exception text when the guard has it, or the load error (`exports no GetPluginFactory`, the CLAP entry error). The kind is chosen by Stev from how the scan ended, never parsed from the detail.
 
-2. **The VST3 child reports a load failure.** `classes_in_bundle` returns `Result<Vec<CachedClass>, ScanFailure>` instead of an empty list. `ScanResult` gets an `error: Option<ScanFailure>` field, which the child writes whenever loading the bundle failed. A bundle that loaded and has no instrument classes is still `Ok(vec![])`: an effect, cached as now, not listed.
+2. **The VST3 child reports a load failure.** `classes_in_bundle` returns `Result<Vec<CachedClass>, ScanFailure>` instead of an empty list. The child writes that `Result` as its result file (`ScanResult`, `{"Ok":…}` or `{"Err":…}`), so a bundle that failed to load reports why. A bundle that loaded and has no instrument classes is still `Ok(vec![])`: an effect, cached as now, not listed.
 
-3. **The parent names how the child ended.** With no result file, a child killed by a signal is `crashed` (the detail names the signal, read with `ExitStatusExt::signal`), one killed at the 30 s timeout is `hung`, and any other exit is `would not load` with its exit status. That turns the status into a kind and detail in a pure function, so it can be tested without spawning a child.
+3. **The parent names how the child ended.** With no result file, a child killed by a signal is `crashed` (the detail names the signal, read with `ExitStatusExt::signal`), one killed at the 30 s timeout is `hung`, and any other exit is no verdict (below). That turns the status into a kind and detail in a pure function, so it can be tested without spawning a child.
+
+   **Only what the plugin did is cached.** When Stev itself can't run the scan (no path to its own binary, a spawn or wait that fails), or the child exits without a result and without a signal (it couldn't write the file, or the plugin ended the process itself), there is no verdict on the plugin: the log says so and nothing is cached, so the next launch tries again. A signal sent from outside can't be told from a crash and is cached as `crashed`; Rescan clears it.
 
 4. **The cache keeps the failure, not just a flag.** `CachedBundle::failed: bool` becomes `failure: Option<ScanFailure>`, and `CACHE_VERSION` goes to 3. An older cache is discarded and the next launch is a cold scan (seconds, once), which is always safe because the scan can be repeated. On a cache hit with a failure, the log line keeps its current place and gains the reason: `vst3: skipping FM8.vst3: its last scan failed (threw: …); Rescan in the browser to try again`.
 
@@ -51,10 +53,10 @@ So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plu
 ### Phase 1: the reasons
 
 - `ScanFailure { kind, detail }` and its kinds, beside the catalog types (`plugin_host/catalog.rs`), shared by both formats.
-- VST3: `classes_in_bundle` returning a `Result` (2), `ScanResult::error`, the parent's exit-status naming (3), `CachedBundle::failure` and `CACHE_VERSION` 3 (4), the log lines with reasons.
+- VST3: `classes_in_bundle` returning a `Result` (2), the child writing it as `ScanResult`, the parent's exit-status naming and no verdict (3), `CachedBundle::failure` and `CACHE_VERSION` 3 (4), the log lines with reasons.
 - CLAP: a `warn!` with the reason for a bundle that won't load or has no factory.
 - Until phase 2 the skip's log line ends `it is scanned again when the plugin changes`; phase 2 makes it point at Rescan (decision 4).
-- Tests: the exit-status naming (a signal, the timeout, a non-zero exit); `ScanResult` round-tripping an error; a cached failure round-tripping its kind and detail; a version-2 cache discarded. Through `fixtures/plugins/thrower/`, by hand: the thrower is cached as `threw` (it was cached as an effect).
+- Tests: the exit-status naming (a signal, the timeout, an exit without a result as no verdict); `ScanResult` round-tripping an error; a cached failure round-tripping its kind and detail; a version-2 cache discarded. Through `fixtures/plugins/thrower/`, by hand: the thrower is cached as `threw` (it was cached as an effect).
 - Docs: `180` § The cache (a failure with its reason, version 3) and the child's protocol; `130` if it describes the CLAP scan's silence.
 - `CHANGELOG.md` under `Changed`: the log says why a plugin's scan failed, and a VST3 plugin that throws while it is scanned is remembered as failed, not as an effect.
 
@@ -67,6 +69,12 @@ So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plu
 - Docs: `020` § Views (the browser's new rows), `030` § Browser Panel, `010` if it lists the browser's Enter actions, `130` and `180` (Rescan, the catalog shape).
 - `CHANGELOG.md` under `Added`: the Plugins category lists plugins that failed to scan with the reason, and a Rescan row tries them again and picks up new installs.
 - The hand test: FM8 (or the thrower) listed as failed, its reason in the footer; fixed and rescanned, it moves to the plugins; a plugin installed while Stev runs appears after a Rescan; the browser keeps its old list while a rescan with a hanging plugin runs.
+
+## Changes while building
+
+- **`ScanResult` is the `Result` itself** (from `/simplify`), not a struct with an `error` field beside the classes: the struct could hold both.
+- **A failure's detail doesn't name the bundle.** The log line names it already, and the browser row will; only an instrument load's error (`cached_module`) adds the path.
+- **No verdict, nothing cached** (from the code review, decision 3). An exit without a result was first cached as `would not load`, as it had been as a plain failure before: a child that couldn't write its file on a full disk would have blamed the plugin until it changed.
 
 ## Open questions
 

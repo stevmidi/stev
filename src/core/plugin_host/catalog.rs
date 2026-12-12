@@ -114,7 +114,8 @@ impl fmt::Display for ScanFailure {
     }
 }
 
-/// How a plugin bundle's scan failed.
+/// How a plugin bundle's scan failed. Cached with VST3 bundles, so adding a
+/// kind bumps `vst3::cache`'s `CACHE_VERSION`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ScanFailureKind {
@@ -125,8 +126,7 @@ pub(crate) enum ScanFailureKind {
     /// The plugin threw a C++ exception while it loaded.
     Threw,
     /// Anything else that stopped the bundle loading: no code, a missing
-    /// export, an entry call or factory that refused, a scan child that
-    /// ended without a result.
+    /// export, an entry call or factory that refused.
     WouldNotLoad,
 }
 

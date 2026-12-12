@@ -29,7 +29,9 @@ use super::module::module_file;
 
 /// Bumped whenever the meaning of a cached field changes, so an old cache is
 /// discarded rather than misread. The scan is expensive but reproducible, so
-/// throwing the file away is always safe.
+/// throwing the file away is always safe. A new kind of [`ScanFailure`] is
+/// such a change: an older Stev can't parse the kind and would drop the whole
+/// file at every launch, while the two versions take turns.
 ///
 /// 2: keyed on the module file's mtime and size, not the bundle folder's
 /// mtime (`archive/630-windows-vst3-host.md` decision 12).

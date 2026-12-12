@@ -232,12 +232,18 @@ an empty list and was cached as "no instruments", with nothing logged.
   Generous on purpose: the heaviest sampler libraries take seconds to
   initialise, and a false timeout costs the user that plugin.
 - **A child that leaves no result is named from how it ended**
-  (`failure_without_result`): killed by a signal is `crashed` (the detail
-  names it, e.g. `signal: 11 (SIGSEGV)`), killed at the timeout is `hung`, any
-  other exit is `would not load` with its status. A throw is `threw` and any
-  other load error `would not load`, both from the child's result. The kind is
-  chosen from how the scan ended, never parsed from the message
-  (`660` § Decisions 1–3).
+  (`verdict_without_result`): killed by a signal is `crashed` (the detail
+  names it, e.g. `signal: 11 (SIGSEGV)`), killed at the timeout is `hung`. A
+  throw is `threw` and any other load error `would not load`, both from the
+  child's result. The kind is chosen from how the scan ended, never parsed
+  from the message (`660` § Decisions 1–3).
+- **Only what the plugin did is cached.** When Stev can't run the scan (no
+  path to its own binary, a spawn or wait that fails) or the child exits
+  without a result and without a signal (it couldn't write the file, or the
+  plugin ended the process itself), `scan_bundle_out_of_process` returns no
+  verdict: the log says why and that the bundle is tried again at the next
+  launch, and nothing is cached. A signal sent from outside is taken for a
+  crash, as it can't be told apart.
 
 ### The cache
 

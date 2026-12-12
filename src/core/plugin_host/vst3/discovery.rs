@@ -93,13 +93,22 @@ pub(super) fn scan_catalog() -> Vec<PluginCatalogEntry> {
                 cached.classes.clone()
             }
             None => match scan_bundle_out_of_process(bundle) {
-                Ok(classes) => {
+                Ok(Ok(classes)) => {
                     cache.insert(bundle, classes.clone(), None);
                     classes
                 }
-                Err(failure) => {
+                Ok(Err(failure)) => {
                     warn!("vst3: scan of {} failed: {failure}", bundle.display());
                     cache.insert(bundle, Vec::new(), Some(failure));
+                    continue;
+                }
+                // Nothing the plugin did: cache nothing, so the next launch
+                // tries it again.
+                Err(reason) => {
+                    warn!(
+                        "vst3: could not scan {}: {reason}; it is tried again at the next launch",
+                        bundle.display()
+                    );
                     continue;
                 }
             },

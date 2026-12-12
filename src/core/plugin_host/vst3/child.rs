@@ -29,9 +29,11 @@
 //! plugin that crashes or hangs cost exactly itself: the parent records the
 //! failure and moves on with the rest of the catalog intact. A bundle that
 //! would not load, or threw while loading, is a result too: the child writes
-//! the reason in place of the classes ([`ScanResult`]). Only a crash or a hang leaves no result,
-//! and the parent names those from how the child ended
-//! ([`failure_without_result`]).
+//! the reason in place of the classes ([`ScanResult`]). A crash or a hang
+//! leaves no result, and the parent names those from how the child ended
+//! ([`verdict_without_result`]). Only what the plugin did is cached: when Stev
+//! itself could not run the scan, or the child ended without a word, there is
+//! no verdict, and the bundle is tried again at the next launch.
 //!
 //! Results go to a **file**, not stdout, because plugins print to stdout and
 //! stderr as they initialise and would otherwise corrupt the payload.
@@ -110,13 +112,19 @@ pub(crate) fn run_if_scan_child() {
     exit_without_destructors(if written.is_some() { 0 } else { 1 });
 }
 
-/// Scans one bundle in a child process. `Ok(classes)` on a clean scan (an empty
-/// vector meaning "no instruments here"), `Err` with the reason if the bundle
-/// would not load or threw, or the child crashed or timed out — which the
-/// caller caches as a failure so it is not retried on every launch.
-pub(super) fn scan_bundle_out_of_process(bundle: &Path) -> Result<Vec<CachedClass>, ScanFailure> {
-    let exe = std::env::current_exe()
-        .map_err(|e| ScanFailure::would_not_load(format!("no path to our own binary: {e}")))?;
+/// Scans one bundle in a child process and returns the verdict on it, which
+/// the caller caches: `Ok(classes)` on a clean scan (an empty vector meaning
+/// "no instruments here"), `Err` with the reason if the bundle would not load
+/// or threw, or the child crashed or timed out, so it is not retried on every
+/// launch.
+///
+/// The outer `Err` is no verdict, with why: Stev could not run the scan (no
+/// path to its own binary, a spawn or wait that failed), or the child exited
+/// without a result and without a signal (it could not write the file, or
+/// the plugin ended the process itself). Neither proves anything about the
+/// plugin, so the caller logs it and caches nothing.
+pub(super) fn scan_bundle_out_of_process(bundle: &Path) -> Result<ScanResult, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("no path to our own binary: {e}"))?;
     let out_path = result_path(bundle);
     // A stale file from a previous run must not be mistaken for this run's
     // result if the child dies before writing.
@@ -124,11 +132,10 @@ pub(super) fn scan_bundle_out_of_process(bundle: &Path) -> Result<Vec<CachedClas
 
     let mut child = scan_command(&exe, bundle, &out_path)
         .spawn()
-        .map_err(|e| ScanFailure::would_not_load(format!("could not spawn a scan child: {e}")))?;
+        .map_err(|e| format!("could not spawn a scan child: {e}"))?;
 
-    let ending = wait_with_timeout(&mut child, SCAN_TIMEOUT).map_err(|e| {
-        ScanFailure::would_not_load(format!("could not wait for the scan child: {e}"))
-    })?;
+    let ending = wait_with_timeout(&mut child, SCAN_TIMEOUT)
+        .map_err(|e| format!("could not wait for the scan child: {e}"))?;
     let result = std::fs::read_to_string(&out_path)
         .ok()
         .and_then(|text| serde_json::from_str::<ScanResult>(&text).ok());
@@ -137,8 +144,8 @@ pub(super) fn scan_bundle_out_of_process(bundle: &Path) -> Result<Vec<CachedClas
     match result {
         // A result file means the scan itself completed, whatever the plugin
         // got up to on its way out afterwards.
-        Some(result) => result,
-        None => Err(failure_without_result(ending)),
+        Some(result) => Ok(result),
+        None => verdict_without_result(ending).map(Err),
     }
 }
 
@@ -153,21 +160,21 @@ enum Ending {
 
 /// Why a scan failed when its child left no result: a signal is the plugin
 /// crashing it ([`ScanFailureKind::Crashed`]), the timeout is it hanging
-/// ([`Hung`](ScanFailureKind::Hung)), and any other exit is a child that
-/// could not write its result.
-fn failure_without_result(ending: Ending) -> ScanFailure {
+/// ([`Hung`](ScanFailureKind::Hung)). Any other exit is no verdict (`Err`):
+/// the child could not write its result, or the plugin ended the process
+/// itself, and nothing says which. A signal sent from outside (a `kill`) is
+/// taken for a crash too, as it can't be told apart; a Rescan clears it.
+fn verdict_without_result(ending: Ending) -> Result<ScanFailure, String> {
     match ending {
-        Ending::TimedOut(timeout) => ScanFailure::new(
+        Ending::TimedOut(timeout) => Ok(ScanFailure::new(
             ScanFailureKind::Hung,
             format!("the scan child was killed after {}s", timeout.as_secs()),
-        ),
-        Ending::Exited(status) if status.signal().is_some() => ScanFailure::new(
+        )),
+        Ending::Exited(status) if status.signal().is_some() => Ok(ScanFailure::new(
             ScanFailureKind::Crashed,
             format!("the scan child crashed ({status})"),
-        ),
-        Ending::Exited(status) => {
-            ScanFailure::would_not_load(format!("the scan child ended without a result ({status})"))
-        }
+        )),
+        Ending::Exited(status) => Err(format!("the scan child ended without a result ({status})")),
     }
 }
 
@@ -292,26 +299,28 @@ mod tests {
 
     #[test]
     fn a_child_killed_by_a_signal_crashed() {
-        let failure = failure_without_result(Ending::Exited(status(11)));
+        let failure = verdict_without_result(Ending::Exited(status(11))).unwrap();
         assert_eq!(failure.kind, ScanFailureKind::Crashed);
         assert!(failure.detail.contains("SIGSEGV"), "{}", failure.detail);
         // An abort, e.g. `Rust cannot catch foreign exceptions`, too.
-        let abort = failure_without_result(Ending::Exited(status(6)));
+        let abort = verdict_without_result(Ending::Exited(status(6))).unwrap();
         assert_eq!(abort.kind, ScanFailureKind::Crashed);
     }
 
     #[test]
     fn a_child_killed_at_the_timeout_hung() {
-        let failure = failure_without_result(Ending::TimedOut(SCAN_TIMEOUT));
+        let failure = verdict_without_result(Ending::TimedOut(SCAN_TIMEOUT)).unwrap();
         assert_eq!(failure.kind, ScanFailureKind::Hung);
         assert!(failure.detail.contains("30s"), "{}", failure.detail);
     }
 
+    /// A child that couldn't write its result (exit 1), say on a full disk,
+    /// was cached as a plugin that would not load and skipped for good.
     #[test]
-    fn a_child_that_exited_without_a_result_would_not_load() {
-        let failure = failure_without_result(Ending::Exited(status(1 << 8)));
-        assert_eq!(failure.kind, ScanFailureKind::WouldNotLoad);
-        assert!(failure.detail.contains('1'), "{}", failure.detail);
+    fn a_child_that_exited_without_a_result_is_no_verdict() {
+        let reason = verdict_without_result(Ending::Exited(status(1 << 8))).unwrap_err();
+        assert!(reason.contains("exit status: 1"), "{reason}");
+        assert!(verdict_without_result(Ending::Exited(status(0))).is_err());
     }
 
     #[test]
