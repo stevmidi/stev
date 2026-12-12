@@ -37,6 +37,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- While plugins are scanned, the refresh arrow on the browser's Plugins row
+  turns, where a "Scanning…" row used to end the plugin list.
 - With the transport stopped, moving the cursor (a click, the arrows, a
   marquee, a marker) moves the header's POSITION and TIME and the playhead
   with it, so they show where the next `Space` plays from. A stop still

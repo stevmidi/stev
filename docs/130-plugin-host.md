@@ -1166,7 +1166,7 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
   thread started right after `start_plugin_host`, and held for the session
   (`Display::plugin_catalog`) — a plugin installed while the app runs appears
   after the browser's Rescan (the Plugins row's refresh button, `660`), not before. While a scan runs the
-  browser's Plugins category ends in a "Scanning…" row rather than reading as
+  browser's Plugins row turns its refresh arrow rather than reading as
   complete. Nothing already loaded moves on a rescan: a track holds its plugin
   by bundle path and id, and a CLAP bundle already in `ENTRY_CACHE` keeps its
   old code until a restart and is listed again from that entry.
@@ -1254,7 +1254,7 @@ Manual smoke test (`cargo run --release --package stev --bin stev`):
 11. Open the browser immediately after launch, before the background scan is
     likely to have finished (with enough installed bundles that a synchronous
     scan would be noticeably slow) — it should open instantly (no UI freeze)
-    with a "Scanning…" row ending the Plugins category, then the list should
+    with the Plugins row's refresh arrow turning, then the list should
     populate on its own a moment later with no further input.
 12. With several bundles installed, picking a plugin in the browser should feel
     fast (the dylib-load + `init()` cost was already paid by the background

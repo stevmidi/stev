@@ -159,9 +159,9 @@ The reason is the cost asymmetry: a CLAP scan is close to instant, a VST3 scan o
 ~60 bundles takes ~27 s. Waiting for the slow one would leave the browser's
 Plugins category empty of *every* plugin — CLAP included — for that whole time, which would have
 been a regression against the CLAP-only behaviour. Formats are scanned cheapest
-first. While the scan is still running the Plugins category ends in a dim
-`Scanning…` row, so a plugin that simply hasn't been found *yet* doesn't read
-as one that isn't installed.
+first. While the scan is still running the Plugins row's refresh arrow turns
+(`660` decision 8), so a plugin that simply hasn't been found *yet* doesn't
+read as one that isn't installed.
 
 A **rescan** (the browser's Plugins refresh button, `CatalogScan::Rescan`, `660`) fires it
 once, at the end: the browser already has a list, and a delivery after CLAP

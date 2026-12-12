@@ -35,6 +35,9 @@ const REFRESH_FROM: f32 = -FRAC_PI_2 + REFRESH_GAP * 0.5;
 const REFRESH_TO: f32 = REFRESH_FROM + TAU - REFRESH_GAP;
 /// Length of the refresh arrow's head, along the circle.
 const REFRESH_HEAD: f32 = 3.0;
+/// Seconds the Plugins row's refresh arrow takes to turn once while a
+/// plugin scan runs: busy, never hurried.
+const SCAN_TURN_SECS: f64 = 1.2;
 /// Half the size of a folder's disclosure triangle.
 const DISCLOSURE_HALF: f32 = 4.0;
 
@@ -89,8 +92,7 @@ enum BrowserIcon {
 
 impl BrowserIcon {
     /// The icon of `item`, given whether it is expanded (`None` for a row
-    /// that can't be); `None` for a category or "Scanning…", which have
-    /// none.
+    /// that can't be); `None` for a category, which has none.
     fn of(item: &BrowserItem, expanded: Option<bool>) -> Option<Self> {
         match item {
             BrowserItem::Folder(_) | BrowserItem::NewFolder => Some(BrowserIcon::Folder {
@@ -101,7 +103,7 @@ impl BrowserIcon {
             }
             BrowserItem::Clip(_) => Some(BrowserIcon::Clip),
             BrowserItem::Plugin(_) | BrowserItem::FailedPlugin(_) => Some(BrowserIcon::Plugin),
-            BrowserItem::Category(_) | BrowserItem::Scanning => None,
+            BrowserItem::Category(_) => None,
         }
     }
 
@@ -461,7 +463,6 @@ impl Display {
                 BrowserItem::Clip(name) => (format!("{name}.mid"), false),
                 BrowserItem::Plugin(plugin) => (plugin.name.clone(), false),
                 BrowserItem::FailedPlugin(failed) => (failed.name.clone(), false),
-                BrowserItem::Scanning => ("Scanning…".to_owned(), false),
                 // Its name field sits over it.
                 BrowserItem::NewFolder => (String::new(), false),
             };
@@ -500,10 +501,7 @@ impl Display {
             // rows are dim, selected or not, until the paste moves it.
             let dim = matches!(
                 row.item,
-                BrowserItem::Clip(_)
-                    | BrowserItem::FailedPlugin(_)
-                    | BrowserItem::Scanning
-                    | BrowserItem::Category(_)
+                BrowserItem::Clip(_) | BrowserItem::FailedPlugin(_) | BrowserItem::Category(_)
             ) && !(is_selected && focused);
             let color = if dim || self.browser.is_cut(&row.item) {
                 theme::fg_dim()
@@ -517,11 +515,16 @@ impl Display {
                 font.clone(),
                 color,
             );
-            if let BrowserItem::Category(category) = row.item
-                && hovered == Some(i)
-                && let Some(kind) = self.browser_category_button(category)
-            {
-                self.draw_category_button(&painter, category, kind);
+            // A running plugin scan turns the Plugins row's refresh arrow,
+            // hovered or not; its button is back once the scan is done.
+            if let BrowserItem::Category(category) = row.item {
+                if category == BrowserCategory::Plugins && self.plugin_catalog_scanning() {
+                    self.draw_plugin_scan(&painter);
+                } else if hovered == Some(i)
+                    && let Some(kind) = self.browser_category_button(category)
+                {
+                    self.draw_category_button(&painter, category, kind);
+                }
             }
         }
     }
@@ -551,31 +554,50 @@ impl Display {
                 draw_plus(painter, button.center(), CATEGORY_ICON_HALF, stroke);
             }
             CategoryButton::Rescan => {
-                let centre = button.center().round();
-                painter.add(arc(
-                    centre,
-                    CATEGORY_ICON_HALF,
-                    REFRESH_FROM,
-                    REFRESH_TO,
-                    stroke,
-                ));
-                painter.add(Shape::convex_polygon(
-                    refresh_arrow_head(centre).to_vec(),
-                    stroke.color,
-                    Stroke::NONE,
-                ));
+                painter.extend(refresh_arrow(button.center().round(), 0.0, stroke));
             }
         }
     }
+
+    /// The Plugins row's refresh arrow, turning while a plugin scan runs
+    /// (the launch scan or a rescan) in place of its button: `fg_dim`, no
+    /// wash, inert — `CategoryButton::Rescan` is back once the scan is done
+    /// (`docs/660-plugin-rescan.md` decision 8). It asks for the next frame
+    /// only when drawn, so the arrow turns, and costs frames, only while the
+    /// row is on screen.
+    fn draw_plugin_scan(&self, painter: &Painter) {
+        let Some(button) = self.browser_category_button_rect(BrowserCategory::Plugins) else {
+            return;
+        };
+        let ctx = painter.ctx();
+        let turn = (ctx.input(|i| i.time) / SCAN_TURN_SECS).fract() as f32 * TAU;
+        let stroke = Stroke::new(ICON_STROKE, theme::fg_dim());
+        painter.extend(refresh_arrow(button.center().round(), turn, stroke));
+        ctx.request_repaint_after(MOVING_FRAME);
+    }
 }
 
-/// The head of the Plugins row's refresh arrow about `centre`: a triangle
-/// at the arc's end ([`REFRESH_TO`]), pointing on clockwise into the gap.
-fn refresh_arrow_head(centre: Pos2) -> [Pos2; 3] {
-    let radial = vec2(REFRESH_TO.cos(), REFRESH_TO.sin());
+/// The Plugins row's refresh arrow about `centre`, turned `turn` radians
+/// clockwise: an arc open at the top (at no turn) and its head.
+fn refresh_arrow(centre: Pos2, turn: f32, stroke: Stroke) -> [Shape; 2] {
+    let (from, to) = (REFRESH_FROM + turn, REFRESH_TO + turn);
+    [
+        arc(centre, CATEGORY_ICON_HALF, from, to, stroke),
+        Shape::convex_polygon(
+            refresh_arrow_head(centre, to).to_vec(),
+            stroke.color,
+            Stroke::NONE,
+        ),
+    ]
+}
+
+/// The head of the refresh arrow about `centre`: a triangle at the arc's
+/// end, screen angle `end`, pointing on clockwise into the gap.
+fn refresh_arrow_head(centre: Pos2, end: f32) -> [Pos2; 3] {
+    let radial = vec2(end.cos(), end.sin());
     let base = centre + radial * CATEGORY_ICON_HALF;
     // The clockwise tangent: screen y points down.
-    let along = vec2(-REFRESH_TO.sin(), REFRESH_TO.cos());
+    let along = vec2(-end.sin(), end.cos());
     let out = radial * REFRESH_HEAD * 0.6;
     [base + along * REFRESH_HEAD, base + out, base - out]
 }
@@ -600,9 +622,31 @@ mod tests {
             first.x > centre.x && last.x < centre.x,
             "the gap is between them"
         );
-        let [tip, a, b] = refresh_arrow_head(centre);
+        let [tip, a, b] = refresh_arrow_head(centre, REFRESH_TO);
         assert!((a.lerp(b, 0.5) - last).length() < 1e-3);
         assert!(tip.x > last.x);
+    }
+
+    /// Turning while a scan runs, the head stays on the arc's end and points
+    /// on clockwise: a quarter turn puts the gap at the right, the head
+    /// pointing down across it.
+    #[test]
+    fn a_turning_refresh_arrow_keeps_its_head_on_the_arcs_end() {
+        let centre = pos2(50.0, 50.0);
+        for turn in [0.0, 1.0, FRAC_PI_2, 4.0, TAU - 0.1] {
+            let end = REFRESH_TO + turn;
+            let last = centre + vec2(end.cos(), end.sin()) * CATEGORY_ICON_HALF;
+            let [tip, a, b] = refresh_arrow_head(centre, end);
+            assert!((a.lerp(b, 0.5) - last).length() < 1e-3, "turn {turn}");
+            assert!(
+                ((tip - centre).length() - CATEGORY_ICON_HALF).abs() < REFRESH_HEAD,
+                "turn {turn}: the tip stays near the circle"
+            );
+        }
+        let [tip, _, _] = refresh_arrow_head(centre, REFRESH_TO + FRAC_PI_2);
+        let last = REFRESH_TO + FRAC_PI_2;
+        let last = centre + vec2(last.cos(), last.sin()) * CATEGORY_ICON_HALF;
+        assert!(last.x > centre.x && tip.y > last.y);
     }
 
     #[test]
@@ -729,7 +773,6 @@ mod tests {
         assert_eq!(BrowserIcon::of(&recent, None), Some(BrowserIcon::Project));
         let clip = BrowserItem::Clip("Riff".to_owned());
         assert_eq!(BrowserIcon::of(&clip, None), Some(BrowserIcon::Clip));
-        assert_eq!(BrowserIcon::of(&BrowserItem::Scanning, None), None);
         let category = BrowserItem::Category(BrowserCategory::Projects);
         assert_eq!(BrowserIcon::of(&category, Some(true)), None);
     }

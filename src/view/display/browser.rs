@@ -237,8 +237,7 @@ pub(super) fn browser_icon_x(depth: u8) -> f32 {
 }
 
 /// Where the text of `row` starts, from the row's left edge: past the icon
-/// column, which every row but a category has — iconless "Scanning…" too, so
-/// the names line up.
+/// column, which every row but a category has, so the names line up.
 pub(super) fn browser_text_x(row: &BrowserRow) -> f32 {
     let icon = if matches!(row.item, BrowserItem::Category(_)) {
         0.0
@@ -373,32 +372,23 @@ impl BrowserFailedPlugin {
 }
 
 /// What the Plugins category lists: the plugins found so far and the
-/// bundles whose scan failed, each in catalog order, and whether the
-/// background scan is still running.
+/// bundles whose scan failed, each in catalog order. A running scan shows
+/// as the Plugins row's turning arrow, not as a row
+/// (`docs/660-plugin-rescan.md` decision 8).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct PluginListing {
     /// The plugins, in the order given.
     plugins: Vec<BrowserPlugin>,
     /// The failed bundles, in the order given.
     failures: Vec<BrowserFailedPlugin>,
-    /// Whether the catalog scan is still running.
-    scanning: bool,
 }
 
 impl PluginListing {
     /// `plugins` and `failures` as listed — the catalog already sorts each
     /// by name, ignoring case, then format, so the same plugin as CLAP and
     /// VST3 sits side by side (`plugin_host::catalog`).
-    pub(super) fn new(
-        plugins: Vec<BrowserPlugin>,
-        failures: Vec<BrowserFailedPlugin>,
-        scanning: bool,
-    ) -> Self {
-        Self {
-            plugins,
-            failures,
-            scanning,
-        }
+    pub(super) fn new(plugins: Vec<BrowserPlugin>, failures: Vec<BrowserFailedPlugin>) -> Self {
+        Self { plugins, failures }
     }
 }
 
@@ -442,9 +432,6 @@ pub(super) enum BrowserItem {
     /// A plugin bundle whose scan failed. Inert: Enter and a double-click
     /// do nothing, and it can't be dragged.
     FailedPlugin(BrowserFailedPlugin),
-    /// The inert "Scanning…" row ending the Plugins category while the
-    /// catalog scan runs.
-    Scanning,
     /// The row a new folder is named on: first under Projects while its
     /// name field is open (⌘⇧N, or the `+` on the Projects row). Nothing is
     /// on disk until Enter.
@@ -468,7 +455,7 @@ impl BrowserItem {
             }
             BrowserItem::Template(_) => Some(BrowserItem::Category(BrowserCategory::Templates)),
             BrowserItem::Clip(_) => Some(BrowserItem::Category(BrowserCategory::Clips)),
-            BrowserItem::Plugin(_) | BrowserItem::FailedPlugin(_) | BrowserItem::Scanning => {
+            BrowserItem::Plugin(_) | BrowserItem::FailedPlugin(_) => {
                 Some(BrowserItem::Category(BrowserCategory::Plugins))
             }
         }
@@ -766,8 +753,7 @@ impl BrowserTree {
     /// then the projects root's loose projects. Under **Templates** (when
     /// expanded): the templates. Under **Clips** (when
     /// expanded): the clips. Under **Plugins** (when listed and expanded):
-    /// the plugins, then the failed ones, then "Scanning…" while the scan
-    /// runs.
+    /// the plugins, then the failed ones.
     fn rebuild_rows(&mut self) {
         let mut rows = vec![BrowserRow {
             item: BrowserItem::Category(BrowserCategory::Recent),
@@ -828,11 +814,9 @@ impl BrowserTree {
                     .iter()
                     .cloned()
                     .map(BrowserItem::FailedPlugin);
-                let scanning = listing.scanning.then_some(BrowserItem::Scanning);
                 rows.extend(
                     plugins
                         .chain(failures)
-                        .chain(scanning)
                         .map(|item| BrowserRow { item, depth: 1 }),
                 );
             }
@@ -1104,7 +1088,7 @@ impl BrowserTree {
                 None
             }
             BrowserItem::Plugin(plugin) => Some(BrowserAction::LoadPlugin(plugin)),
-            BrowserItem::FailedPlugin(_) | BrowserItem::Scanning | BrowserItem::NewFolder => None,
+            BrowserItem::FailedPlugin(_) | BrowserItem::NewFolder => None,
             BrowserItem::Project { folder, name } | BrowserItem::Recent { folder, name } => {
                 Some(BrowserAction::OpenProject { folder, name })
             }
@@ -1365,7 +1349,6 @@ impl Display {
     /// the panel, whenever the background scan reports, and as a rescan
     /// starts.
     pub(super) fn sync_browser_plugins(&mut self) {
-        let scanning = self.plugin_catalog_scanning();
         let listing = Some(PluginListing::new(
             self.plugin_catalog()
                 .iter()
@@ -1385,7 +1368,6 @@ impl Display {
                     bundle_path: failed.bundle_path.clone(),
                 })
                 .collect(),
-            scanning,
         ));
         self.browser.tree.set_plugins(listing);
     }
@@ -2017,12 +1999,10 @@ mod tests {
         let row = |item, depth| BrowserRow { item, depth };
         let category = row(BrowserItem::Category(BrowserCategory::Clips), 0);
         assert_eq!(browser_text_x(&category), browser_icon_x(0));
-        for item in [BrowserItem::Clip("riff".to_owned()), BrowserItem::Scanning] {
-            assert_eq!(
-                browser_text_x(&row(item, 1)),
-                browser_icon_x(1) + BROWSER_ICON_W
-            );
-        }
+        assert_eq!(
+            browser_text_x(&row(BrowserItem::Clip("riff".to_owned()), 1)),
+            browser_icon_x(1) + BROWSER_ICON_W
+        );
     }
 
     /// `folders` (name, projects), the loose projects `root` and `clips`.
@@ -2137,8 +2117,8 @@ mod tests {
     }
 
     /// `tree()` with the Plugins category listing `plugins`, expanded.
-    fn tree_with_plugins(plugins: Vec<BrowserPlugin>, scanning: bool) -> BrowserTree {
-        tree_with_failures(plugins, Vec::new(), scanning)
+    fn tree_with_plugins(plugins: Vec<BrowserPlugin>) -> BrowserTree {
+        tree_with_failures(plugins, Vec::new())
     }
 
     /// `tree()` with the Plugins category listing `plugins` and `failures`,
@@ -2146,10 +2126,9 @@ mod tests {
     fn tree_with_failures(
         plugins: Vec<BrowserPlugin>,
         failures: Vec<BrowserFailedPlugin>,
-        scanning: bool,
     ) -> BrowserTree {
         let mut tree = tree();
-        tree.set_plugins(Some(PluginListing::new(plugins, failures, scanning)));
+        tree.set_plugins(Some(PluginListing::new(plugins, failures)));
         tree.set_item_expanded(&BrowserItem::Category(BrowserCategory::Plugins), true);
         tree
     }
@@ -2196,7 +2175,6 @@ mod tests {
         tree.set_plugins(Some(PluginListing::new(
             vec![plugin("Diva", "CLAP")],
             Vec::new(),
-            true,
         )));
         assert_eq!(items(&tree).last(), Some(&plugins()));
         assert!(!tree.is_category_expanded(BrowserCategory::Plugins));
@@ -2210,15 +2188,12 @@ mod tests {
     }
 
     #[test]
-    fn plugins_list_in_catalog_order_then_scanning() {
-        let tree = tree_with_plugins(
-            vec![
-                plugin("Analog", "VST3"),
-                plugin("Diva", "CLAP"),
-                plugin("diva", "VST3"),
-            ],
-            true,
-        );
+    fn plugins_list_in_catalog_order() {
+        let tree = tree_with_plugins(vec![
+            plugin("Analog", "VST3"),
+            plugin("Diva", "CLAP"),
+            plugin("diva", "VST3"),
+        ]);
         let rows = tree.rows();
         let plugin_rows: Vec<_> = rows
             .iter()
@@ -2234,43 +2209,32 @@ mod tests {
                 BrowserItem::Plugin(plugin("Analog", "VST3")),
                 BrowserItem::Plugin(plugin("Diva", "CLAP")),
                 BrowserItem::Plugin(plugin("diva", "VST3")),
-                BrowserItem::Scanning,
             ]
         );
         assert_eq!(plugin_rows[0].depth, 0);
         assert!(plugin_rows[1..].iter().all(|row| row.depth == 1));
-
-        let done = tree_with_plugins(vec![plugin("Analog", "VST3")], false);
-        assert!(!items(&done).contains(&BrowserItem::Scanning));
     }
 
-    /// The plugins, then the failed ones, then "Scanning…" while the scan
-    /// runs; no row once it is done (the Plugins row's button rescans).
+    /// The plugins, then the failed ones, and nothing after them: a running
+    /// scan shows on the Plugins row, not as a row.
     #[test]
-    fn failures_follow_the_plugins_then_scanning_while_it_runs() {
-        let tail = |scanning| {
-            let tree = tree_with_failures(
-                vec![plugin("Diva", "CLAP")],
-                vec![failed("FM8"), failed("zebra")],
-                scanning,
-            );
+    fn failures_follow_the_plugins() {
+        let tree = tree_with_failures(
+            vec![plugin("Diva", "CLAP")],
+            vec![failed("FM8"), failed("zebra")],
+        );
+        assert_eq!(
             items(&tree)
                 .into_iter()
                 .skip_while(|item| *item != plugins())
                 .skip(1)
-                .collect::<Vec<_>>()
-        };
-        let listed = |last: Option<BrowserItem>| {
-            let mut rows = vec![
+                .collect::<Vec<_>>(),
+            vec![
                 BrowserItem::Plugin(plugin("Diva", "CLAP")),
                 BrowserItem::FailedPlugin(failed("FM8")),
                 BrowserItem::FailedPlugin(failed("zebra")),
-            ];
-            rows.extend(last);
-            rows
-        };
-        assert_eq!(tail(true), listed(Some(BrowserItem::Scanning)));
-        assert_eq!(tail(false), listed(None));
+            ]
+        );
     }
 
     /// Plugins' button rescans, beside Projects' and Templates' `+`; the
@@ -2293,7 +2257,7 @@ mod tests {
 
     #[test]
     fn a_failed_plugin_is_inert_and_says_why_in_the_footer() {
-        let mut tree = tree_with_failures(Vec::new(), vec![failed("FM8")], false);
+        let mut tree = tree_with_failures(Vec::new(), vec![failed("FM8")]);
         tree.select(BrowserItem::FailedPlugin(failed("FM8")));
         assert_eq!(tree.activate(), None);
         tree.arm_delete();
@@ -2328,20 +2292,16 @@ mod tests {
         assert!(BrowserItem::Clip("riff".to_owned()).is_draggable());
         assert!(BrowserItem::Plugin(plugin("Diva", "CLAP")).is_draggable());
         assert!(!BrowserItem::FailedPlugin(failed("FM8")).is_draggable());
-        assert!(!BrowserItem::Scanning.is_draggable());
     }
 
     #[test]
     fn enter_on_a_plugin_loads_it() {
-        let mut tree = tree_with_plugins(vec![plugin("Diva", "CLAP")], true);
+        let mut tree = tree_with_plugins(vec![plugin("Diva", "CLAP")]);
         tree.select(BrowserItem::Plugin(plugin("Diva", "CLAP")));
         assert_eq!(
             tree.activate(),
             Some(BrowserAction::LoadPlugin(plugin("Diva", "CLAP")))
         );
-        tree.select(BrowserItem::Scanning);
-        assert_eq!(tree.activate(), None);
-
         tree.select(BrowserItem::Plugin(plugin("Diva", "CLAP")));
         tree.arm_delete();
         assert!(tree.delete_armed.is_none(), "plugins are never deleted");
@@ -2349,7 +2309,7 @@ mod tests {
 
     #[test]
     fn a_category_collapses_and_left_steps_out_to_it() {
-        let mut tree = tree_with_plugins(vec![plugin("Diva", "CLAP")], false);
+        let mut tree = tree_with_plugins(vec![plugin("Diva", "CLAP")]);
         tree.select(BrowserItem::Plugin(plugin("Diva", "CLAP")));
         tree.collapse();
         assert_eq!(tree.selected(), Some(&plugins()));
@@ -2378,12 +2338,11 @@ mod tests {
 
     #[test]
     fn a_growing_catalog_keeps_the_selection() {
-        let mut tree = tree_with_plugins(vec![plugin("Diva", "CLAP")], true);
+        let mut tree = tree_with_plugins(vec![plugin("Diva", "CLAP")]);
         tree.select(BrowserItem::Plugin(plugin("Diva", "CLAP")));
         tree.set_plugins(Some(PluginListing::new(
             vec![plugin("Diva", "CLAP"), plugin("Analog", "VST3")],
             Vec::new(),
-            false,
         )));
         assert_eq!(
             tree.selected(),
@@ -2840,7 +2799,6 @@ mod tests {
             templates(),
             clips(),
             BrowserItem::Plugin(plugin("Diva", "CLAP")),
-            BrowserItem::Scanning,
         ] {
             assert_eq!(item.renamable_name(), None);
             assert_eq!(item.renamed("x".into()), None);
@@ -2902,7 +2860,6 @@ mod tests {
             clips(),
             clip("a1_T1_B1"),
             BrowserItem::Category(BrowserCategory::Plugins),
-            BrowserItem::Scanning,
             BrowserItem::NewFolder,
         ] {
             assert_eq!(item.paste_folder(), None, "{item:?}");

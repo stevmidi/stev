@@ -232,9 +232,8 @@ impl Display {
             if disconnected {
                 self.instruments.plugin_catalog_rx = None;
             }
-            // The browser's Plugins category lists the catalog as it grows,
-            // and drops its "Scanning…" row once the scan is done.
-            if changed || disconnected {
+            // The browser's Plugins category lists the catalog as it grows.
+            if changed {
                 self.sync_browser_plugins();
             }
         }
@@ -328,15 +327,15 @@ impl Display {
 
     /// The Plugins row's refresh button: scans every plugin again on a fresh
     /// `"plugin-catalog-scan"` thread, trying the failures again and picking
-    /// up what was installed since (and VST3 plugins updated since). The browser keeps the old
-    /// list, ending in "Scanning…", until the new one arrives in one piece
-    /// (`docs/660-plugin-rescan.md` decisions 9 and 10).
+    /// up what was installed since (and VST3 plugins updated since). The
+    /// browser keeps the old list, the Plugins row's arrow turning, until the
+    /// new one arrives in one piece (`docs/660-plugin-rescan.md` decisions 8
+    /// to 10).
     pub(super) fn rescan_plugins(&mut self) {
         if !self.plugin_rescan_available() {
             return;
         }
         self.start_plugin_catalog_scan(CatalogScan::Rescan);
-        self.sync_browser_plugins();
     }
 
     /// Where the plugin `plugin_id` in the bundle at `bundle_path` sits in
@@ -368,8 +367,8 @@ impl Display {
 
     /// Whether the background catalog scan is still running. The catalog is
     /// delivered per format, so it can be non-empty and still growing; the
-    /// browser shows a "Scanning…" row while this is true so a plugin that
-    /// hasn't been found *yet* doesn't read as not installed.
+    /// browser's Plugins row turns its refresh arrow while this is true so a
+    /// plugin that hasn't been found *yet* doesn't read as not installed.
     pub(super) fn plugin_catalog_scanning(&self) -> bool {
         self.instruments.plugin_catalog_rx.is_some()
     }
