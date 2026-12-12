@@ -166,9 +166,14 @@ unsafe impl EntryProvider for GuardedEntry {
     }
 }
 
-/// The executable of the `.clap` bundle at `bundle`, as its `Info.plist`
-/// names it (what `clack-host`'s own loader resolves).
+/// The executable of the `.clap` at `bundle`, as `clack-host`'s own loader
+/// resolves it: the file itself for a `.clap` that is a bare executable,
+/// else the one its bundle's `Info.plist` names. Either way `init` is
+/// handed `bundle`, as `clack-host` hands it.
 fn executable(bundle: &Path) -> Option<PathBuf> {
+    if bundle.is_file() {
+        return Some(bundle.to_path_buf());
+    }
     let url = CFURL::from_directory_path(bundle)?;
     CFBundle::new(None, Some(&url))?
         .executable_url()?
@@ -195,7 +200,10 @@ pub(super) fn load_entry(bundle: &Path) -> Result<PluginEntry, ScanFailure> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
+    use crate::core::paths::scratch_dir;
 
     unsafe extern "C" {
         /// Throws `std::runtime_error("init")`, shaped as `init`;
@@ -238,6 +246,18 @@ mod tests {
     /// `std::runtime_error(call)`.
     fn threw<T>(call: &str) -> Result<T, String> {
         Err(format!("{call} threw std::runtime_error: {call}"))
+    }
+
+    #[test]
+    fn a_clap_that_is_a_bare_file_is_its_own_executable() {
+        let root = scratch_dir("clap-bare-file");
+        let flat = root.join("Flat.clap");
+        fs::write(&flat, b"").unwrap();
+        assert_eq!(executable(&flat), Some(flat.clone()));
+        // A folder that is no bundle has none.
+        let empty = root.join("Empty.clap");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(executable(&empty), None);
     }
 
     #[test]
