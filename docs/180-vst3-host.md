@@ -48,7 +48,7 @@ obligation. Most advice online predates this and should be disregarded.
 
 | File | Responsibility |
 |---|---|
-| `mod.rs` | `scan_catalog(CatalogScan)` — VST3's single entry point into the shared catalog. |
+| `mod.rs` | `scan_catalog()` — VST3's single entry point into the shared catalog — and `forget_scan_failures` (clears the cached failures before a rescan). |
 | `module.rs` | `Vst3Module` (a loaded module + its `IPluginFactory`), `with_module` (load, use, unload; the scan), `cached_module` (load and keep; instantiation), `module_file` (the file holding a bundle's code, the cache's key). The loading itself is `Library` (`CFBundle`, `bundleEntry`/`bundleExit`). |
 | `child.rs` | The out-of-process scanner: `SCAN_FLAG`, `run_if_scan_child` (the child half, called first thing in `main`), `scan_bundle_out_of_process` (the parent half), the per-bundle timeout. The process setup keeps the child out of the Dock (`prepare_scan_child`, `configure_scan_command`). |
 | `cache.rs` | `ScanCache` — the on-disk record of what each bundle yielded, keyed by its code's mtime and size, so a cold scan happens once per plugin install rather than once per launch. |
@@ -167,7 +167,7 @@ A **rescan** (the browser's Rescan row, `CatalogScan::Rescan`, `660`) fires it
 once, at the end: the browser already has a list, and a delivery after CLAP
 would drop every VST3 plugin from it until VST3 finished, which is 30 s per
 hung plugin. It runs the whole scan again on a fresh thread after
-`ScanCache::clear_failures`: unchanged good bundles are cache hits, the failed
+`vst3::forget_scan_failures` (`ScanCache::clear_failures`, saved): unchanged good bundles are cache hits, the failed
 ones, new installs and updated plugins are scanned.
 
 ## Scanning runs out of process, and it has to

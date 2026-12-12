@@ -32,7 +32,7 @@
 //! what Enter means), unit-tested; the `impl Display` below drives it from
 //! input and reads the filesystem.
 
-use std::{collections::HashSet, path::PathBuf, time::Instant};
+use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Instant};
 
 use egui::{Context, Key, Pos2, Vec2, vec2};
 
@@ -40,6 +40,7 @@ use crate::core::{
     config::BROWSER_W_DEFAULT,
     input_event::{CLIP_CLIPBOARD_SENTINEL, is_pane_focus_key},
     keymap::Action,
+    plugin_host::catalog::ScanFailure,
     project::{
         Followed, LibraryChange, ProjectAction, ProjectOrigin, clip_path, copy_project,
         delete_clip, delete_project, delete_project_folder, delete_template, follow_recent,
@@ -311,10 +312,8 @@ pub(super) struct BrowserFailedPlugin {
     pub(super) name: String,
     /// The format's short label (`CLAP`, `VST3`).
     pub(super) format: &'static str,
-    /// How its scan failed, in a word or three (`threw`, `would not load`).
-    pub(super) kind: &'static str,
-    /// What happened, in full, for the footer.
-    pub(super) detail: String,
+    /// Why its scan failed.
+    pub(super) failure: ScanFailure,
     /// Path to the plugin bundle: two failed rows of the same name (one per
     /// install root) are told apart by it.
     pub(super) bundle_path: PathBuf,
@@ -324,12 +323,13 @@ impl BrowserFailedPlugin {
     /// The dim text at the row's right end, where a plugin row shows its
     /// format: the format and how the scan failed, e.g. `VST3 · threw`.
     pub(super) fn tag(&self) -> String {
-        format!("{} · {}", self.format, self.kind)
+        format!("{} · {}", self.format, self.failure.kind.label())
     }
 
-    /// The footer's line while the row is selected.
+    /// The footer's line while the row is selected: the name and the
+    /// failure as the log gives it.
     pub(super) fn footer_line(&self) -> String {
-        format!("{} {}: {}", self.name, self.kind, self.detail)
+        format!("{} {}", self.name, self.failure)
     }
 }
 
@@ -501,6 +501,25 @@ impl BrowserItem {
                 *folder == project.folder && *name == project.name
             }
             _ => false,
+        }
+    }
+
+    /// The footer's line while this row is selected: a failed plugin's
+    /// reason; `None` for every other row.
+    fn footer_line(&self) -> Option<String> {
+        match self {
+            BrowserItem::FailedPlugin(failed) => Some(failed.footer_line()),
+            _ => None,
+        }
+    }
+
+    /// The dim text at the row's right end: a plugin's format, a failed
+    /// plugin's format and how it failed; `None` for every other row.
+    pub(super) fn tag(&self) -> Option<Cow<'static, str>> {
+        match self {
+            BrowserItem::Plugin(plugin) => Some(Cow::Borrowed(plugin.format)),
+            BrowserItem::FailedPlugin(failed) => Some(Cow::Owned(failed.tag())),
+            _ => None,
         }
     }
 
@@ -935,13 +954,10 @@ impl BrowserTree {
         Some(format!("Delete {what}? Enter deletes, Esc cancels"))
     }
 
-    /// The selected failed plugin's line for the footer: its name, how its
-    /// scan failed and why. `None` for any other row.
-    pub(super) fn failure_line(&self) -> Option<String> {
-        match self.selected.as_ref()? {
-            BrowserItem::FailedPlugin(failed) => Some(failed.footer_line()),
-            _ => None,
-        }
+    /// The footer's line for the selected row, which only a failed plugin
+    /// has: its name, how its scan failed and why.
+    pub(super) fn selected_footer_line(&self) -> Option<String> {
+        self.selected.as_ref()?.footer_line()
     }
 
     /// Selects `item` and disarms a pending delete.
@@ -1334,13 +1350,7 @@ impl Display {
     /// the panel, whenever the background scan reports, and as a rescan
     /// starts.
     pub(super) fn sync_browser_plugins(&mut self) {
-        let scan = if self.plugin_catalog_scanning() {
-            PluginScan::Running
-        } else if self.plugin_rescan_available() {
-            PluginScan::Done
-        } else {
-            PluginScan::Off
-        };
+        let scan = self.plugin_scan();
         let listing = Some(PluginListing::new(
             self.plugin_catalog()
                 .iter()
@@ -1356,8 +1366,7 @@ impl Display {
                 .map(|failed| BrowserFailedPlugin {
                     name: failed.name(),
                     format: failed.format.label(),
-                    kind: failed.failure.kind.label(),
-                    detail: failed.failure.detail.clone(),
+                    failure: failed.failure.clone(),
                     bundle_path: failed.bundle_path.clone(),
                 })
                 .collect(),
@@ -2095,8 +2104,7 @@ mod tests {
         BrowserFailedPlugin {
             name: name.into(),
             format: "VST3",
-            kind: "threw",
-            detail: "bundleEntry threw std::runtime_error".into(),
+            failure: ScanFailure::threw("bundleEntry threw std::runtime_error"),
             bundle_path: PathBuf::from(format!("/{name}.vst3")),
         }
     }
@@ -2262,15 +2270,18 @@ mod tests {
             "a failed plugin is never deleted"
         );
         assert_eq!(
-            tree.failure_line().as_deref(),
+            tree.selected_footer_line().as_deref(),
             Some("FM8 threw: bundleEntry threw std::runtime_error")
         );
-        assert_eq!(failed("FM8").tag(), "VST3 · threw");
+        assert_eq!(
+            BrowserItem::FailedPlugin(failed("FM8")).tag().as_deref(),
+            Some("VST3 · threw")
+        );
 
         // Left steps out to the category, which has no footer line.
         tree.collapse();
         assert_eq!(tree.selected(), Some(&plugins()));
-        assert_eq!(tree.failure_line(), None);
+        assert_eq!(tree.selected_footer_line(), None);
     }
 
     #[test]

@@ -112,7 +112,8 @@ impl Display {
     /// The footer's hint line: the velocity a held ⌘-drag is setting, else
     /// the knob panel's line (an armed knob's prompt, the parameter under the
     /// pointer — `Display::knob_footer_hint`), else the hint for the control
-    /// under the pointer, if it has one.
+    /// under the pointer, if it has one, else, in the shown browser, the
+    /// selected row's line (a failed plugin's reason).
     pub(super) fn footer_hint(&mut self) -> Option<String> {
         if let Some(drag) = &self.gesture.velocity_drag {
             // One pass over the shapes against the sorted targets: a lookup
@@ -132,7 +133,18 @@ impl Display {
         if let Some(hint) = self.knob_footer_hint() {
             return Some(hint);
         }
-        self.hovered_control()?.hint(&self.keymap)
+        if let Some(hint) = self
+            .hovered_control()
+            .and_then(|control| control.hint(&self.keymap))
+        {
+            return Some(hint);
+        }
+        // In the shown browser, why the selected failed plugin's scan failed
+        // (`docs/660-plugin-rescan.md` decision 7).
+        self.browser
+            .visible
+            .then(|| self.browser.tree.selected_footer_line())
+            .flatten()
     }
 }
 

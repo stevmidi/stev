@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{clap, vst3};
+use crate::core::project::file_stem;
 
 /// A plugin format Stev can host. A track's instrument is one of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -87,12 +88,19 @@ pub(crate) struct FailedPlugin {
 }
 
 impl FailedPlugin {
+    /// The `format` bundle at `bundle_path`, whose scan failed with `failure`.
+    pub(crate) fn new(format: PluginFormat, bundle_path: &Path, failure: ScanFailure) -> Self {
+        Self {
+            format,
+            bundle_path: bundle_path.to_path_buf(),
+            failure,
+        }
+    }
+
     /// The name it is listed by: the bundle's file stem, since a bundle that
     /// would not load has no class names to show.
     pub(crate) fn name(&self) -> String {
-        self.bundle_path
-            .file_stem()
-            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+        file_stem(&self.bundle_path)
     }
 }
 
@@ -276,6 +284,11 @@ const BUNDLE_SCAN_DEPTH: u8 = 4;
 /// installed in both formats, so the two land adjacent and the format tag in
 /// the browser is what tells them apart.
 pub(crate) fn scan_catalog(scan: CatalogScan, deliver: impl FnMut(PluginCatalog)) {
+    if scan == CatalogScan::Rescan {
+        // Only VST3 remembers failures across scans; CLAP scans every bundle
+        // each time.
+        vst3::forget_scan_failures();
+    }
     // Cheapest format first, so something reaches the browser quickly.
     merge_scans(scan, [clap::scan_catalog, vst3::scan_catalog], deliver);
 }
@@ -287,12 +300,12 @@ pub(crate) fn scan_catalog(scan: CatalogScan, deliver: impl FnMut(PluginCatalog)
 /// slow scan cannot hold back a fast one's list.
 fn merge_scans<const N: usize>(
     scan: CatalogScan,
-    scans: [fn(CatalogScan) -> PluginCatalog; N],
+    scans: [fn() -> PluginCatalog; N],
     mut deliver: impl FnMut(PluginCatalog),
 ) {
     let mut out = PluginCatalog::default();
     for (i, format_scan) in scans.into_iter().enumerate() {
-        out.merge(format_scan(scan));
+        out.merge(format_scan());
         if scan == CatalogScan::Launch || i + 1 == N {
             deliver(out.clone());
         }
@@ -359,14 +372,14 @@ mod tests {
     }
 
     fn failed(format: PluginFormat, stem: &str) -> FailedPlugin {
-        FailedPlugin {
+        FailedPlugin::new(
             format,
-            bundle_path: PathBuf::from(format!("/Plug-Ins/{stem}.bundle")),
-            failure: ScanFailure::would_not_load("test"),
-        }
+            &PathBuf::from(format!("/Plug-Ins/{stem}.bundle")),
+            ScanFailure::would_not_load("test"),
+        )
     }
 
-    fn fast(_: CatalogScan) -> PluginCatalog {
+    fn fast() -> PluginCatalog {
         SCAN_LOG.with(|log| log.borrow_mut().push(0));
         PluginCatalog {
             entries: vec![
@@ -377,7 +390,7 @@ mod tests {
         }
     }
 
-    fn slow(_: CatalogScan) -> PluginCatalog {
+    fn slow() -> PluginCatalog {
         SCAN_LOG.with(|log| log.borrow_mut().push(1));
         PluginCatalog {
             entries: vec![

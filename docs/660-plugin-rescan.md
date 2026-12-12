@@ -76,6 +76,7 @@ So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plu
 - **A failure's detail doesn't name the bundle.** The log line names it already, and the browser row will; only an instrument load's error (`cached_module`) adds the path.
 - **The catalog says where the scan stands in three states** (phase 2): the browser's last row is `Scanning…` while a scan runs, Rescan once one has delivered, and neither without a plugin host (`PluginScan::Off`), where a rescan would list plugins nothing can load.
 - **A selected Rescan hands the selection to `Scanning…`**, the row that takes its place, so a second Enter while the rescan runs does nothing.
+- **The format scans know nothing of a rescan** (from `/simplify`): `scan_catalog` clears the VST3 failures first (`vst3::forget_scan_failures`), and only the delivery depends on `CatalogScan`. The browser row keeps the `ScanFailure` itself, so the footer gives the failure as the log does, and its line comes through `footer_hint`.
 - **No verdict, nothing cached** (from the code review, decision 3). An exit without a result was first cached as `would not load`, as it had been as a plain failure before: a child that couldn't write its file on a full disk would have blamed the plugin until it changed.
 
 ## Open questions

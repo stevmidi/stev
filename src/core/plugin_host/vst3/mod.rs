@@ -40,10 +40,11 @@ use std::sync::Arc;
 use log::info;
 
 use crate::core::audio::MAX_FRAMES;
-use crate::core::plugin_host::catalog::{CatalogScan, PluginCatalog, PluginCatalogEntry};
+use crate::core::plugin_host::catalog::{PluginCatalog, PluginCatalogEntry};
 use crate::core::plugin_host::voice::Activation;
 use crate::core::plugin_host::{LoadedInstrument, PluginAudioHandle};
 
+use cache::ScanCache;
 use editor::Vst3Editor;
 use voice::Vst3Voice;
 
@@ -94,6 +95,14 @@ pub(super) fn load(
 /// VST3's half of the shared catalog scan — see
 /// [`catalog::scan_catalog`](crate::core::plugin_host::catalog::scan_catalog),
 /// which merges every format's results and sorts them.
-pub(super) fn scan_catalog(scan: CatalogScan) -> PluginCatalog {
-    discovery::scan_catalog(scan)
+pub(super) fn scan_catalog() -> PluginCatalog {
+    discovery::scan_catalog()
+}
+
+/// Forgets every cached scan failure, so the next scan tries those plugins
+/// again: the browser's Rescan (`docs/660-plugin-rescan.md` decision 9).
+pub(super) fn forget_scan_failures() {
+    let mut cache = ScanCache::load();
+    cache.clear_failures();
+    cache.save();
 }

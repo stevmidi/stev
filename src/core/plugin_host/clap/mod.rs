@@ -23,7 +23,7 @@ mod voice;
 use std::sync::Arc;
 
 use crate::core::audio::MAX_FRAMES;
-use crate::core::plugin_host::catalog::{CatalogScan, PluginCatalog, PluginCatalogEntry};
+use crate::core::plugin_host::catalog::{PluginCatalog, PluginCatalogEntry};
 use crate::core::plugin_host::voice::Activation;
 use crate::core::plugin_host::{LoadedInstrument, PluginAudioHandle};
 
@@ -33,8 +33,7 @@ use voice::ClapVoice;
 /// CLAP's half of the shared catalog scan — see
 /// [`catalog::scan_catalog`](crate::core::plugin_host::catalog::scan_catalog),
 /// which merges every format's results and sorts them.
-/// CLAP keeps no scan cache, so a rescan is the same scan as at launch.
-pub(super) fn scan_catalog(_scan: CatalogScan) -> PluginCatalog {
+pub(super) fn scan_catalog() -> PluginCatalog {
     discovery::scan_catalog()
 }
 

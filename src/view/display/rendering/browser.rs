@@ -446,32 +446,23 @@ impl Display {
                 }
                 BrowserItem::Template(name) => (name.clone(), false),
                 BrowserItem::Clip(name) => (format!("{name}.mid"), false),
-                BrowserItem::Plugin(plugin) => {
-                    // Right-aligned, so no text measurement is needed.
-                    painter.text(
-                        pos2(row_rect.max.x - FORMAT_RIGHT_X, mid_y),
-                        Align2::RIGHT_CENTER,
-                        plugin.format,
-                        font.clone(),
-                        theme::fg_dim(),
-                    );
-                    (plugin.name.clone(), false)
-                }
-                BrowserItem::FailedPlugin(failed) => {
-                    painter.text(
-                        pos2(row_rect.max.x - FORMAT_RIGHT_X, mid_y),
-                        Align2::RIGHT_CENTER,
-                        failed.tag(),
-                        font.clone(),
-                        theme::fg_dim(),
-                    );
-                    (failed.name.clone(), false)
-                }
+                BrowserItem::Plugin(plugin) => (plugin.name.clone(), false),
+                BrowserItem::FailedPlugin(failed) => (failed.name.clone(), false),
                 BrowserItem::Scanning => ("Scanning…".to_owned(), false),
                 BrowserItem::Rescan => ("Rescan".to_owned(), false),
                 // Its name field sits over it.
                 BrowserItem::NewFolder => (String::new(), false),
             };
+            if let Some(tag) = row.item.tag() {
+                // Right-aligned, so no text measurement is needed.
+                painter.text(
+                    pos2(row_rect.max.x - FORMAT_RIGHT_X, mid_y),
+                    Align2::RIGHT_CENTER,
+                    tag,
+                    font.clone(),
+                    theme::fg_dim(),
+                );
+            }
             if let Some(icon) = BrowserIcon::of(&row.item, expanded) {
                 // Whole points, so the lines land on whole pixels on Retina.
                 let origin = pos2(

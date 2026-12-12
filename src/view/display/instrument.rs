@@ -39,7 +39,7 @@ use crate::models::track::{InstrumentRef, TrackOutput};
 
 use super::Display;
 use super::audio_restart::{AudioRestart, STALLED_AFTER};
-use super::browser::BrowserPlugin;
+use super::browser::{BrowserPlugin, PluginScan};
 use super::instrument_restore::InstrumentRestore;
 use super::modal_focus::Overlay;
 use super::status_message::StatusMessage;
@@ -320,10 +320,16 @@ impl Display {
             .map_or(&[], |catalog| &catalog.failures)
     }
 
-    /// Whether the browser can offer a Rescan: a scan has delivered (so the
-    /// plugin host is running) and none is running now.
-    pub(super) fn plugin_rescan_available(&self) -> bool {
-        self.instruments.plugin_catalog.is_some() && !self.plugin_catalog_scanning()
+    /// Where the catalog scan stands: running, done (a scan has delivered,
+    /// so the plugin host is running and a Rescan is on offer), or never run.
+    pub(super) fn plugin_scan(&self) -> PluginScan {
+        if self.plugin_catalog_scanning() {
+            PluginScan::Running
+        } else if self.instruments.plugin_catalog.is_some() {
+            PluginScan::Done
+        } else {
+            PluginScan::Off
+        }
     }
 
     /// The browser's Rescan row: scans every plugin again on a fresh
@@ -332,7 +338,7 @@ impl Display {
     /// list, with "Scanning…" in place of Rescan, until the new one arrives
     /// in one piece (`docs/660-plugin-rescan.md` decisions 9 and 10).
     pub(super) fn rescan_plugins(&mut self) {
-        if !self.plugin_rescan_available() {
+        if self.plugin_scan() != PluginScan::Done {
             return;
         }
         self.attach_plugin_catalog_rx(start_plugin_catalog_scan(CatalogScan::Rescan));

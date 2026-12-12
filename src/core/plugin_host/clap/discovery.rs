@@ -66,26 +66,22 @@ pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, PluginEntr
 /// [`scan_catalog`](crate::core::plugin_host::catalog::scan_catalog)'s job.
 pub(super) fn scan_catalog() -> PluginCatalog {
     let mut failures = Vec::new();
-    let mut fail = |bundle: PathBuf, failure: ScanFailure| {
+    let mut fail = |bundle: &Path, failure: ScanFailure| {
         warn!("clap: scan of {} failed: {failure}", bundle.display());
-        failures.push(FailedPlugin {
-            format: PluginFormat::Clap,
-            bundle_path: bundle,
-            failure,
-        });
+        failures.push(FailedPlugin::new(PluginFormat::Clap, bundle, failure));
     };
     let mut entries = Vec::new();
     for bundle in installed_bundles(PluginFormat::Clap) {
         let entry = match cached_entry(&bundle) {
             Ok(entry) => entry,
             Err(e) => {
-                fail(bundle, ScanFailure::would_not_load(e.to_string()));
+                fail(&bundle, ScanFailure::would_not_load(e.to_string()));
                 continue;
             }
         };
         let Some(factory) = entry.get_plugin_factory() else {
             fail(
-                bundle,
+                &bundle,
                 ScanFailure::would_not_load("it exposes no plugin factory"),
             );
             continue;

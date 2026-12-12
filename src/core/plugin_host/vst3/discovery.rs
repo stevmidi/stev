@@ -23,8 +23,7 @@ use vst3::Steinberg::{
 use vst3::Steinberg::{IPluginFactory2, IPluginFactory3};
 
 use crate::core::plugin_host::catalog::{
-    CatalogScan, FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure,
-    installed_bundles,
+    FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure, installed_bundles,
 };
 
 use super::cache::{CachedClass, ScanCache};
@@ -70,27 +69,21 @@ struct ClassInfo {
 /// warm one is a single file read.
 ///
 /// A bundle whose scan failed is remembered with the reason and skipped until
-/// the plugin changes or a [`Rescan`](CatalogScan::Rescan) clears it, so one
+/// the plugin changes or a Rescan clears it
+/// ([`forget_scan_failures`](super::forget_scan_failures)), so one
 /// bad plugin costs its own absence rather than a crash or a minute of every
 /// launch; it is listed with the reason as a failure, and the log says why
 /// at each launch.
 /// Sorting across formats is the shared
 /// [`scan_catalog`](crate::core::plugin_host::catalog::scan_catalog)'s job.
-pub(super) fn scan_catalog(scan: CatalogScan) -> PluginCatalog {
+pub(super) fn scan_catalog() -> PluginCatalog {
     let bundles = installed_bundles(PluginFormat::Vst3);
     let mut cache = ScanCache::load();
     cache.retain_installed(&bundles);
-    if scan == CatalogScan::Rescan {
-        cache.clear_failures();
-    }
 
     let mut failures = Vec::new();
     let mut fail = |bundle: &Path, failure: ScanFailure| {
-        failures.push(FailedPlugin {
-            format: PluginFormat::Vst3,
-            bundle_path: bundle.to_path_buf(),
-            failure,
-        });
+        failures.push(FailedPlugin::new(PluginFormat::Vst3, bundle, failure));
     };
     let mut entries = Vec::new();
     for bundle in &bundles {

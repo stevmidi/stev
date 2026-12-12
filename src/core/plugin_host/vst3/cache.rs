@@ -158,11 +158,7 @@ impl ScanCache {
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
-        let before = self.bundles.len();
-        self.bundles.retain(|path, _| installed.contains(path));
-        if self.bundles.len() != before {
-            self.dirty = true;
-        }
+        self.retain(|path, _| installed.contains(path));
     }
 
     /// Forgets every bundle whose scan failed, so this scan tries them again:
@@ -170,8 +166,14 @@ impl ScanCache {
     /// Good entries are kept, since one only goes stale when its plugin
     /// changes, and that already rescans it.
     pub(super) fn clear_failures(&mut self) {
+        self.retain(|_, cached| cached.failure.is_none());
+    }
+
+    /// Keeps the entries `keep` accepts, marking the file worth rewriting
+    /// if any went.
+    fn retain(&mut self, keep: impl FnMut(&String, &mut CachedBundle) -> bool) {
         let before = self.bundles.len();
-        self.bundles.retain(|_, cached| cached.failure.is_none());
+        self.bundles.retain(keep);
         if self.bundles.len() != before {
             self.dirty = true;
         }
