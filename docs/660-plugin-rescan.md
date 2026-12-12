@@ -1,0 +1,74 @@
+# Rescanning Plugins That Failed, and Saying Why
+
+**Status: proposed 2026-12-12, not yet agreed. Two phases. Issue: #54 (opened before this doc, from the Windows FM8 hunt; its Windows wording is history).** A plugin whose scan failed is listed in the browser's Plugins category with the reason it failed, and a Rescan row tries those plugins again without restarting Stev. The log says why each one failed. Today a VST3 plugin whose scan failed is skipped silently until its file changes, and a CLAP plugin that won't load is skipped with nothing logged.
+
+## Why
+
+- **There is no way back from inside Stev.** The VST3 scan cache (`vst3/cache.rs`) remembers a failed scan as `failed: true` and skips the bundle until its code file's mtime or size changes. With FM8 the cause was outside the plugin (a missing folder its init needed, #53). Once that was fixed, Stev still skipped FM8, and the only ways back were reinstalling it or editing `~/Library/Caches/stev/vst3-catalog-cache.json` by hand.
+- **A throw is now cached as "no instruments here".** Since #53 a plugin that throws while loading no longer kills the scan child: `guard` catches the throw and `with_module` returns `Err`. But `classes_in_bundle` (`vst3/discovery.rs`) turns that into an empty list, the child writes a normal result, and the parent caches the bundle as an effect (`failed: false`). The plugin is skipped until its file changes, as before, and now without even a warning in the log.
+- **The log doesn't say why.** A failed VST3 scan logs `scan child produced no result (exit status …)`, a raw status. A CLAP bundle that fails to load (`clap/discovery.rs`, `let Ok(entry) = cached_entry(..) else { continue }`) logs nothing.
+- **"Why isn't X here" has no answer in the app.** The user sees a plugin missing from the browser and has nothing to go on.
+
+## What this covers
+
+| | VST3 | CLAP |
+|---|---|---|
+| Scan | a child process per bundle (`vst3/child.rs`) | in process, on `"plugin-catalog-scan"` |
+| Cached across launches | yes, keyed by the code file's mtime and size | no: every launch scans again |
+| Stuck after a failure | **yes**, until the plugin changes | no |
+| Says why | no | no |
+
+So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plugin that **throws** while loading still closes Stev (#58); once #58 is fixed, that throw arrives here as an ordinary load error and is listed like any other (§ Decisions 6).
+
+**Not covered:** the issue's VST2 bullet. On macOS a VST2 plugin is a `.vst` bundle, and `installed_bundles` walks only `.vst3` and `.clap`, so it is never seen. FM8's VST2 confusion (a `.dll` exporting `VSTPluginMain` in a VST3 folder) was Windows only.
+
+## Decisions
+
+1. **A failure has a kind and a detail.** The kind is one of a few words the browser can show: `crashed`, `hung`, `threw`, `would not load`. The detail is the full message for the log and the footer: the signal (`SIGSEGV`), the timeout, the plugin's exception text when the guard has it, or the load error (`exports no GetPluginFactory`, the CLAP entry error). The kind is chosen by Stev from how the scan ended, never parsed from the detail.
+
+2. **The VST3 child reports a load failure.** `classes_in_bundle` returns `Result<Vec<CachedClass>, ScanFailure>` instead of an empty list. `ScanResult` gets an `error: Option<ScanFailure>` field, which the child writes whenever loading the bundle failed. A bundle that loaded and has no instrument classes is still `Ok(vec![])`: an effect, cached as now, not listed.
+
+3. **The parent names how the child ended.** With no result file, a child killed by a signal is `crashed` (the detail names the signal, read with `ExitStatusExt::signal`), one killed at the 30 s timeout is `hung`, and any other exit is `would not load` with its exit status. That turns the status into a kind and detail in a pure function, so it can be tested without spawning a child.
+
+4. **The cache keeps the failure, not just a flag.** `CachedBundle::failed: bool` becomes `failure: Option<ScanFailure>`, and `CACHE_VERSION` goes to 3. An older cache is discarded and the next launch is a cold scan (seconds, once), which is always safe because the scan can be repeated. On a cache hit with a failure, the log line keeps its current place and gains the reason: `vst3: skipping FM8.vst3: its last scan failed (threw: …); Rescan in the browser to try again`.
+
+5. **A failure is never retried on its own.** Not at each launch and not after a few days. A plugin that hangs would cost 30 s of scanning every launch, and one that crashes would do it again each time. The plugin changing (an update or a reinstall) still clears the failure, as it does now. Otherwise only Rescan clears it.
+
+6. **The catalog carries failures.** The scan thread's channel sends a `PluginCatalog { entries, failures }` instead of `Vec<PluginCatalogEntry>`. Each failure is `{ format, bundle_path, failure }`. VST3 fills it from fresh failures and failed cache hits, and CLAP from bundles that won't load or expose no plugin factory. Nothing else reading the catalog changes: the track picker, a load and a project open all read `entries`.
+
+7. **Failed plugins are listed in the browser.** After the plugins in the Plugins category, each failure gets a dim row: the bundle's name (its file stem: a bundle that wouldn't load has no class names to show), then the format and kind where a plugin row shows the format, e.g. `FM8   VST3 · threw`. The rows are sorted like plugins, by name, ignoring case. A failed row is inert: Enter and a double-click do nothing, and it can't be dragged. Selecting it shows the detail in the footer, in `fg_dim` (the footer hints, no alarm colours).
+
+8. **One Rescan row ends the category.** It is always there once the scan has finished, and the `Scanning…` row takes its place while a scan runs. Enter or a double-click on it starts a rescan. It isn't an `Action` with a key: like every other browser row, it acts by Enter.
+
+9. **A rescan retries the failures and picks up what changed.** It clears every failed entry in the VST3 cache and runs the whole catalog scan again on a fresh `"plugin-catalog-scan"` thread. Unchanged good bundles are cache hits (about 60 ms for 20 bundles). Failed ones, new installs and updated plugins are scanned. CLAP has no cache, so it is all scanned again. A plugin installed while Stev runs therefore shows up after a Rescan, without a restart. There is no "clear the whole cache": a good entry only goes stale when its plugin changes, and that already rescans it.
+
+10. **The old list stays until the rescan is done.** The launch scan sends the catalog once per format, so the fast CLAP list shows first. A rescan that did the same would drop every VST3 plugin from the browser until VST3 finished, which can be 30 s per hung plugin. So a rescan sends the catalog once, at the end. Until then the browser shows the old list with `Scanning…` in place of Rescan.
+
+11. **Nothing already loaded moves.** Tracks hold their plugins by bundle path and plugin id, so a new catalog changes nothing on a track. A CLAP bundle already loaded in this process stays in `ENTRY_CACHE` and keeps its old code until a restart, as now. A rescan lists it again from that loaded entry.
+
+## Phases
+
+### Phase 1: the reasons
+
+- `ScanFailure { kind, detail }` and its kinds, beside the catalog types (`plugin_host/catalog.rs`), shared by both formats.
+- VST3: `classes_in_bundle` returning a `Result` (2), `ScanResult::error`, the parent's exit-status naming (3), `CachedBundle::failure` and `CACHE_VERSION` 3 (4), the log lines with reasons.
+- CLAP: a `warn!` with the reason for a bundle that won't load or has no factory.
+- Tests: the exit-status naming (a signal, the timeout, a non-zero exit); `ScanResult` round-tripping an error; a cached failure round-tripping its kind and detail; a version-2 cache discarded. Through `fixtures/plugins/thrower/`, by hand: the thrower is cached as `threw` (it was cached as an effect).
+- Docs: `180` § The cache (a failure with its reason, version 3) and the child's protocol; `130` if it describes the CLAP scan's silence.
+- `CHANGELOG.md` under `Changed`: the log says why a plugin's scan failed, and a VST3 plugin that throws while it is scanned is remembered as failed, not as an effect.
+
+### Phase 2: the browser and Rescan
+
+- `PluginCatalog { entries, failures }` on the channel (6), and `Display` holding both.
+- The browser's failed rows and Rescan row (7, 8): `BrowserItem::FailedPlugin` and `BrowserItem::Rescan`, `PluginListing` carrying the failures, the footer detail.
+- `start_plugin_catalog_scan` taking whether it is a rescan: a rescan clears the cache's failures and sends once at the end (9, 10). `Display` attaches the new receiver as at launch.
+- Tests: the tree lists plugins, then failures, then Rescan or `Scanning…`, never both; a failed row does nothing on Enter and can't be dragged; Enter on Rescan asks for a rescan; `ScanCache::clear_failures` drops failed entries and keeps the rest.
+- Docs: `020` § Views (the browser's new rows), `030` § Browser Panel, `010` if it lists the browser's Enter actions, `130` and `180` (Rescan, the catalog shape).
+- `CHANGELOG.md` under `Added`: the Plugins category lists plugins that failed to scan with the reason, and a Rescan row tries them again and picks up new installs.
+- The hand test: FM8 (or the thrower) listed as failed, its reason in the footer; fixed and rescanned, it moves to the plugins; a plugin installed while Stev runs appears after a Rescan; the browser keeps its old list while a rescan with a hanging plugin runs.
+
+## Open questions
+
+- **Rescan always shown, or only when something failed?** Always shown answers "I just installed X" too, at the cost of one row. Proposed as always.
+- **Retrying one failed plugin** (Enter on its row) instead of all of them. Left out: retrying all of them costs only the failures' own time, and one row that does one thing is simpler.
+- **A plugin whose factory is the bare `IPluginFactory`** has no sub-categories, so its instruments are filtered out as non-instruments (`is_instrument_class`), silently. It isn't a failure and isn't listed. Left alone until a real plugin turns up that does this.
