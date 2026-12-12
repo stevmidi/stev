@@ -163,7 +163,7 @@ first. While the scan is still running the Plugins category ends in a dim
 `Scanning…` row, so a plugin that simply hasn't been found *yet* doesn't read
 as one that isn't installed.
 
-A **rescan** (the browser's Rescan row, `CatalogScan::Rescan`, `660`) fires it
+A **rescan** (the browser's Plugins refresh button, `CatalogScan::Rescan`, `660`) fires it
 once, at the end: the browser already has a list, and a delivery after CLAP
 would drop every VST3 plugin from it until VST3 finished, which is 30 s per
 hung plugin. It runs the whole scan again on a fresh thread after

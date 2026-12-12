@@ -1,6 +1,6 @@
 # Rescanning Plugins That Failed, and Saying Why
 
-**Status: agreed 2026-12-12 as proposed; both phases built 2026-12-12. Two phases. Issue: #54 (opened before this doc, from the Windows FM8 hunt; its Windows wording is history).** A plugin whose scan failed is listed in the browser's Plugins category with the reason it failed, and a Rescan row tries those plugins again without restarting Stev. The log says why each one failed. Today a VST3 plugin whose scan failed is skipped silently until its file changes, and a CLAP plugin that won't load is skipped with nothing logged.
+**Status: agreed 2026-12-12 as proposed; both phases built 2026-12-12. Two phases. Issue: #54 (opened before this doc, from the Windows FM8 hunt; its Windows wording is history).** A plugin whose scan failed is listed in the browser's Plugins category with the reason it failed, and a refresh button on the Plugins row tries those plugins again without restarting Stev. The log says why each one failed. Today a VST3 plugin whose scan failed is skipped silently until its file changes, and a CLAP plugin that won't load is skipped with nothing logged.
 
 ## Why
 
@@ -40,7 +40,7 @@ So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plu
 
 7. **Failed plugins are listed in the browser.** After the plugins in the Plugins category, each failure gets a dim row: the bundle's name (its file stem: a bundle that wouldn't load has no class names to show), then the format and kind where a plugin row shows the format, e.g. `FM8   VST3 · threw`. The rows are sorted like plugins, by name, ignoring case. A failed row is inert: Enter and a double-click do nothing, and it can't be dragged. Selecting it shows the detail in the footer, in `fg_dim` (the footer hints, no alarm colours).
 
-8. **One Rescan row ends the category.** It is always there once the scan has finished, and the `Scanning…` row takes its place while a scan runs. Enter or a double-click on it starts a rescan. It isn't an `Action` with a key: like every other browser row, it acts by Enter.
+8. **A refresh button on the Plugins row rescans.** *(Revised after hand-testing; first built as a Rescan row ending the category, which a long list of plugins hid.)* The hovered Plugins category row shows a refresh arrow at its right end, as Projects' and Templates' rows show a `+`, once the scan has finished; while a scan runs it is gone and the `Scanning…` row ends the list. A press starts a rescan. It isn't an `Action` with a key, and its footer hint says "Rescan plugins".
 
 9. **A rescan retries the failures and picks up what changed.** It clears every failed entry in the VST3 cache and runs the whole catalog scan again on a fresh `"plugin-catalog-scan"` thread. Unchanged good bundles are cache hits (about 60 ms for 20 bundles). Failed ones, new installs and updated plugins are scanned. CLAP has no cache, so it is all scanned again. A plugin installed while Stev runs therefore shows up after a Rescan, without a restart. There is no "clear the whole cache": a good entry only goes stale when its plugin changes, and that already rescans it.
 
@@ -63,24 +63,24 @@ So the rescan matters for VST3 only, and the reasons matter for both. A CLAP plu
 ### Phase 2: the browser and Rescan
 
 - `PluginCatalog { entries, failures }` on the channel (6), and `Display` holding both.
-- The browser's failed rows and Rescan row (7, 8): `BrowserItem::FailedPlugin` and `BrowserItem::Rescan`, `PluginListing` carrying the failures, the footer detail.
+- The browser's failed rows and refresh button (7, 8): `BrowserItem::FailedPlugin` and `CategoryButton::Rescan`, `PluginListing` carrying the failures, the footer detail.
 - `start_plugin_catalog_scan` taking whether it is a rescan: a rescan clears the cache's failures and sends once at the end (9, 10). `Display` attaches the new receiver as at launch.
 - Tests: the tree lists plugins, then failures, then Rescan or `Scanning…`, never both; a failed row does nothing on Enter and can't be dragged; Enter on Rescan asks for a rescan; `ScanCache::clear_failures` drops failed entries and keeps the rest.
 - Docs: `020` § Views (the browser's new rows), `030` § Browser Panel, `010` if it lists the browser's Enter actions, `130` and `180` (Rescan, the catalog shape).
-- `CHANGELOG.md` under `Added`: the Plugins category lists plugins that failed to scan with the reason, and a Rescan row tries them again and picks up new installs.
+- `CHANGELOG.md` under `Added`: the Plugins category lists plugins that failed to scan with the reason, and a refresh button on the Plugins row tries them again and picks up new installs.
 - The hand test: FM8 (or the thrower) listed as failed, its reason in the footer; fixed and rescanned, it moves to the plugins; a plugin installed while Stev runs appears after a Rescan; the browser keeps its old list while a rescan with a hanging plugin runs. Done 2026-12-12 with the thrower, all but the last: no hanging plugin to hand on macOS, so it waits for a real one (the single delivery is covered by `a_rescan_is_delivered_once_at_the_end`).
 
 ## Changes while building
 
 - **`ScanResult` is the `Result` itself** (from `/simplify`), not a struct with an `error` field beside the classes: the struct could hold both.
 - **A failure's detail doesn't name the bundle.** The log line names it already, and the browser row will; only an instrument load's error (`cached_module`) adds the path.
-- **The catalog says where the scan stands in three states** (phase 2): the browser's last row is `Scanning…` while a scan runs, Rescan once one has delivered, and neither without a plugin host (`PluginScan::Off`), where a rescan would list plugins nothing can load.
-- **A selected Rescan hands the selection to `Scanning…`**, the row that takes its place, so a second Enter while the rescan runs does nothing.
+- **The scan has three states** (`PluginScan`): running (`Scanning…` ends the list, no button), done (the refresh button shows), and never run without a plugin host (`Off`, no button), where a rescan would list plugins nothing can load.
+- **The Rescan row became a button on the Plugins row** (after hand-testing, decision 8): with many plugins the row at the end of the list was hard to find.
 - **The format scans know nothing of a rescan** (from `/simplify`): `scan_catalog` clears the VST3 failures first (`vst3::forget_scan_failures`), and only the delivery depends on `CatalogScan`. The browser row keeps the `ScanFailure` itself, so the footer gives the failure as the log does, and its line comes through `footer_hint`.
 - **No verdict, nothing cached** (from the code review, decision 3). An exit without a result was first cached as `would not load`, as it had been as a plain failure before: a child that couldn't write its file on a full disk would have blamed the plugin until it changed.
 
 ## Open questions
 
-- **Rescan always shown, or only when something failed?** Always shown answers "I just installed X" too, at the cost of one row. Proposed as always.
+- **Rescan always shown, or only when something failed?** Always shown answers "I just installed X" too. Decided as always (once a scan is done), now as the Plugins row's button.
 - **Retrying one failed plugin** (Enter on its row) instead of all of them. Left out: retrying all of them costs only the failures' own time, and one row that does one thing is simpler.
 - **A plugin whose factory is the bare `IPluginFactory`** has no sub-categories, so its instruments are filtered out as non-instruments (`is_instrument_class`), silently. It isn't a failure and isn't listed. Left alone until a real plugin turns up that does this.

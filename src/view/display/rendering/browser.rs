@@ -3,11 +3,13 @@
 //! shifted canvas. The model and input are `browser.rs`; see
 //! `030-ui-design.md` § Browser Panel.
 
+use std::f32::consts::{FRAC_PI_2, TAU};
+
 use egui::{Id, LayerId, Order, Pos2, Shape, StrokeKind, Vec2, epaint::QuadraticBezierShape};
 
 use super::super::browser::{
     BROWSER_DISCLOSURE_W, BROWSER_FONT_SIZE, BROWSER_ICON_W, BROWSER_INDENT_X, BROWSER_LIST_PAD_Y,
-    BROWSER_ROW_H, BrowserCategory, BrowserItem, TOGGLE_WASH_SIZE, browser_icon_x,
+    BROWSER_ROW_H, BrowserCategory, BrowserItem, CategoryButton, TOGGLE_WASH_SIZE, browser_icon_x,
     browser_row_rect, browser_text_x,
 };
 use super::*;
@@ -22,6 +24,14 @@ const OPEN_DOT_R: f32 = 3.0;
 const OPEN_DOT_GAP: f32 = 4.0;
 /// Half the length of each stroke of the Projects row's `+`.
 const NEW_FOLDER_PLUS_HALF: f32 = 5.0;
+/// Radius of the Plugins row's refresh arrow: the `+`'s reach.
+const REFRESH_RADIUS: f32 = NEW_FOLDER_PLUS_HALF;
+/// The opening at the top of the refresh arrow's circle, in radians.
+const REFRESH_GAP: f32 = 1.0;
+/// Length of the refresh arrow's head, along the circle.
+const REFRESH_HEAD: f32 = 3.0;
+/// Segments of the refresh arrow's arc.
+const REFRESH_STEPS: usize = 24;
 /// Half the size of a folder's disclosure triangle.
 const DISCLOSURE_HALF: f32 = 4.0;
 
@@ -76,8 +86,8 @@ enum BrowserIcon {
 
 impl BrowserIcon {
     /// The icon of `item`, given whether it is expanded (`None` for a row
-    /// that can't be); `None` for a category, "Scanning…" or "Rescan", which
-    /// have none.
+    /// that can't be); `None` for a category or "Scanning…", which have
+    /// none.
     fn of(item: &BrowserItem, expanded: Option<bool>) -> Option<Self> {
         match item {
             BrowserItem::Folder(_) | BrowserItem::NewFolder => Some(BrowserIcon::Folder {
@@ -88,7 +98,7 @@ impl BrowserIcon {
             }
             BrowserItem::Clip(_) => Some(BrowserIcon::Clip),
             BrowserItem::Plugin(_) | BrowserItem::FailedPlugin(_) => Some(BrowserIcon::Plugin),
-            BrowserItem::Category(_) | BrowserItem::Scanning | BrowserItem::Rescan => None,
+            BrowserItem::Category(_) | BrowserItem::Scanning => None,
         }
     }
 
@@ -449,7 +459,6 @@ impl Display {
                 BrowserItem::Plugin(plugin) => (plugin.name.clone(), false),
                 BrowserItem::FailedPlugin(failed) => (failed.name.clone(), false),
                 BrowserItem::Scanning => ("Scanning…".to_owned(), false),
-                BrowserItem::Rescan => ("Rescan".to_owned(), false),
                 // Its name field sits over it.
                 BrowserItem::NewFolder => (String::new(), false),
             };
@@ -491,7 +500,6 @@ impl Display {
                 BrowserItem::Clip(_)
                     | BrowserItem::FailedPlugin(_)
                     | BrowserItem::Scanning
-                    | BrowserItem::Rescan
                     | BrowserItem::Category(_)
             ) && !(is_selected && focused);
             let color = if dim || self.browser.is_cut(&row.item) {
@@ -507,38 +515,94 @@ impl Display {
                 color,
             );
             if let BrowserItem::Category(category) = row.item
-                && category.plus_action().is_some()
                 && hovered == Some(i)
+                && let Some(kind) = self.browser_category_button_kind(category)
             {
-                self.draw_category_plus(&painter, category);
+                self.draw_category_button(&painter, category, kind);
             }
         }
     }
 
-    /// The `+` at the right end of the hovered `category` row — Projects'
-    /// makes a new folder, Templates' saves a template: `fg_dim`, and `fg`
+    /// The button `kind` at the right end of the hovered `category` row —
+    /// Projects' `+` makes a new folder, Templates' `+` saves a template,
+    /// Plugins' refresh arrow scans every plugin again: `fg_dim`, and `fg`
     /// on a faint neutral square under the pointer, as the panel toggle.
-    fn draw_category_plus(&self, painter: &Painter, category: BrowserCategory) {
-        let Some(button) = self.browser_category_plus(category) else {
+    fn draw_category_button(
+        &self,
+        painter: &Painter,
+        category: BrowserCategory,
+        kind: CategoryButton,
+    ) {
+        let Some(button) = self.browser_category_button(category) else {
             return;
         };
-        let hover = self.browser_category_plus_under_pointer() == Some(category);
+        let hover = self.browser_category_button_under_pointer() == Some(category);
         if hover {
             draw_toggle_wash(painter, button.center());
         }
-        let color = toggle_icon_color(false, hover);
-        draw_plus(
-            painter,
-            button.center(),
-            NEW_FOLDER_PLUS_HALF,
-            Stroke::new(ICON_STROKE, color),
-        );
+        let stroke = Stroke::new(ICON_STROKE, toggle_icon_color(false, hover));
+        if kind == CategoryButton::Rescan {
+            let (arc, head) = refresh_arrow(button.center().round());
+            painter.add(Shape::line(arc, stroke));
+            painter.add(Shape::convex_polygon(
+                head.to_vec(),
+                stroke.color,
+                Stroke::NONE,
+            ));
+        } else {
+            draw_plus(painter, button.center(), NEW_FOLDER_PLUS_HALF, stroke);
+        }
     }
+}
+
+/// The Plugins row's refresh arrow around `centre`, as macOS's
+/// `arrow.clockwise`: a circle open at the top (`REFRESH_GAP`), drawn
+/// clockwise from the gap's right side round to its left, and the head at
+/// that end pointing on, clockwise, into the gap. Returns the arc's points
+/// and the head's triangle.
+fn refresh_arrow(centre: Pos2) -> (Vec<Pos2>, [Pos2; 3]) {
+    let at = |angle: f32| centre + vec2(angle.cos(), angle.sin()) * REFRESH_RADIUS;
+    // Screen y points down, so a growing angle turns clockwise.
+    let start = -FRAC_PI_2 + REFRESH_GAP * 0.5;
+    let sweep = TAU - REFRESH_GAP;
+    let arc = (0..=REFRESH_STEPS)
+        .map(|i| at(start + sweep * i as f32 / REFRESH_STEPS as f32))
+        .collect();
+    let end = start + sweep;
+    let base = at(end);
+    let along = vec2(-end.sin(), end.cos());
+    let out = vec2(end.cos(), end.sin()) * REFRESH_HEAD * 0.6;
+    let head = [base + along * REFRESH_HEAD, base + out, base - out];
+    (arc, head)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The arc stays on its circle and leaves its gap at the top; the head
+    /// points on clockwise, rightwards across the gap.
+    #[test]
+    fn the_refresh_arrow_is_open_at_the_top_and_points_clockwise() {
+        let centre = pos2(50.0, 50.0);
+        let (arc, [tip, a, b]) = refresh_arrow(centre);
+        assert_eq!(arc.len(), REFRESH_STEPS + 1);
+        for point in &arc {
+            assert!((point.distance(centre) - REFRESH_RADIUS).abs() < 1e-3);
+        }
+        let (first, last) = (arc[0], arc[REFRESH_STEPS]);
+        assert!(
+            first.y < centre.y && last.y < centre.y,
+            "both ends at the top"
+        );
+        assert!(
+            first.x > centre.x && last.x < centre.x,
+            "the gap is between them"
+        );
+        // The head starts at the arc's end and its tip leads rightwards.
+        assert!((a.lerp(b, 0.5) - last).length() < 1e-3);
+        assert!(tip.x > last.x);
+    }
 
     #[test]
     fn open_dot_sits_before_the_first_mark_and_indents_with_the_row() {
@@ -665,7 +729,6 @@ mod tests {
         let clip = BrowserItem::Clip("Riff".to_owned());
         assert_eq!(BrowserIcon::of(&clip, None), Some(BrowserIcon::Clip));
         assert_eq!(BrowserIcon::of(&BrowserItem::Scanning, None), None);
-        assert_eq!(BrowserIcon::of(&BrowserItem::Rescan, None), None);
         let category = BrowserItem::Category(BrowserCategory::Projects);
         assert_eq!(BrowserIcon::of(&category, Some(true)), None);
     }

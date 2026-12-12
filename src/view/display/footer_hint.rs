@@ -12,7 +12,7 @@ use crate::core::keymap::{Action, Chord, Keymap};
 use crate::models::clip::min_max;
 
 use super::Display;
-use super::browser::BrowserCategory;
+use super::browser::CategoryButton;
 use super::event_shape::EventShape;
 use super::output_menu::OutputMenuHit;
 use super::rendering::GutterControl;
@@ -32,9 +32,10 @@ pub(super) enum HoveredControl {
     KeyboardChip,
     /// The footer's panel toggle.
     BrowserToggle,
-    /// A browser category row's `+`, which runs this command
-    /// (`BrowserCategory::plus_action`).
-    CategoryPlus(Action),
+    /// A browser category row's button (`BrowserCategory::button`): a `+`,
+    /// whose hint is its command's key, or Plugins' refresh, which has none
+    /// and says what it does.
+    CategoryButton(CategoryButton),
     /// A gutter label that would switch to another choice: the piano roll's
     /// lane (its key cycles them) or the performance lane's key length (no
     /// key). No hint.
@@ -43,6 +44,9 @@ pub(super) enum HoveredControl {
     /// its hint says what a press does now, since `Q` alone doesn't.
     LaunchQuantize(bool),
 }
+
+/// The footer's line for the Plugins row's refresh button.
+const RESCAN_HINT: &str = "Rescan plugins";
 
 /// The footer's line for the lane's `Q`, with launch quantize on.
 const LAUNCH_QUANTIZE_ON_HINT: &str = "Launch quantize on: a lane press waits for the next beat";
@@ -64,7 +68,10 @@ impl HoveredControl {
             }
             HoveredControl::KeyboardChip => Action::ToggleComputerKeyboard,
             HoveredControl::BrowserToggle => Action::ToggleBrowser,
-            HoveredControl::CategoryPlus(action) => action,
+            HoveredControl::CategoryButton(CategoryButton::Plus(action)) => action,
+            HoveredControl::CategoryButton(CategoryButton::Rescan) => {
+                return Some(RESCAN_HINT.to_owned());
+            }
             HoveredControl::LaneSwitch => return None,
             HoveredControl::LaunchQuantize(on) => {
                 let hint = if on {
@@ -103,9 +110,9 @@ impl Display {
                 }
             })
         } else {
-            self.browser_category_plus_under_pointer()
-                .and_then(BrowserCategory::plus_action)
-                .map(HoveredControl::CategoryPlus)
+            self.browser_category_button_under_pointer()
+                .and_then(|category| self.browser_category_button_kind(category))
+                .map(HoveredControl::CategoryButton)
         }
     }
 
@@ -175,8 +182,8 @@ mod tests {
     use egui::Key;
 
     use super::{
-        HoveredControl, LAUNCH_QUANTIZE_OFF_HINT, LAUNCH_QUANTIZE_ON_HINT, command_hint, hint_text,
-        velocity_readout,
+        CategoryButton, HoveredControl, LAUNCH_QUANTIZE_OFF_HINT, LAUNCH_QUANTIZE_ON_HINT,
+        command_hint, hint_text, velocity_readout,
     };
     use crate::core::input_event::KeyModifiers;
     use crate::core::keymap::{Action, Chord, Keymap};
@@ -262,9 +269,16 @@ mod tests {
             Some("Keyboard shortcuts — ?")
         );
         assert!(
-            HoveredControl::CategoryPlus(Action::NewProjectFolder)
+            HoveredControl::CategoryButton(CategoryButton::Plus(Action::NewProjectFolder))
                 .hint(&keymap)
                 .is_some()
+        );
+        // Plugins' refresh has no key, and says what it does.
+        assert_eq!(
+            HoveredControl::CategoryButton(CategoryButton::Rescan)
+                .hint(&keymap)
+                .as_deref(),
+            Some("Rescan plugins")
         );
         assert!(
             HoveredControl::OutputMenu(OutputMenuHit::Rename)

@@ -64,7 +64,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
   audio.
 - **`"plugin-catalog-scan"` thread** (`start_plugin_catalog_scan(CatalogScan)`,
   called from `main` with `Launch` right after `start_plugin_host` succeeds, and
-  by the browser's Rescan row with `Rescan`): runs `catalog::scan_catalog` —
+  by the browser's Plugins refresh button with `Rescan`): runs `catalog::scan_catalog` —
   every format's scan, merged, loading every installed bundle's dylib just to
   read its metadata — and sends the `PluginCatalog` back on a
   `crossbeam_channel`. `Display::pump_instrument_editors` polls it every frame
@@ -1163,7 +1163,7 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
 - **The catalog is scanned at launch**, on the background `"plugin-catalog-scan"`
   thread started right after `start_plugin_host`, and held for the session
   (`Display::plugin_catalog`) — a plugin installed while the app runs appears
-  after the browser's Rescan row (`660`), not before. While a scan runs the
+  after the browser's Rescan (the Plugins row's refresh button, `660`), not before. While a scan runs the
   browser's Plugins category ends in a "Scanning…" row rather than reading as
   complete. Nothing already loaded moves on a rescan: a track holds its plugin
   by bundle path and id, and a CLAP bundle already in `ENTRY_CACHE` keeps its
