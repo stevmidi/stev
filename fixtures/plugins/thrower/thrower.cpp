@@ -21,6 +21,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "throw_at.hpp"
+
 typedef int32_t tresult;
 typedef char TUID[16];
 static const tresult kResultOk = 0, kNoInterface = -1, kResultFalse = 1,
@@ -41,14 +43,6 @@ static const TUID IComponent_iid = UID(0xE831FF31, 0xF2D54301, 0x928EBBEE, 0x256
 static const TUID Thrower_cid = UID(0x5354E576, 0x54485257, 0x4F574552, 0x00000053);
 
 static bool same(const char *a, const char *b) { return std::memcmp(a, b, 16) == 0; }
-
-static void maybe_throw(const char *stage) {
-    const char *at = std::getenv("STEV_THROW_AT");
-    if (at && std::strcmp(at, stage) == 0) {
-        std::fprintf(stderr, "thrower: throwing at %s\n", stage);
-        throw std::runtime_error(std::string("thrower: ") + stage);
-    }
-}
 
 struct PFactoryInfo { char vendor[64]; char url[256]; char email[128]; int32_t flags; };
 struct PClassInfo { TUID cid; int32_t cardinality; char category[32]; char name[64]; };

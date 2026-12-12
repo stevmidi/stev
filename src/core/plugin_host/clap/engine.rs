@@ -13,7 +13,7 @@ use clack_host::prelude::*;
 use log::{debug, info, warn};
 
 use crate::core::plugin_host::buffers::AudioIoLayout;
-use crate::core::plugin_host::catalog::available_bundles_hint;
+use crate::core::plugin_host::catalog::{ScanFailureKind, available_bundles_hint};
 use crate::core::plugin_host::ui_wake::UiWake;
 use crate::core::plugin_host::voice::{Activation, ProcessMode};
 
@@ -251,12 +251,14 @@ pub(super) fn load(
     // Reuses the process-wide entry cache (see `discovery::ENTRY_CACHE`): if
     // the catalog scan or an earlier track's load already opened this
     // bundle, this skips straight past the dylib load + CLAP `init()`.
-    let entry = cached_entry(bundle_path).map_err(|failure| {
-        format!(
+    // The hint helps with a bundle that isn't there, not one that threw.
+    let entry = cached_entry(bundle_path).map_err(|failure| match failure.kind {
+        ScanFailureKind::Threw => format!("'{path_str}': {}", failure.detail),
+        _ => format!(
             "load CLAP bundle '{path_str}': {}{}",
             failure.detail,
             available_bundles_hint()
-        )
+        ),
     })?;
 
     let host_info = HostInfo::new(
@@ -270,11 +272,9 @@ pub(super) fn load(
     // The factory's calls are guarded (`guard`): a throw from any of them
     // fails the load with its text, whatever `clack-host` made of the
     // failed call (`670` decision 5).
-    let (instantiated, thrown) = watch(|| instantiate(&entry, plugin_id, &host_info, &wake));
-    let (mut instance, name) = match (instantiated, thrown) {
-        (_, Some(thrown)) => return Err(format!("'{path_str}': {thrown}")),
-        (result, None) => result?,
-    };
+    let (mut instance, name) = watch(|| instantiate(&entry, plugin_id, &host_info, &wake))
+        .and_then(|instantiated| instantiated)
+        .map_err(|e| format!("'{path_str}': {e}"))?;
 
     // Restore the persisted preset before activation — this is when a fresh
     // instance is expected to receive its state (matches how DAWs reload a

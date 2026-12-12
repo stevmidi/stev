@@ -58,10 +58,10 @@ pub(super) fn cached_entry(bundle_path: &Path) -> Result<PluginEntry, ScanFailur
 }
 
 /// Scans every installed `.clap` bundle and returns one entry per plugin
-/// descriptor. A bundle that fails to load, throws while it loads (`threw`)
-/// or exposes no factory is listed as a failure, with a warning in the log. This loads each bundle's dylib
-/// to read its metadata, so it is not free — the caller runs it on the
-/// `"plugin-catalog-scan"` thread
+/// descriptor. A bundle that fails to load, throws while it loads
+/// (`threw`) or exposes no factory is listed as a failure, with a warning in
+/// the log. This loads each bundle's dylib to read its metadata, so it is not
+/// free — the caller runs it on the `"plugin-catalog-scan"` thread
 /// ([`start_catalog_scan`](crate::core::plugin_host::PluginAudioHandle::start_catalog_scan));
 /// every entry it opens stays in [`ENTRY_CACHE`] afterward so a later
 /// [`load`](super::engine::load) of the same bundle skips straight to
@@ -85,14 +85,13 @@ pub(super) fn scan_catalog() -> PluginCatalog {
         // A throw from the factory, even with some descriptors read, leaves
         // the plugin in no known state, so the whole bundle fails
         // (`670` decision 6).
-        let (listed, thrown) = watch(|| bundle_plugins(&entry, &bundle));
-        match (listed, thrown) {
-            (_, Some(thrown)) => fail(&bundle, ScanFailure::threw(thrown)),
-            (None, None) => fail(
+        match watch(|| bundle_plugins(&entry, &bundle)) {
+            Err(thrown) => fail(&bundle, ScanFailure::threw(thrown)),
+            Ok(None) => fail(
                 &bundle,
                 ScanFailure::would_not_load("it exposes no plugin factory"),
             ),
-            (Some(listed), None) => entries.extend(listed),
+            Ok(Some(listed)) => entries.extend(listed),
         }
     }
     PluginCatalog { entries, failures }

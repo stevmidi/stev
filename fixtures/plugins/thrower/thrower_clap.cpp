@@ -14,11 +14,9 @@
 // as the C ABI fixes them.
 
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
-#include <stdexcept>
-#include <string>
+
+#include "throw_at.hpp"
 
 namespace {
 
@@ -82,14 +80,6 @@ struct clap_plugin_entry {
 
 const clap_version CLAP_VERSION = {1, 2, 0};
 const int32_t CLAP_PROCESS_CONTINUE = 1;
-
-void maybe_throw(const char *stage) {
-    const char *at = std::getenv("STEV_THROW_AT");
-    if (at && std::strcmp(at, stage) == 0) {
-        std::fprintf(stderr, "thrower: throwing at %s\n", stage);
-        throw std::runtime_error(std::string("thrower: ") + stage);
-    }
-}
 
 const char *const FEATURES[] = {"instrument", nullptr};
 

@@ -9,28 +9,33 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 out="$root/target/thrower"
 bundle="$out/Thrower.vst3"
-
-rm -rf "$bundle"
-mkdir -p "$bundle/Contents/MacOS"
-cp "$here/Info.plist" "$bundle/Contents/"
-printf 'BNDL????' > "$bundle/Contents/PkgInfo"
-clang++ -std=c++17 -O1 -Wall -Werror -bundle -fvisibility=hidden \
-    -arch arm64 -arch x86_64 \
-    "$here/thrower.cpp" -o "$bundle/Contents/MacOS/Thrower"
-codesign -s - --force "$bundle"
-echo "built $bundle"
-
 clap="$out/Thrower.clap"
-rm -rf "$clap"
-mkdir -p "$clap/Contents/MacOS"
-sed 's/com.stevmidi.test.thrower/com.stevmidi.test.thrower-clap/' "$here/Info.plist" \
-    > "$clap/Contents/Info.plist"
-printf 'BNDL????' > "$clap/Contents/PkgInfo"
-clang++ -std=c++17 -O1 -Wall -Werror -bundle -fvisibility=hidden \
-    -arch arm64 -arch x86_64 \
-    "$here/thrower_clap.cpp" -o "$clap/Contents/MacOS/Thrower"
-codesign -s - --force "$clap"
-echo "built $clap"
+
+# build_bundle <bundle> <source> <bundle id>: compiles <source> into the
+# bundle's Contents/MacOS/Thrower and signs it.
+build_bundle() {
+    rm -rf "$1"
+    mkdir -p "$1/Contents/MacOS"
+    sed "s/com.stevmidi.test.thrower/$3/" "$here/Info.plist" > "$1/Contents/Info.plist"
+    printf 'BNDL????' > "$1/Contents/PkgInfo"
+    clang++ -std=c++17 -O1 -Wall -Werror -bundle -fvisibility=hidden \
+        -arch arm64 -arch x86_64 \
+        "$here/$2" -o "$1/Contents/MacOS/Thrower"
+    codesign -s - --force "$1"
+    echo "built $1"
+}
+
+# install_bundle <bundle> <Plug-Ins folder>
+install_bundle() {
+    dest="$HOME/Library/Audio/Plug-Ins/$2"
+    mkdir -p "$dest"
+    rm -rf "$dest/$(basename "$1")"
+    cp -R "$1" "$dest/"
+    echo "installed $dest/$(basename "$1")"
+}
+
+build_bundle "$bundle" thrower.cpp com.stevmidi.test.thrower
+build_bundle "$clap" thrower_clap.cpp com.stevmidi.test.thrower-clap
 
 for arg in "$@"; do
     case "$arg" in
@@ -42,16 +47,8 @@ for arg in "$@"; do
         done
         ;;
     --install)
-        dest="$HOME/Library/Audio/Plug-Ins/VST3"
-        mkdir -p "$dest"
-        rm -rf "$dest/Thrower.vst3"
-        cp -R "$bundle" "$dest/"
-        echo "installed $dest/Thrower.vst3"
-        dest="$HOME/Library/Audio/Plug-Ins/CLAP"
-        mkdir -p "$dest"
-        rm -rf "$dest/Thrower.clap"
-        cp -R "$clap" "$dest/"
-        echo "installed $dest/Thrower.clap"
+        install_bundle "$bundle" VST3
+        install_bundle "$clap" CLAP
         ;;
     *)
         echo "unknown option: $arg" >&2

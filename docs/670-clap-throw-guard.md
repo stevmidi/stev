@@ -68,7 +68,8 @@ One phase.
 - **The shared parts are `plugin_host/guard.hpp` and `plugin_host/guard.rs`** (decision 1): the C++ `try` and description, and the Rust `Thrown` with its message, which `vst3/guard.rs` now uses too.
 - **No test for every slot taken.** Taking all 256 would starve the other guard tests running beside it; `GuardedEntry::new`'s fallback is a plain `if`.
 - **Checked against `Thrower.clap` by hand, through the real loader** (a throwaway test, not kept): `entry`, `factory` and `descriptor` fail the scan as `threw` with their text, `create` and `descriptor` fail `engine::load` with it, and with the variable unset it loads.
-- **A load's error names the bundle's path**, not the plugin's name: a throw may come before the name is known.
+- **A load's error names the bundle's path**, not the plugin's name: a throw may come before the name is known. Every load error past the entry reads `'<path>': …`, and the available-bundles hint is kept for a bundle that wouldn't load, not one that threw.
+- **`watch` returns a `Result`** (from `/simplify`): `Err` with the throw, so the rule that a throw wins over `clack-host`'s own error lives in it rather than at each call site. The CLAP structs the shim and its tests share are in `clap/clap_abi.hpp`; the fixtures share `throw_at.hpp`.
 
 ## Open questions
 

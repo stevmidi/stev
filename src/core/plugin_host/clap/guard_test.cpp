@@ -8,16 +8,12 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "clap_abi.hpp"
+
 namespace {
 
-// `clap_plugin_factory`, every method throwing `std::runtime_error` naming
+// A plugin factory whose every method throws `std::runtime_error` naming
 // itself.
-struct PluginFactory {
-    uint32_t (*get_plugin_count)(const PluginFactory *);
-    const void *(*get_plugin_descriptor)(const PluginFactory *, uint32_t);
-    const void *(*create_plugin)(const PluginFactory *, const void *, const char *);
-};
-
 const PluginFactory THROWING_FACTORY = {
     [](const PluginFactory *) -> uint32_t { throw std::runtime_error("get_plugin_count"); },
     [](const PluginFactory *, uint32_t) -> const void * {
@@ -52,7 +48,7 @@ const void *stev_test_clap_get_factory_throws(const char *) {
 
 // The throwing factory for the plugin factory id, the marker for any other.
 const void *stev_test_clap_get_factory(const char *id) {
-    if (std::strcmp(id, "clap.plugin-factory") == 0) {
+    if (std::strcmp(id, PLUGIN_FACTORY_ID) == 0) {
         return &THROWING_FACTORY;
     }
     return &OTHER_FACTORY;

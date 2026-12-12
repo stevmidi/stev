@@ -62,13 +62,35 @@ fn take_thrown() -> Option<String> {
 }
 
 /// Runs `call`, a `clack-host` call that may reach a guarded entry or
-/// factory on this thread, and returns its result with the first throw the
-/// shim caught during it, if any.
-pub(super) fn watch<T>(call: impl FnOnce() -> T) -> (T, Option<String>) {
+/// factory on this thread: its result, or the first throw the shim caught
+/// during it. A throw wins over whatever `clack-host` made of the failed
+/// call (`670` decision 5).
+pub(super) fn watch<T>(call: impl FnOnce() -> T) -> Result<T, String> {
     // A throw an earlier call left unread belongs to that call, not this one.
     let _ = take_thrown();
     let value = call();
-    (value, take_thrown())
+    take_thrown().map_or(Ok(value), Err)
+}
+
+/// Claims a slot for an entry's `init` and `get_factory`: the slot and its
+/// two trampolines, or `None` when every slot is taken.
+fn claim_slot(init: InitFn, get_factory: GetFactoryFn) -> Option<(i32, InitFn, GetFactoryFn)> {
+    let mut guarded_init = None;
+    let mut guarded_get_factory = None;
+    // SAFETY: the shim only stores the originals; the outputs outlive the
+    // call.
+    let slot = unsafe {
+        stev_clap_claim_slot(
+            init,
+            get_factory,
+            &mut guarded_init,
+            &mut guarded_get_factory,
+        )
+    };
+    if slot < 0 {
+        return None;
+    }
+    Some((slot, guarded_init?, guarded_get_factory?))
 }
 
 /// The `clack-host` entry provider for one bundle: its library and a copy of
@@ -91,31 +113,20 @@ impl GuardedEntry {
         // is read here, with the library held.
         let mut descriptor = Box::new(unsafe { library.entry_pointer().read() });
         let slot = match (descriptor.init, descriptor.get_factory) {
-            (Some(init), Some(get_factory)) => {
-                let mut guarded_init = None;
-                let mut guarded_get_factory = None;
-                // SAFETY: the originals are this library's, and the outputs
-                // outlive the call.
-                let slot = unsafe {
-                    stev_clap_claim_slot(
-                        init,
-                        get_factory,
-                        &mut guarded_init,
-                        &mut guarded_get_factory,
-                    )
-                };
-                if slot < 0 {
+            (Some(init), Some(get_factory)) => match claim_slot(init, get_factory) {
+                Some((slot, guarded_init, guarded_get_factory)) => {
+                    descriptor.init = Some(guarded_init);
+                    descriptor.get_factory = Some(guarded_get_factory);
+                    Some(slot)
+                }
+                None => {
                     warn!(
                         "clap: no guard slot left for {}; a throw while it loads closes Stev",
                         bundle.display()
                     );
                     None
-                } else {
-                    descriptor.init = guarded_init;
-                    descriptor.get_factory = guarded_get_factory;
-                    Some(slot)
                 }
-            }
+            },
             // `clack-host` refuses an entry without `init`; one without
             // `get_factory` has nothing to guard after it.
             _ => None,
@@ -177,12 +188,9 @@ pub(super) fn load_entry(bundle: &Path) -> Result<PluginEntry, ScanFailure> {
         .map_err(|e| ScanFailure::would_not_load(e.to_string()))?;
     let entry = GuardedEntry::new(library, bundle);
     // SAFETY: as above; `entry` keeps its table valid while it lives.
-    let (loaded, thrown) = watch(|| unsafe { PluginEntry::load_from(entry, &path) });
-    match (loaded, thrown) {
-        (_, Some(thrown)) => Err(ScanFailure::threw(thrown)),
-        (Ok(entry), None) => Ok(entry),
-        (Err(e), None) => Err(ScanFailure::would_not_load(e.to_string())),
-    }
+    watch(|| unsafe { PluginEntry::load_from(entry, &path) })
+        .map_err(ScanFailure::threw)?
+        .map_err(|e| ScanFailure::would_not_load(e.to_string()))
 }
 
 #[cfg(test)]
@@ -220,69 +228,53 @@ mod tests {
         get_factory: GetFactoryFn,
         test: impl FnOnce(InitFn, GetFactoryFn),
     ) -> bool {
-        let mut guarded_init = None;
-        let mut guarded_get_factory = None;
-        // SAFETY: the test functions touch nothing; the outputs outlive the
-        // call.
-        let slot = unsafe {
-            stev_clap_claim_slot(
-                init,
-                get_factory,
-                &mut guarded_init,
-                &mut guarded_get_factory,
-            )
-        };
-        assert!(slot >= 0);
-        test(guarded_init.unwrap(), guarded_get_factory.unwrap());
+        let (slot, guarded_init, guarded_get_factory) = claim_slot(init, get_factory).unwrap();
+        test(guarded_init, guarded_get_factory);
         // SAFETY: claimed above, its trampolines no longer called.
         unsafe { stev_clap_release_slot(slot) }
     }
 
+    /// What `watch` gives for the test function `call` throwing
+    /// `std::runtime_error(call)`.
+    fn threw<T>(call: &str) -> Result<T, String> {
+        Err(format!("{call} threw std::runtime_error: {call}"))
+    }
+
     #[test]
     fn a_throw_from_init_comes_back_with_its_call_and_marks_the_slot() {
-        let threw = with_slot(
+        let threw_at_init = with_slot(
             stev_test_clap_init_throws,
             stev_test_clap_get_factory,
             |init, _| {
                 // SAFETY: the test `init` ignores its path.
-                let (ok, thrown) = watch(|| unsafe { init(c"/x".as_ptr()) });
-                assert!(!ok);
-                assert_eq!(
-                    thrown.as_deref(),
-                    Some("init threw std::runtime_error: init")
-                );
+                assert_eq!(watch(|| unsafe { init(c"/x".as_ptr()) }), threw("init"));
             },
         );
-        assert!(threw);
+        assert!(threw_at_init);
     }
 
     #[test]
     fn an_init_that_returns_passes_its_result_through() {
-        let threw = with_slot(
+        let threw_at_init = with_slot(
             stev_test_clap_init_returns,
             stev_test_clap_get_factory,
             |init, _| {
                 // SAFETY: the test `init` ignores its path.
-                assert_eq!(watch(|| unsafe { init(c"/x".as_ptr()) }), (true, None));
+                assert_eq!(watch(|| unsafe { init(c"/x".as_ptr()) }), Ok(true));
             },
         );
-        assert!(!threw);
+        assert!(!threw_at_init);
     }
 
     #[test]
-    fn a_throw_from_get_factory_comes_back_as_null() {
+    fn a_throw_from_get_factory_is_caught() {
         with_slot(
             stev_test_clap_init_returns,
             stev_test_clap_get_factory_throws,
             |_, get_factory| {
                 // SAFETY: the test `get_factory` ignores its id.
-                let (factory, thrown) =
-                    watch(|| unsafe { get_factory(c"clap.plugin-factory".as_ptr()) });
-                assert!(factory.is_null());
-                assert_eq!(
-                    thrown.as_deref(),
-                    Some("get_factory threw std::runtime_error: get_factory")
-                );
+                let factory = watch(|| unsafe { get_factory(c"clap.plugin-factory".as_ptr()) });
+                assert_eq!(factory, threw("get_factory"));
             },
         );
     }
@@ -295,32 +287,24 @@ mod tests {
             |_, get_factory| {
                 // SAFETY: the shim's wrapped factory, laid out as `Factory`,
                 // around the test factory, whose methods touch no argument.
+                // Unwrapped, the first call's throw would abort the test.
                 unsafe {
                     let factory = get_factory(c"clap.plugin-factory".as_ptr()).cast::<Factory>();
-                    assert!(!factory.is_null());
-                    assert_ne!(factory.cast(), stev_test_clap_other_factory());
-                    let (count, thrown) = watch(|| ((*factory).get_plugin_count)(factory));
-                    assert_eq!(count, 0);
                     assert_eq!(
-                        thrown.as_deref(),
-                        Some("get_plugin_count threw std::runtime_error: get_plugin_count")
+                        watch(|| ((*factory).get_plugin_count)(factory)),
+                        threw("get_plugin_count")
                     );
-                    let (descriptor, thrown) =
-                        watch(|| ((*factory).get_plugin_descriptor)(factory, 0));
-                    assert!(descriptor.is_null());
                     assert_eq!(
-                        thrown.as_deref(),
-                        Some(
-                            "get_plugin_descriptor threw std::runtime_error: get_plugin_descriptor"
-                        )
+                        watch(|| ((*factory).get_plugin_descriptor)(factory, 0)),
+                        threw("get_plugin_descriptor")
                     );
-                    let (plugin, thrown) = watch(|| {
-                        ((*factory).create_plugin)(factory, std::ptr::null(), c"id".as_ptr())
-                    });
-                    assert!(plugin.is_null());
                     assert_eq!(
-                        thrown.as_deref(),
-                        Some("create_plugin threw std::runtime_error: create_plugin")
+                        watch(|| ((*factory).create_plugin)(
+                            factory,
+                            std::ptr::null(),
+                            c"id".as_ptr()
+                        )),
+                        threw("create_plugin")
                     );
                 }
             },
@@ -348,14 +332,11 @@ mod tests {
             stev_test_clap_get_factory_throws,
             |init, get_factory| {
                 // SAFETY: the test functions ignore their arguments.
-                let ((), thrown) = watch(|| unsafe {
+                let first = watch(|| unsafe {
                     init(c"/x".as_ptr());
                     get_factory(c"clap.plugin-factory".as_ptr());
                 });
-                assert_eq!(
-                    thrown.as_deref(),
-                    Some("init threw std::runtime_error: init")
-                );
+                assert_eq!(first, threw("init"));
                 assert_eq!(take_thrown(), None);
             },
         );

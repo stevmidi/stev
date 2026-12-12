@@ -8,9 +8,6 @@
 // (false, or null) and keeps the throw in a thread-local, which `guard.rs`
 // reads right after the `clack-host` call that led to it. None of them
 // throws: whatever the plugin throws ends here.
-//
-// The CLAP structs are declared by hand, as their C ABI fixes them: no
-// header beyond the standard library is needed.
 
 #include <array>
 #include <atomic>
@@ -21,20 +18,11 @@
 #include <utility>
 
 #include "../guard.hpp"
+#include "clap_abi.hpp"
 
 using stev_guard::guarded;
 
 namespace {
-
-// `clap_plugin_factory`.
-struct PluginFactory {
-    uint32_t (*get_plugin_count)(const PluginFactory *);
-    const void *(*get_plugin_descriptor)(const PluginFactory *, uint32_t);
-    const void *(*create_plugin)(const PluginFactory *, const void *host, const char *plugin_id);
-};
-
-// `CLAP_PLUGIN_FACTORY_ID`.
-const char *const PLUGIN_FACTORY_ID = "clap.plugin-factory";
 
 typedef bool (*InitFn)(const char *);
 typedef const void *(*GetFactoryFn)(const char *);
@@ -48,15 +36,27 @@ thread_local Thrown thrown_text;
 // is kept already: the first is the one that caused the rest.
 template <typename Call>
 bool caught(const char *name, Call call) noexcept {
-    Thrown thrown{};
-    if (guarded(call, &thrown)) {
+    if (thrown_call != nullptr) {
+        // Described into a scratch copy, so the kept throw stays.
+        Thrown ignored;
+        return guarded(call, &ignored);
+    }
+    if (guarded(call, &thrown_text)) {
         return true;
     }
-    if (thrown_call == nullptr) {
-        thrown_call = name;
-        thrown_text = thrown;
-    }
+    thrown_call = name;
     return false;
+}
+
+// Calls `method` for the plugin's `name`d method if it has one: its result,
+// or `R{}` (0, null) when it is missing or threw.
+template <typename R, typename Method>
+R forward(const char *name, bool present, Method method) noexcept {
+    R result{};
+    if (present) {
+        caught(name, [&] { result = method(); });
+    }
+    return result;
 }
 
 // A plugin factory handed to `clack-host` in place of the plugin's own: a
@@ -73,35 +73,21 @@ const PluginFactory *original_of(const PluginFactory *self) {
 }
 
 uint32_t factory_count(const PluginFactory *self) {
-    const PluginFactory *original = original_of(self);
-    uint32_t count = 0;
-    if (original->get_plugin_count == nullptr ||
-        !caught("get_plugin_count", [&] { count = original->get_plugin_count(original); })) {
-        return 0;
-    }
-    return count;
+    const PluginFactory *o = original_of(self);
+    return forward<uint32_t>("get_plugin_count", o->get_plugin_count != nullptr,
+                             [&] { return o->get_plugin_count(o); });
 }
 
 const void *factory_descriptor(const PluginFactory *self, uint32_t index) {
-    const PluginFactory *original = original_of(self);
-    const void *descriptor = nullptr;
-    if (original->get_plugin_descriptor == nullptr ||
-        !caught("get_plugin_descriptor",
-                [&] { descriptor = original->get_plugin_descriptor(original, index); })) {
-        return nullptr;
-    }
-    return descriptor;
+    const PluginFactory *o = original_of(self);
+    return forward<const void *>("get_plugin_descriptor", o->get_plugin_descriptor != nullptr,
+                                 [&] { return o->get_plugin_descriptor(o, index); });
 }
 
 const void *factory_create(const PluginFactory *self, const void *host, const char *plugin_id) {
-    const PluginFactory *original = original_of(self);
-    const void *plugin = nullptr;
-    if (original->create_plugin == nullptr ||
-        !caught("create_plugin",
-                [&] { plugin = original->create_plugin(original, host, plugin_id); })) {
-        return nullptr;
-    }
-    return plugin;
+    const PluginFactory *o = original_of(self);
+    return forward<const void *>("create_plugin", o->create_plugin != nullptr,
+                                 [&] { return o->create_plugin(o, host, plugin_id); });
 }
 
 // One bundle's originals, and the factory handed out in place of its own.

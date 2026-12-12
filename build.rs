@@ -22,7 +22,12 @@ fn main() {
         "src/core/plugin_host/clap/guard.cpp",
         "src/core/plugin_host/clap/guard_test.cpp",
     ];
-    println!("cargo::rerun-if-changed=src/core/plugin_host/guard.hpp");
+    for header in [
+        "src/core/plugin_host/guard.hpp",
+        "src/core/plugin_host/clap/clap_abi.hpp",
+    ] {
+        println!("cargo::rerun-if-changed={header}");
+    }
     for file in files {
         println!("cargo::rerun-if-changed={file}");
     }
