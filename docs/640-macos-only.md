@@ -54,11 +54,9 @@ Each phase gets the full build gate; neither needs a hand test beyond a launch a
 
 What macOS-only makes possible, each its own design if picked up, added to `280` § Candidates in the author's order. None is part of this decision.
 
-- **A real menu bar.** Built 2026-12-11 (`650-menu-bar.md`, #57): a File menu with New, Save and Save As…, whose shortcuts work from a focused plugin editor; the `NSEvent` local monitor in `editor_keys` went.
 - **CoreMIDI timestamped output.** CoreMIDI schedules a message for a future host time, so the `"midiout"` delay thread and its final-sleep wait (`160`) might give way to handing each message its time. Worth it only if the timing probe shows it beats what is measured now.
 - **Audio Units hosting.** Many macOS-only instruments ship as AU, some only as AU. A large feature, but one only a macOS app can justify, and the format-agnostic host (`130`) was built to take another format.
 - **A signed and notarized app** (#7, already in `280`): simpler with one platform to ship.
-- **Shorter docs.** Done with the two phases: the porting material lived mostly in `260` and `630`, now archived and out of the index; the last asides in the indexed docs and comments went on 2026-12-11.
 
 ## Open questions
 
