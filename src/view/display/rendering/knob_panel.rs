@@ -10,8 +10,6 @@
 //! anything shows the panel's hint instead. See `030-ui-design.md` § Knob
 //! Panel.
 
-use std::f32::consts::TAU;
-
 use egui::text::LayoutJob;
 use egui::{Align2, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 
@@ -32,8 +30,6 @@ const FRAME_W: f32 = 0.5;
 const TROUGH_ALPHA: f32 = 0.35;
 /// How long each bracket's arms are, as a share of the frame's shorter side.
 const FRAME_ARM: f32 = 0.2;
-/// The arc's points per full turn — smooth at the largest dial.
-const ARC_SEGMENTS_PER_TURN: f32 = 48.0;
 /// What an armed knob's label reads while it waits for a control turned in
 /// the plugin.
 const ARMED_LABEL: &str = "Turn…";
@@ -219,12 +215,21 @@ fn draw_knob(
         arc_r,
         start,
         start + SWEEP,
-        theme::fg_dim().gamma_multiply(TROUGH_ALPHA * strength),
+        Stroke::new(
+            ARC_W,
+            theme::fg_dim().gamma_multiply(TROUGH_ALPHA * strength),
+        ),
     ));
     if let Some(value) = value {
         let end = knob_angle(value);
         if end > start {
-            painter.add(arc(rects.center, arc_r, start, end, accent));
+            painter.add(arc(
+                rects.center,
+                arc_r,
+                start,
+                end,
+                Stroke::new(ARC_W, accent),
+            ));
         }
     }
     let angle = knob_angle(value.unwrap_or(0.0));
@@ -238,19 +243,6 @@ fn draw_knob(
         [rects.center, tip],
         Stroke::new(1.5, pointer.gamma_multiply(strength)),
     );
-}
-
-/// An arc of radius `r` about `center` from screen angle `from` to `to`
-/// (clockwise), stroked in `color`.
-fn arc(center: Pos2, r: f32, from: f32, to: f32, color: Color32) -> Shape {
-    let segments = ((to - from) / TAU * ARC_SEGMENTS_PER_TURN).ceil().max(1.0) as usize;
-    let points = (0..=segments)
-        .map(|i| {
-            let angle = from + (to - from) * i as f32 / segments as f32;
-            pos2(center.x + r * angle.cos(), center.y + r * angle.sin())
-        })
-        .collect();
-    Shape::line(points, Stroke::new(ARC_W, color))
 }
 
 #[cfg(test)]

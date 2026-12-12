@@ -25,13 +25,13 @@ mod wheel_lane;
 
 pub(in crate::view::display) use performance_lane::GutterControl;
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
 use egui::{
     Align2, CentralPanel, Color32, CornerRadius, CursorGrab, CursorIcon, FontId, Frame, Painter,
-    Pos2, Rect, Stroke, StrokeKind, ViewportCommand, emath::TSTransform, pos2, vec2,
+    Pos2, Rect, Shape, Stroke, StrokeKind, ViewportCommand, emath::TSTransform, pos2, vec2,
 };
 
 use super::state::scrolled_offset;
@@ -130,6 +130,23 @@ pub(super) fn shade_outside(painter: &Painter, rect: Rect, inside_x: (f32, f32),
         }
     }
 }
+
+/// An arc of radius `r` about `center` from screen angle `from` to `to`
+/// (clockwise, screen y pointing down), stroked with `stroke`: a knob's
+/// value arc, the browser's refresh arrow.
+pub(super) fn arc(center: Pos2, r: f32, from: f32, to: f32, stroke: Stroke) -> Shape {
+    let segments = ((to - from) / TAU * ARC_SEGMENTS_PER_TURN).ceil().max(1.0) as usize;
+    let points = (0..=segments)
+        .map(|i| {
+            let angle = from + (to - from) * i as f32 / segments as f32;
+            pos2(center.x + r * angle.cos(), center.y + r * angle.sin())
+        })
+        .collect();
+    Shape::line(points, stroke)
+}
+
+/// An arc's points per full turn: smooth at the largest knob dial.
+const ARC_SEGMENTS_PER_TURN: f32 = 48.0;
 
 /// A `+` of two `half`-long strokes about `centre` — the browser's and Save
 /// As's new-folder buttons — on whole points, so the lines land on whole

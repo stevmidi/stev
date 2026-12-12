@@ -384,7 +384,7 @@ fn reclaim_voices(
 /// executable just to read its metadata, which is far from free — running it
 /// here keeps the browser from blocking the eframe main thread. Called from
 /// `main` with [`CatalogScan::Launch`] right after [`start_plugin_host`]
-/// succeeds, and by the browser's Rescan row with [`CatalogScan::Rescan`].
+/// succeeds, and by the browser's Plugins refresh button with [`CatalogScan::Rescan`].
 ///
 /// At launch the receiver gets **one message per format**, each carrying the
 /// full catalog so far; a rescan sends one, at the end. The sender is dropped

@@ -68,10 +68,11 @@ impl HoveredControl {
             }
             HoveredControl::KeyboardChip => Action::ToggleComputerKeyboard,
             HoveredControl::BrowserToggle => Action::ToggleBrowser,
-            HoveredControl::CategoryButton(CategoryButton::Plus(action)) => action,
-            HoveredControl::CategoryButton(CategoryButton::Rescan) => {
-                return Some(RESCAN_HINT.to_owned());
-            }
+            HoveredControl::CategoryButton(button) => match button.action() {
+                Some(action) => action,
+                // Rescan has no key, so it says what it does.
+                None => return Some(RESCAN_HINT.to_owned()),
+            },
             HoveredControl::LaneSwitch => return None,
             HoveredControl::LaunchQuantize(on) => {
                 let hint = if on {
@@ -111,8 +112,7 @@ impl Display {
             })
         } else {
             self.browser_category_button_under_pointer()
-                .and_then(|category| self.browser_category_button_kind(category))
-                .map(HoveredControl::CategoryButton)
+                .map(|(_, button)| HoveredControl::CategoryButton(button))
         }
     }
 
@@ -186,7 +186,7 @@ mod tests {
         command_hint, hint_text, velocity_readout,
     };
     use crate::core::input_event::KeyModifiers;
-    use crate::core::keymap::{Action, Chord, Keymap};
+    use crate::core::keymap::{Chord, Keymap};
     use crate::view::display::output_menu::OutputMenuHit;
 
     /// The lane's `Q` says what a press does with launch quantize as it is.
@@ -269,7 +269,7 @@ mod tests {
             Some("Keyboard shortcuts — ?")
         );
         assert!(
-            HoveredControl::CategoryButton(CategoryButton::Plus(Action::NewProjectFolder))
+            HoveredControl::CategoryButton(CategoryButton::NewFolder)
                 .hint(&keymap)
                 .is_some()
         );

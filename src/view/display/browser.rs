@@ -12,9 +12,9 @@
 //! Enter or a drag imports one. **Plugins** lists every installed instrument
 //! plugin: Enter puts the selected one on the selected track, a drag onto a
 //! track puts it there; after them come the plugins whose scan failed, dim
-//! and inert, the reason in the footer, and a Rescan row that scans them
-//! again (`docs/660-plugin-rescan.md`). The panel replaced the ⌘O Project modal. `⌘⌥B` toggles
-//! it, `⌘O` shows it.
+//! and inert, the reason in the footer; the Plugins row's refresh button
+//! scans them again (`docs/660-plugin-rescan.md`). The panel replaced the
+//! ⌘O Project modal. `⌘⌥B` toggles it, `⌘O` shows it.
 //!
 //! Its keyboard focus is view-local: while focused it takes the arrows,
 //! Enter, Delete/Backspace, Esc and the clipboard chords (⌘C copies a
@@ -164,12 +164,12 @@ pub(super) fn browser_toggle_rect(footer: Rect) -> Rect {
 }
 
 /// Side of the rounded square washed behind the panel toggle's icon under
-/// the pointer, and of a category row's `+` (its wash and hit area).
+/// the pointer, and of a category row's button (its wash and hit area).
 pub(super) const TOGGLE_WASH_SIZE: f32 = 22.0;
-/// Right inset of a category row's `+` from the panel's edge.
+/// Right inset of a category row's button from the panel's edge.
 const CATEGORY_BUTTON_RIGHT_X: f32 = 6.0;
 
-/// The `+` on the category row `row`: a square at the row's right end,
+/// The button on the category row `row`: a square at the row's right end,
 /// centred on it.
 pub(super) fn category_button_rect(row: Rect) -> Rect {
     Rect::from_center_size(
@@ -251,12 +251,26 @@ pub(super) fn browser_text_x(row: &BrowserRow) -> f32 {
 /// The button at a category row's right end, shown while the row is hovered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CategoryButton {
-    /// A `+` running this command, which also has a key.
-    Plus(Action),
+    /// Projects' `+`: name and make a new project folder.
+    NewFolder,
+    /// Templates' `+`: save the open project as a template.
+    SaveTemplate,
     /// Plugins' refresh arrow: scan every plugin again. No key: it is the
     /// browser's own, as its rows are (`docs/660-plugin-rescan.md`
     /// decision 8).
     Rescan,
+}
+
+impl CategoryButton {
+    /// The command whose key does what a press does, for the footer hint;
+    /// `None` for Rescan, which has no key.
+    pub(super) fn action(self) -> Option<Action> {
+        match self {
+            CategoryButton::NewFolder => Some(Action::NewProjectFolder),
+            CategoryButton::SaveTemplate => Some(Action::SaveAsTemplate),
+            CategoryButton::Rescan => None,
+        }
+    }
 }
 
 /// A top-level category of the tree.
@@ -278,14 +292,15 @@ impl BrowserCategory {
     /// The button at the hovered row's right end, for a row that has one:
     /// Projects' `+` makes a new folder, Templates' `+` saves the open
     /// project as a template, Plugins' refresh arrow scans every plugin
-    /// again (`docs/660-plugin-rescan.md`). The one place a button is given
-    /// its work — the press, the icon and the footer hint all read it,
-    /// through `Display::browser_category_button_kind`.
-    pub(super) fn button(self) -> Option<CategoryButton> {
+    /// again, while `rescan` (a scan has delivered and none is running;
+    /// `docs/660-plugin-rescan.md`). The one place a button is given its
+    /// work — the press, the icon and the footer hint all read it, through
+    /// `Display::browser_category_button`.
+    pub(super) fn button(self, rescan: bool) -> Option<CategoryButton> {
         match self {
-            BrowserCategory::Projects => Some(CategoryButton::Plus(Action::NewProjectFolder)),
-            BrowserCategory::Templates => Some(CategoryButton::Plus(Action::SaveAsTemplate)),
-            BrowserCategory::Plugins => Some(CategoryButton::Rescan),
+            BrowserCategory::Projects => Some(CategoryButton::NewFolder),
+            BrowserCategory::Templates => Some(CategoryButton::SaveTemplate),
+            BrowserCategory::Plugins => rescan.then_some(CategoryButton::Rescan),
             BrowserCategory::Recent | BrowserCategory::Clips => None,
         }
     }
@@ -345,17 +360,6 @@ impl BrowserFailedPlugin {
     pub(super) fn footer_line(&self) -> String {
         format!("{} {}", self.name, self.failure)
     }
-}
-
-/// Where the catalog scan stands (`Display::plugin_scan`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PluginScan {
-    /// Running: the "Scanning…" row ends the Plugins category.
-    Running,
-    /// Done: the Plugins row's refresh button scans again.
-    Done,
-    /// Never run (no plugin host): no button, nothing to scan with.
-    Off,
 }
 
 /// What the Plugins category lists: the plugins found so far and the
@@ -1351,7 +1355,7 @@ impl Display {
     /// the panel, whenever the background scan reports, and as a rescan
     /// starts.
     pub(super) fn sync_browser_plugins(&mut self) {
-        let scanning = self.plugin_scan() == PluginScan::Running;
+        let scanning = self.plugin_catalog_scanning();
         let listing = Some(PluginListing::new(
             self.plugin_catalog()
                 .iter()
@@ -1494,28 +1498,30 @@ impl Display {
         (row.min.y >= list_top && row.max.y <= self.browser_list_bottom()).then_some((idx, row))
     }
 
-    /// The `+` on `category`'s row, in window space. `None` while the row
-    /// isn't wholly on screen.
-    pub(super) fn browser_category_button(&self, category: BrowserCategory) -> Option<Rect> {
+    /// The button on `category`'s row, in window space. `None` while the
+    /// row isn't wholly on screen.
+    pub(super) fn browser_category_button_rect(&self, category: BrowserCategory) -> Option<Rect> {
         self.browser_visible_row(&BrowserItem::Category(category))
             .map(|(_, row)| category_button_rect(row))
     }
 
-    /// The button `category`'s row shows now, if any: the Plugins row's
-    /// refresh only once a scan has delivered and none is running (a
-    /// "Scanning…" row says when one is).
-    pub(super) fn browser_category_button_kind(
+    /// The button `category`'s row shows now, if any
+    /// ([`BrowserCategory::button`]).
+    pub(super) fn browser_category_button(
         &self,
         category: BrowserCategory,
     ) -> Option<CategoryButton> {
-        let button = category.button()?;
-        (button != CategoryButton::Rescan || self.plugin_scan() == PluginScan::Done)
-            .then_some(button)
+        category.button(self.plugin_rescan_available())
     }
 
-    /// The category whose row's button canvas-space `(x, y)` is on, if any.
-    fn browser_category_button_at(&self, x: f32, y: f32) -> Option<BrowserCategory> {
-        let category = match self
+    /// The category row button canvas-space `(x, y)` is on, if any, with
+    /// its category.
+    fn browser_category_button_at(
+        &self,
+        x: f32,
+        y: f32,
+    ) -> Option<(BrowserCategory, CategoryButton)> {
+        let BrowserItem::Category(category) = self
             .browser
             .tree
             .rows()
@@ -1525,27 +1531,24 @@ impl Display {
                 self.browser.scroll,
             )?)?
             .item
-        {
-            BrowserItem::Category(category)
-                if self.browser_category_button_kind(category).is_some() =>
-            {
-                category
-            }
-            _ => return None,
+        else {
+            return None;
         };
-        self.browser_category_button(category)
-            .is_some_and(|button| {
-                button
-                    .translate(vec2(-self.browser_width(), 0.0))
+        let button = self.browser_category_button(category)?;
+        self.browser_category_button_rect(category)
+            .is_some_and(|rect| {
+                rect.translate(vec2(-self.browser_width(), 0.0))
                     .contains(pos2(x, y))
             })
-            .then_some(category)
+            .then_some((category, button))
     }
 
-    /// The category whose row's `+` the pointer is on — the button shows
-    /// while its row is hovered only (that row is the one under the pointer),
-    /// its wash and pointing hand then.
-    pub(super) fn browser_category_button_under_pointer(&self) -> Option<BrowserCategory> {
+    /// The category row button the pointer is on, with its category — the
+    /// button shows while its row is hovered only (that row is the one
+    /// under the pointer), its wash and pointing hand then.
+    pub(super) fn browser_category_button_under_pointer(
+        &self,
+    ) -> Option<(BrowserCategory, CategoryButton)> {
         self.hovered_browser_row()?;
         let pointer = self.canvas_pointer()?;
         self.browser_category_button_at(pointer.x, pointer.y)
@@ -1652,8 +1655,9 @@ impl Display {
     }
 
     /// A press at canvas `(x, y)` inside the panel (`x < 0`): focuses it,
-    /// opens the new folder's field on the Projects row's `+` or Save as
-    /// template on the Templates row's, else selects
+    /// opens the new folder's field on the Projects row's `+`, Save as
+    /// template on the Templates row's, or rescans on the Plugins row's
+    /// refresh button, else selects
     /// the row under the pointer, and toggles a folder or category
     /// pressed on its disclosure triangle. `double` is the double-click that
     /// follows a double-click's second press (already handled as a press): it
@@ -1661,15 +1665,13 @@ impl Display {
     pub(super) fn handle_browser_click(&mut self, x: f32, y: f32, double: bool) {
         self.key_focus = KeyFocus::Browser;
         // A category row's button runs its command, selecting nothing.
-        if let Some(category) = self.browser_category_button_at(x, y) {
-            match self.browser_category_button_kind(category) {
-                _ if double => {}
-                Some(CategoryButton::Plus(Action::NewProjectFolder)) => {
-                    self.open_new_folder_field()
+        if let Some((_, button)) = self.browser_category_button_at(x, y) {
+            if !double {
+                match button {
+                    CategoryButton::NewFolder => self.open_new_folder_field(),
+                    CategoryButton::SaveTemplate => self.open_save_template(),
+                    CategoryButton::Rescan => self.rescan_plugins(),
                 }
-                Some(CategoryButton::Plus(Action::SaveAsTemplate)) => self.open_save_template(),
-                Some(CategoryButton::Rescan) => self.rescan_plugins(),
-                _ => {}
             }
             return;
         }
@@ -2266,15 +2268,17 @@ mod tests {
     #[test]
     fn the_plugins_row_button_rescans() {
         assert_eq!(
-            BrowserCategory::Plugins.button(),
+            BrowserCategory::Plugins.button(true),
             Some(CategoryButton::Rescan)
         );
+        // None while a scan runs, or without a plugin host.
+        assert_eq!(BrowserCategory::Plugins.button(false), None);
         assert_eq!(
-            BrowserCategory::Projects.button(),
-            Some(CategoryButton::Plus(Action::NewProjectFolder))
+            BrowserCategory::Projects.button(false),
+            Some(CategoryButton::NewFolder)
         );
-        assert_eq!(BrowserCategory::Clips.button(), None);
-        assert_eq!(BrowserCategory::Recent.button(), None);
+        assert_eq!(BrowserCategory::Clips.button(true), None);
+        assert_eq!(BrowserCategory::Recent.button(true), None);
     }
 
     #[test]
@@ -2844,7 +2848,7 @@ mod tests {
     }
 
     #[test]
-    fn a_category_plus_sits_inside_the_right_end_of_its_row() {
+    fn a_category_button_sits_inside_the_right_end_of_its_row() {
         let row = browser_row_rect(pos2(0.0, 0.0), 240.0, 0.0, 0.0);
         let button = category_button_rect(row);
         assert!(row.contains_rect(button));

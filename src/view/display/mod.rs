@@ -627,7 +627,7 @@ impl Display {
 
     /// Hands over the receiving end of the background plugin-catalog scan.
     /// Called once from `main`, alongside `attach_instrument_audio`; the
-    /// browser's Rescan row attaches a fresh one the same way
+    /// browser's Plugins refresh button attaches a fresh one the same way
     /// (`rescan_plugins`).
     pub(crate) fn attach_plugin_catalog_rx(&mut self, rx: Receiver<PluginCatalog>) {
         self.instruments.plugin_catalog_rx = Some(rx);

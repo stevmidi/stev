@@ -22,16 +22,19 @@ const FORMAT_RIGHT_X: f32 = 10.0;
 const OPEN_DOT_R: f32 = 3.0;
 /// Gap between the open dot and the mark it sits before.
 const OPEN_DOT_GAP: f32 = 4.0;
-/// Half the length of each stroke of the Projects row's `+`.
-const NEW_FOLDER_PLUS_HALF: f32 = 5.0;
-/// Radius of the Plugins row's refresh arrow: the `+`'s reach.
-const REFRESH_RADIUS: f32 = NEW_FOLDER_PLUS_HALF;
+/// How far a category row button's icon reaches from its centre: half a
+/// `+` stroke, the refresh arrow's radius.
+const CATEGORY_ICON_HALF: f32 = 5.0;
 /// The opening at the top of the refresh arrow's circle, in radians.
 const REFRESH_GAP: f32 = 1.0;
+/// Where the refresh arrow's arc starts: the gap's right side. Screen y
+/// points down, so the arc runs clockwise from here to [`REFRESH_TO`], the
+/// gap's left side, as macOS's `arrow.clockwise`.
+const REFRESH_FROM: f32 = -FRAC_PI_2 + REFRESH_GAP * 0.5;
+/// Where the refresh arrow's arc ends, and its head sits.
+const REFRESH_TO: f32 = REFRESH_FROM + TAU - REFRESH_GAP;
 /// Length of the refresh arrow's head, along the circle.
 const REFRESH_HEAD: f32 = 3.0;
-/// Segments of the refresh arrow's arc.
-const REFRESH_STEPS: usize = 24;
 /// Half the size of a folder's disclosure triangle.
 const DISCLOSURE_HALF: f32 = 4.0;
 
@@ -42,8 +45,8 @@ const TOGGLE_ICON_W: f32 = 14.0;
 const TOGGLE_ICON_H: f32 = 13.0;
 /// Where the sidebar divider sits, as a fraction of the icon's width.
 const TOGGLE_DIVIDER_AT: f32 = 0.4;
-/// Opacity of the `fg` wash behind the panel toggle's icon, or the Projects
-/// row's `+`, under the pointer.
+/// Opacity of the `fg` wash behind the panel toggle's icon, or a category
+/// row's button, under the pointer.
 const TOGGLE_WASH_ALPHA: f32 = 0.07;
 
 /// Opacity of the `fg` wash behind the row under the pointer: well below the
@@ -301,7 +304,7 @@ fn disclosure_triangle(centre: Pos2, expanded: bool) -> [Pos2; 3] {
 }
 
 /// The faint neutral square behind a hovered panel control (the footer's
-/// toggle, the Projects row's `+`), centred on `centre`.
+/// toggle, a category row's button), centred on `centre`.
 fn draw_toggle_wash(painter: &Painter, centre: Pos2) {
     painter.rect_filled(
         Rect::from_center_size(centre, Vec2::splat(TOGGLE_WASH_SIZE)),
@@ -516,7 +519,7 @@ impl Display {
             );
             if let BrowserItem::Category(category) = row.item
                 && hovered == Some(i)
-                && let Some(kind) = self.browser_category_button_kind(category)
+                && let Some(kind) = self.browser_category_button(category)
             {
                 self.draw_category_button(&painter, category, kind);
             }
@@ -533,64 +536,62 @@ impl Display {
         category: BrowserCategory,
         kind: CategoryButton,
     ) {
-        let Some(button) = self.browser_category_button(category) else {
+        let Some(button) = self.browser_category_button_rect(category) else {
             return;
         };
-        let hover = self.browser_category_button_under_pointer() == Some(category);
+        let hover = self
+            .browser_category_button_under_pointer()
+            .is_some_and(|(hovered, _)| hovered == category);
         if hover {
             draw_toggle_wash(painter, button.center());
         }
         let stroke = Stroke::new(ICON_STROKE, toggle_icon_color(false, hover));
-        if kind == CategoryButton::Rescan {
-            let (arc, head) = refresh_arrow(button.center().round());
-            painter.add(Shape::line(arc, stroke));
-            painter.add(Shape::convex_polygon(
-                head.to_vec(),
-                stroke.color,
-                Stroke::NONE,
-            ));
-        } else {
-            draw_plus(painter, button.center(), NEW_FOLDER_PLUS_HALF, stroke);
+        match kind {
+            CategoryButton::NewFolder | CategoryButton::SaveTemplate => {
+                draw_plus(painter, button.center(), CATEGORY_ICON_HALF, stroke);
+            }
+            CategoryButton::Rescan => {
+                let centre = button.center().round();
+                painter.add(arc(
+                    centre,
+                    CATEGORY_ICON_HALF,
+                    REFRESH_FROM,
+                    REFRESH_TO,
+                    stroke,
+                ));
+                painter.add(Shape::convex_polygon(
+                    refresh_arrow_head(centre).to_vec(),
+                    stroke.color,
+                    Stroke::NONE,
+                ));
+            }
         }
     }
 }
 
-/// The Plugins row's refresh arrow around `centre`, as macOS's
-/// `arrow.clockwise`: a circle open at the top (`REFRESH_GAP`), drawn
-/// clockwise from the gap's right side round to its left, and the head at
-/// that end pointing on, clockwise, into the gap. Returns the arc's points
-/// and the head's triangle.
-fn refresh_arrow(centre: Pos2) -> (Vec<Pos2>, [Pos2; 3]) {
-    let at = |angle: f32| centre + vec2(angle.cos(), angle.sin()) * REFRESH_RADIUS;
-    // Screen y points down, so a growing angle turns clockwise.
-    let start = -FRAC_PI_2 + REFRESH_GAP * 0.5;
-    let sweep = TAU - REFRESH_GAP;
-    let arc = (0..=REFRESH_STEPS)
-        .map(|i| at(start + sweep * i as f32 / REFRESH_STEPS as f32))
-        .collect();
-    let end = start + sweep;
-    let base = at(end);
-    let along = vec2(-end.sin(), end.cos());
-    let out = vec2(end.cos(), end.sin()) * REFRESH_HEAD * 0.6;
-    let head = [base + along * REFRESH_HEAD, base + out, base - out];
-    (arc, head)
+/// The head of the Plugins row's refresh arrow about `centre`: a triangle
+/// at the arc's end ([`REFRESH_TO`]), pointing on clockwise into the gap.
+fn refresh_arrow_head(centre: Pos2) -> [Pos2; 3] {
+    let radial = vec2(REFRESH_TO.cos(), REFRESH_TO.sin());
+    let base = centre + radial * CATEGORY_ICON_HALF;
+    // The clockwise tangent: screen y points down.
+    let along = vec2(-REFRESH_TO.sin(), REFRESH_TO.cos());
+    let out = radial * REFRESH_HEAD * 0.6;
+    [base + along * REFRESH_HEAD, base + out, base - out]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The arc stays on its circle and leaves its gap at the top; the head
-    /// points on clockwise, rightwards across the gap.
+    /// The arc leaves its gap at the top, between its two ends; the head
+    /// sits on the arc's end and points on clockwise, rightwards across
+    /// the gap.
     #[test]
     fn the_refresh_arrow_is_open_at_the_top_and_points_clockwise() {
         let centre = pos2(50.0, 50.0);
-        let (arc, [tip, a, b]) = refresh_arrow(centre);
-        assert_eq!(arc.len(), REFRESH_STEPS + 1);
-        for point in &arc {
-            assert!((point.distance(centre) - REFRESH_RADIUS).abs() < 1e-3);
-        }
-        let (first, last) = (arc[0], arc[REFRESH_STEPS]);
+        let at = |angle: f32| centre + vec2(angle.cos(), angle.sin()) * CATEGORY_ICON_HALF;
+        let (first, last) = (at(REFRESH_FROM), at(REFRESH_TO));
         assert!(
             first.y < centre.y && last.y < centre.y,
             "both ends at the top"
@@ -599,7 +600,7 @@ mod tests {
             first.x > centre.x && last.x < centre.x,
             "the gap is between them"
         );
-        // The head starts at the arc's end and its tip leads rightwards.
+        let [tip, a, b] = refresh_arrow_head(centre);
         assert!((a.lerp(b, 0.5) - last).length() < 1e-3);
         assert!(tip.x > last.x);
     }
