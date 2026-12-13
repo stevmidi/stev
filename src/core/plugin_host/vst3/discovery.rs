@@ -171,9 +171,11 @@ pub(super) fn classes_in_bundle(bundle: &Path) -> Result<Vec<CachedClass>, ScanF
 /// module and hoping it's an instrument would be worse than offering none).
 fn classes(factory: &ComPtr<IPluginFactory>) -> Vec<ClassInfo> {
     // SAFETY: `factory` is a live factory from a loaded module. `countClasses`
-    // takes no arguments and every `getClassInfo*` writes into a caller-owned
-    // struct of the matching type, which is what is passed. Each index is
-    // checked against the reported count.
+    // takes no arguments, and `getFactoryInfo` and every `getClassInfo*` write
+    // into a caller-owned struct of the matching type, which is what is
+    // passed. The structs are plain C data, valid zeroed, so one a call leaves
+    // unwritten reads as empty fields (an empty vendor, a loose plugin). Each
+    // index is checked against the reported count.
     unsafe {
         let count = factory.countClasses();
         let mut factory_info: PFactoryInfo = std::mem::zeroed();

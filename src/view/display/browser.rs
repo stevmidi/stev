@@ -517,6 +517,24 @@ impl BrowserItem {
         }
     }
 
+    /// Whether `other` is this row's entry, perhaps spelled otherwise: a
+    /// vendor folder of the same vendor ignoring case, or the same plugin
+    /// listed under such a folder. A vendor folder is named by the first
+    /// spelling in catalog order, which a plugin added by a running scan can
+    /// change (`docs/690-plugin-vendor-folders.md` decision 2). Any other row
+    /// is its entry only when equal.
+    fn is_same_entry(&self, other: &BrowserItem) -> bool {
+        match (self, other) {
+            (BrowserItem::PluginVendor(a), BrowserItem::PluginVendor(b)) => {
+                vendor_key(a) == vendor_key(b)
+            }
+            (BrowserItem::Plugin(a), BrowserItem::Plugin(b)) => {
+                a.format == b.format && a.bundle_path == b.bundle_path && a.plugin_id == b.plugin_id
+            }
+            _ => self == other,
+        }
+    }
+
     /// A project's, template's, clip's or folder's name (a file's stem) —
     /// the rows ⌘R renames and Delete deletes; `None` for anything else.
     pub(super) fn renamable_name(&self) -> Option<&str> {
@@ -753,6 +771,14 @@ impl Default for BrowserTree {
     }
 }
 
+/// Whether a click on a folder or category row toggles it: a press on its
+/// disclosure triangle, or a double-click on the rest of the row. Not the
+/// double-click on the triangle: its second press has toggled already, so
+/// two quick clicks there open and close it as two slow ones do.
+fn click_toggles(double: bool, on_disclosure: bool) -> bool {
+    double != on_disclosure
+}
+
 /// Puts `key` in `set` (`member`) or takes it out; whether that changed it.
 fn set_member<T: Eq + Hash>(set: &mut HashSet<T>, key: T, member: bool) -> bool {
     if member {
@@ -805,19 +831,22 @@ impl BrowserTree {
     }
 
     /// Rebuilds the rows after what they list changed. A selected item that
-    /// is gone hands the selection to the row now at `old_index` (clamped).
+    /// is gone follows its entry when it is listed under another spelling (a
+    /// vendor folder renamed by a plugin the scan added, and the plugins in
+    /// it, [`BrowserItem::is_same_entry`]); else it hands the selection to
+    /// the row now at `old_index` (clamped).
     fn relist(&mut self, old_index: Option<usize>) {
         self.rebuild_rows();
-        if self
-            .selected
-            .as_ref()
-            .is_some_and(|sel| !self.is_listed(sel))
-        {
-            let last = self.rows.len().saturating_sub(1);
-            self.selected = old_index
-                .and_then(|idx| self.rows.get(idx.min(last)))
-                .map(|row| row.item.clone());
-        }
+        let Some(selected) = self.selected.as_ref().filter(|sel| !self.is_listed(sel)) else {
+            return;
+        };
+        let last = self.rows.len().saturating_sub(1);
+        self.selected = self
+            .rows
+            .iter()
+            .find(|row| row.item.is_same_entry(selected))
+            .or_else(|| old_index.and_then(|idx| self.rows.get(idx.min(last))))
+            .map(|row| row.item.clone());
     }
 
     /// Re-derives [`rows`](Self::rows). Under **Recent** (when expanded):
@@ -1752,7 +1781,8 @@ impl Display {
     /// the row under the pointer, and toggles a folder or category
     /// pressed on its disclosure triangle. `double` is the double-click that
     /// follows a double-click's second press (already handled as a press): it
-    /// toggles a folder or category and acts like Enter on anything else.
+    /// toggles a folder or category, unless on its triangle, whose press just
+    /// did ([`click_toggles`]), and acts like Enter on anything else.
     pub(super) fn handle_browser_click(&mut self, x: f32, y: f32, double: bool) {
         self.key_focus = KeyFocus::Browser;
         // A category row's button runs its command, selecting nothing.
@@ -1792,7 +1822,7 @@ impl Display {
         let tree = &mut self.browser.tree;
         tree.select(item.clone());
         if tree.item_expanded(&item).is_some() {
-            if double || on_disclosure {
+            if click_toggles(double, on_disclosure) {
                 tree.toggle(&item);
             }
         } else if double && let Some(action) = tree.activate() {
@@ -2488,6 +2518,56 @@ mod tests {
                 (vendor("U-HE"), 1),
                 (BrowserItem::Plugin(made_by("U-HE", "Diva", "CLAP")), 2),
             ]
+        );
+    }
+
+    /// Two quick clicks on a triangle toggle twice (each press), not three
+    /// times: the double-click after the second press doesn't toggle again.
+    /// A double-click on the rest of the row toggles once.
+    #[test]
+    fn a_quick_second_click_on_a_triangle_toggles_once() {
+        let toggles = |presses: &[(bool, bool)]| {
+            presses
+                .iter()
+                .filter(|(double, on)| click_toggles(*double, *on))
+                .count()
+        };
+        // Press, press, then the double-click that follows the second press.
+        assert_eq!(toggles(&[(false, true), (false, true), (true, true)]), 2);
+        assert_eq!(toggles(&[(false, false), (false, false), (true, false)]), 1);
+    }
+
+    /// A plugin the scan adds can rename a vendor folder (its first spelling
+    /// in catalog order changes); the selected folder, or a plugin selected
+    /// in it, stays selected under the new spelling.
+    #[test]
+    fn the_selection_follows_a_renamed_vendor_folder() {
+        let mut tree = tree_with_plugins(vec![made_by("u-he", "Diva", "CLAP")]);
+        tree.select(vendor("u-he"));
+        tree.expand();
+        let renamed = |tree: &mut BrowserTree| {
+            tree.set_plugins(Some(PluginListing::new(
+                // Arturia's folder moves u-he's down a row, so the row at
+                // the old index is another one.
+                vec![
+                    made_by("Arturia", "Pigments", "AU"),
+                    made_by("U-HE", "Bazille", "VST3"),
+                    made_by("u-he", "Diva", "CLAP"),
+                ],
+                Vec::new(),
+            )));
+        };
+        renamed(&mut tree);
+        assert_eq!(tree.selected(), Some(&vendor("U-HE")));
+
+        let mut tree = tree_with_plugins(vec![made_by("u-he", "Diva", "CLAP")]);
+        tree.select(vendor("u-he"));
+        tree.expand();
+        tree.expand();
+        renamed(&mut tree);
+        assert_eq!(
+            tree.selected(),
+            Some(&BrowserItem::Plugin(made_by("U-HE", "Diva", "CLAP")))
         );
     }
 
