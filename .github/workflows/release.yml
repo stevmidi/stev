@@ -12,10 +12,9 @@ on:
   # since tags on stevmidi/stev are never deleted and so never made to test.
   workflow_dispatch:
 
-# Attaching to a release, or creating its draft, needs `contents: write`; the
-# build provenance needs the other two (an OIDC token to sign it with, and the
-# right to store it). No secrets until the app is signed (`280` § A
-# downloadable macOS app, level 2).
+# `contents: write` attaches to the release (or creates its draft); the other
+# two sign and store the build provenance. No secrets until the app is signed
+# (`280` § A downloadable macOS app, level 2).
 permissions:
   contents: write
   id-token: write
@@ -63,14 +62,12 @@ jobs:
           shasum -a 256 "$zip" | tee "$zip.sha256"
           echo "name=$zip" >> "$GITHUB_OUTPUT"
 
-      # Signed build provenance for the zip, kept by GitHub: anyone can check
-      # that a zip, wherever they got it, was built by this workflow from this
-      # repo's tag, with `gh attestation verify <zip> --repo stevmidi/stev`.
-      # Unlike the `.sha256`, it can't be replaced along with the zip. Tags
-      # only: a dry run's zip is never published.
+      # Signed build provenance for the zip (README § Download says how to
+      # check it). Tags only: a dry run's zip is never published.
       - name: Attest build provenance
         if: github.ref_type == 'tag'
-        uses: actions/attest-build-provenance@v4
+        # Pinned to a commit, not a tag: it holds the token that signs.
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: target/macos/${{ steps.zip.outputs.name }}
 
@@ -86,7 +83,8 @@ jobs:
       # Creates the release as a draft if the tag has none yet, so the author
       # still writes and publishes the notes, which carry the VST logo and the
       # trademark sentence (`080` § Releasing). --clobber replaces the files
-      # when a run is re-run.
+      # when a run is re-run, while the release is a draft: a published one is
+      # immutable.
       - name: Attach to the release
         if: github.ref_type == 'tag'
         working-directory: target/macos

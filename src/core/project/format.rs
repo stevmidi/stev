@@ -536,10 +536,8 @@ mod tests {
         assert_eq!(saved, file);
     }
 
-    /// An older file is parsed into a `Value` for its migration: a crafted
-    /// one nested far deeper than any project is refused as unreadable, not
-    /// read until the stack overflows (`080` § Security: a shared file may
-    /// fail to open, never crash Stev).
+    /// A file nested far deeper than any project is refused, not read until
+    /// the stack overflows (`080` § Security).
     #[test]
     fn a_deeply_nested_older_file_is_refused_not_a_crash() {
         let depth = 100_000;

@@ -245,6 +245,17 @@ mod tests {
         assert!(!served.join().unwrap());
     }
 
+    /// A call nested far deeper than any real one, within the cap, is
+    /// refused, not read until the stack overflows (`080` § Security).
+    #[test]
+    fn a_deeply_nested_call_is_refused() {
+        let (command_tx, _command_rx) = unbounded();
+        let depth = 100_000;
+        let line = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        assert!(line.len() < MAX_REQUEST_BYTES);
+        assert!(forward(&line, &command_tx).is_error);
+    }
+
     #[test]
     fn a_line_past_the_cap_is_refused_and_the_connection_closed() {
         let (client, server) = UnixStream::pair().unwrap();

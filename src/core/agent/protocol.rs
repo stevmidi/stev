@@ -178,8 +178,7 @@ mod tests {
         assert_eq!(reply["result"]["isError"], true);
     }
 
-    /// A call nested far deeper than any real one, as long as the bridge
-    /// reads, is a parse error, not a stack overflow (`080` § Security).
+    /// The `stev --mcp` side of `agent_bridge`'s nesting test.
     #[test]
     fn a_deeply_nested_call_is_a_parse_error() {
         let depth = 100_000;
