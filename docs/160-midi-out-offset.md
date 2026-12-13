@@ -221,7 +221,7 @@ In this order, each measured with the probe on the Intel Mac, 30 s runs:
 
   Idle, the clock gap is p99 / max 1014 / 1038 µs, and recorder lateness 27 / 31 µs. The audio workers take no such policy: it made their overruns several times worse (`170` § Audio workgroup), and rerunning that test with the two timing threads raised came out the same.
 
-**Out of scope**: CoreMIDI timestamped output, handing each message its time instead of waiting for it in `"midiout"`. A candidate (`280` § Candidates), worth it only if the probe shows it beats the figures above.
+**Out of scope**: CoreMIDI timestamped output, handing each message its time instead of waiting for it in `"midiout"`. Evaluated 2026-12-13 against the figures above and dropped (`280` § Not planned): `"midiout"` is already 15–100× under the 1 ms a USB frame or a DIN message adds, and messages handed to CoreMIDI early would break `ReleaseNotes`'s queue rule (§ The queue).
 
 ### By ear, and through a cable
 

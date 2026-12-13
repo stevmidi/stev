@@ -54,7 +54,7 @@ Each phase gets the full build gate; neither needs a hand test beyond a launch a
 
 What macOS-only makes possible, each its own design if picked up, added to `280` § Candidates in the author's order. None is part of this decision.
 
-- **CoreMIDI timestamped output.** CoreMIDI schedules a message for a future host time, so the `"midiout"` delay thread and its final-sleep wait (`160`) might give way to handing each message its time. Worth it only if the timing probe shows it beats what is measured now.
+- **CoreMIDI timestamped output.** CoreMIDI schedules a message for a future host time, so the `"midiout"` delay thread and its final-sleep wait (`160`) might give way to handing each message its time. Worth it only if the timing probe shows it beats what is measured now. Evaluated 2026-12-13 and dropped: what it could gain is below what the MIDI link adds, and the cost is a stop that can hang notes and a virtual port that may play early (`280` § Not planned).
 - **Audio Units hosting.** Many macOS-only instruments ship as AU, some only as AU. A large feature, but one only a macOS app can justify, and the format-agnostic host (`130`) was built to take another format. Agreed in `680`; AUv2 built.
 - **A signed and notarized app** (#7, already in `280`): simpler with one platform to ship.
 

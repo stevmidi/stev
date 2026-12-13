@@ -47,7 +47,6 @@ The stem export is built (`⌘+⇧+R`, as built in `130` § Audio export, phase 
 
 Each its own design if picked up (`640` § Candidates); their order among the rest is still the author's to settle.
 
-- **CoreMIDI timestamped output.** CoreMIDI schedules a message for a future host time, so the `"midiout"` delay thread and its final-sleep wait (`160`) might give way to handing each message its time. Worth it only if the timing probe shows it beats what is measured now (`160` § Timing).
 - **Audio Units hosting.** Many macOS-only instruments ship as AU, some only as AU. A large feature, but one only a macOS app can justify, and the format-agnostic host (`130`) was built to take another format. Agreed 2026-12-12 in `680-audio-units.md`: AUv2 first (phase 1 built 2026-12-12), AUv3 when one is wanted.
 
 ### Website extras
@@ -79,5 +78,6 @@ Mirrored in the README's *Not planned* list, so nobody expects these. Some may c
 - more than 16 tracks, track reordering, track groups/folders
 - DAW integration: Mackie Control or other control-surface sync (removed 2026-10-07; `archive/120-daw-track-sync.md`)
 - Linux and Windows (§ Platforms): Stev is a macOS app; fork it to take it elsewhere
+- CoreMIDI timestamped output, handing each MIDI Out message its time instead of sending it on time from `"midiout"`. Evaluated 2026-12-13 and dropped: the probe puts `"midiout"`'s lateness at p99 5–30 µs and the CoreMIDI loopback at 62 µs, while a class-compliant USB interface moves data in 1 ms frames and a DIN message takes ~1 ms, so the most it could gain is inaudible. midir can't send at a future time, so the output would move to the `coremidi` crate; messages handed over early break the stop's rule that only what reached the port is logged and released (`160` § The queue), and `MIDIFlushOutput` doesn't reach the virtual port, whose receivers may play a future-stamped message on arrival, early. Only an interface whose driver schedules the timestamp in hardware would gain. Back only if `midi_timing` or a user shows MIDI Out jitter above the 1 ms the link adds (`160` § Timing)
 
 **Never in scope:** VST2 or any VST format older than VST3. The VST2 SDK is no longer licensed by Steinberg and cannot be redistributed under `MIT OR Apache-2.0`; only VST3 (MIT since SDK 3.8) and newer formats. See `180-vst3-host.md`.

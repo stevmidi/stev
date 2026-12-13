@@ -208,6 +208,8 @@ the [roadmap](docs/280-roadmap.md):
 - control-surface or DAW sync (Mackie Control and the like)
 - Linux and Windows: Stev is a macOS app ([fork it](CONTRIBUTING.md#linux-and-windows)
   to take it elsewhere)
+- CoreMIDI timestamped MIDI output: MIDI Out already lands well inside the
+  millisecond the cable adds
 - VST2: only VST3 and newer formats
 
 Forks that take it somewhere else are welcome.
