@@ -117,6 +117,13 @@ impl StreamStatus {
         self.latency_us.store(latency_us, Ordering::Relaxed);
     }
 
+    /// Records a callback of `frames`, as a stream's first would: for a test
+    /// of a reader from outside this module (the Audio tab's).
+    #[cfg(test)]
+    pub(crate) fn record_callback_for_test(&self, frames: u32) {
+        self.record_callback(frames, 0);
+    }
+
     /// Forgets the last stream's measurements, for a new one.
     fn clear_measurements(&self) {
         self.record_callback(0, 0);

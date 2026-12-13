@@ -95,11 +95,13 @@ impl AudioTab {
     }
 
     /// Puts every cursor on what runs: the device row in use, the running
-    /// rate and buffer.
+    /// rate and buffer. A buffer not known yet (a device left to pick its
+    /// own, before its first callback) leaves the buffer cursor where it was.
     pub(in crate::view::display) fn select_current(&mut self) {
         self.select_device(self.active_row().unwrap_or(0));
         self.rate_cursor = self.active_rate().unwrap_or(0);
-        self.buffer_cursor = self.active_buffer().unwrap_or(0);
+        let last = self.buffers().len().saturating_sub(1);
+        self.buffer_cursor = self.active_buffer().unwrap_or(self.buffer_cursor).min(last);
     }
 
     /// How many device rows there are: System default and every device.
@@ -183,9 +185,13 @@ impl AudioTab {
     }
 
     /// The running buffer's index among [`buffers`](Self::buffers): the
-    /// size asked of the device.
+    /// size asked of the device, else the one it runs at once measured — a
+    /// device that refused the size asked (a Scarlett 4i4 does while it
+    /// changes rate) is left to pick its own, often the same size.
     pub(in crate::view::display) fn active_buffer(&self) -> Option<usize> {
-        let frames = self.running.as_ref()?.buffer?;
+        let running = self.running.as_ref()?;
+        let measured = || self.status.as_deref().and_then(StreamStatus::buffer_frames);
+        let frames = running.buffer.or_else(measured)?;
         self.buffers().iter().position(|&b| b == frames)
     }
 
@@ -427,6 +433,24 @@ mod tests {
         tab.focus = AudioSettingsFocus::Buffer;
         tab.move_choice(1);
         assert_eq!(tab.buffer_cursor, 3);
+    }
+
+    #[test]
+    fn a_buffer_the_device_picked_lights_once_measured() {
+        let mut tab = tab(&["Scarlett"]);
+        tab.status = Some(Arc::new(StreamStatus::new(48_000)));
+        tab.set_running(Some(running("Scarlett", true)));
+        assert_eq!(tab.buffer_cursor, 2);
+        // A rate change the device took, but not the buffer asked with it.
+        let picked = RunningAudio {
+            buffer: None,
+            ..running("Scarlett", true)
+        };
+        tab.set_running(Some(picked));
+        assert_eq!(tab.active_buffer(), None);
+        assert_eq!(tab.buffer_cursor, 2, "the cursor stays put");
+        tab.status.as_deref().unwrap().record_callback_for_test(256);
+        assert_eq!(tab.active_buffer(), Some(2));
     }
 
     #[test]

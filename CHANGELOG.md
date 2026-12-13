@@ -47,6 +47,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 - Two quick clicks on a folder's disclosure triangle in the browser open and
   close it, as two slow ones do; the second was lost.
+- Changing the sample rate in Settings → Audio no longer loses the buffer
+  size's highlight on a device that picks its own buffer during the change
+  (a Scarlett 4i4 does): the size it runs at is lit, and the cursor stays.
 
 ## [0.21.0] - 2026-12-12
 
