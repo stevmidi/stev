@@ -1,0 +1,45 @@
+# Checks Stev's dependencies against the RustSec advisory database: a known
+# vulnerability, a yanked crate or an unmaintained one fails it, unless
+# deny.toml's [advisories] ignores it with a reason. Kept out of ci.yml's gate
+# so a new advisory, published on a day nothing changed here, doesn't turn
+# `main` red; the daily run is what brings it to the maintainer's attention.
+# Design and the reasons behind it: docs/000-architecture.md § CI and
+# docs/080-conventions.md § Security.
+name: Advisories
+
+on:
+  # Every day: a new advisory can affect a release already in users' hands.
+  # A failed scheduled run emails whoever last changed this schedule.
+  schedule:
+    - cron: "17 6 * * *"
+  # A change to the dependencies or to this check is checked at once.
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "deny.toml"
+      - ".github/workflows/advisories.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "deny.toml"
+      - ".github/workflows/advisories.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: cargo deny check advisories
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo deny check advisories
+        run: cargo deny check advisories

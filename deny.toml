@@ -3,6 +3,19 @@
 # This is the machine form of docs/080-conventions.md § Licensing. A licence
 # that isn't listed fails CI until someone decides; add it only if that
 # section's rules allow it.
+#
+# `cargo deny check advisories` (advisories.yml, daily and on a dependency
+# change): no dependency with a RustSec vulnerability, or yanked, or
+# unmaintained, unless it is ignored below with the reason
+# (docs/080-conventions.md § Security).
+
+[advisories]
+ignore = [
+    # chrono is unmaintained, with no fix to move to. Stev only formats local
+    # timestamps with it (the log lines, the audio journal), from no outside
+    # input. Replace it when a maintained crate does the same.
+    { id = "RUSTSEC-2026-0543", reason = "local timestamps only; no maintained replacement yet" },
+]
 
 [licenses]
 allow = [

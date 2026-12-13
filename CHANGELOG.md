@@ -35,6 +35,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- Each release's zip comes with signed build provenance from GitHub, so
+  `gh attestation verify <zip> --repo stevmidi/stev` checks that it was built
+  from this repository by its release workflow (README § Download).
 - The browser's Plugins category lists plugins in one folder per vendor
   (Arturia, u-he, …), each opening to that vendor's plugins, a plugin's CLAP,
   AU and VST3 builds side by side when each names its vendor the same way.

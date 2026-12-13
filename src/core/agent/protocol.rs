@@ -178,6 +178,15 @@ mod tests {
         assert_eq!(reply["result"]["isError"], true);
     }
 
+    /// A call nested far deeper than any real one, as long as the bridge
+    /// reads, is a parse error, not a stack overflow (`080` § Security).
+    #[test]
+    fn a_deeply_nested_call_is_a_parse_error() {
+        let depth = 100_000;
+        let line = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        assert_eq!(answer(&line).unwrap()["error"]["code"], PARSE_ERROR);
+    }
+
     #[test]
     fn protocol_errors_carry_their_codes() {
         let bad = answer("{not json").unwrap();

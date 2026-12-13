@@ -12,10 +12,14 @@ on:
   # since tags on stevmidi/stev are never deleted and so never made to test.
   workflow_dispatch:
 
-# Attaching to a release, or creating its draft, needs this; nothing else does.
-# No secrets until the app is signed (`280` § A downloadable macOS app, level 2).
+# Attaching to a release, or creating its draft, needs `contents: write`; the
+# build provenance needs the other two (an OIDC token to sign it with, and the
+# right to store it). No secrets until the app is signed (`280` § A
+# downloadable macOS app, level 2).
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 # Never cancel a run that may be halfway through an upload.
 concurrency:
@@ -58,6 +62,17 @@ jobs:
           zip=$(ls Stev-*-macos-universal.zip)
           shasum -a 256 "$zip" | tee "$zip.sha256"
           echo "name=$zip" >> "$GITHUB_OUTPUT"
+
+      # Signed build provenance for the zip, kept by GitHub: anyone can check
+      # that a zip, wherever they got it, was built by this workflow from this
+      # repo's tag, with `gh attestation verify <zip> --repo stevmidi/stev`.
+      # Unlike the `.sha256`, it can't be replaced along with the zip. Tags
+      # only: a dry run's zip is never published.
+      - name: Attest build provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: target/macos/${{ steps.zip.outputs.name }}
 
       - name: Keep the dry run's zip
         if: github.ref_type != 'tag'

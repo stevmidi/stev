@@ -76,7 +76,15 @@ goes online only when you press **Check for updates** (Settings → About). Stev
 works either way, though a plugin may need it for its licence or controller.
 
 Each zip has a `.sha256` beside it; download both, and
-`shasum -a 256 -c Stev-x.y.z-macos-universal.zip.sha256` checks the zip.
+`shasum -a 256 -c Stev-x.y.z-macos-universal.zip.sha256` checks the zip
+arrived whole. To check that it really was built from this repository, with
+the [GitHub CLI](https://cli.github.com):
+
+```
+gh attestation verify Stev-x.y.z-macos-universal.zip --repo stevmidi/stev
+```
+
+That works for releases from 0.22.0 on, wherever you got the zip.
 
 To build it yourself instead, see [Building](#building).
 
