@@ -303,8 +303,9 @@ methods take a track's position and look the slot up in its `tracks` mirror
   A plugin picked in the browser opens its editor immediately; plugins restored on
   project load come up with **no editor** (the GUI is only ever built on the
   first `show`). The editor window is brought up with `orderFront`
-  (not `makeKeyAndOrderFront`) so the main window keeps keyboard focus — see the caveat about focus below. The window's title-bar
-  close button (and ⌘W) doesn't close it: its delegate, `CloseInterceptor`,
+  (not `makeKeyAndOrderFront`) so the main window keeps keyboard focus — see
+  the caveat about focus below. The window's title-bar close button (and ⌘W)
+  doesn't close it: its delegate, `CloseInterceptor`,
   refuses and records the click, wakes the UI, and `pump` picks it up
   (`PluginWindow::take_closed`) and tears the GUI down with the window
   still on screen, then drops the window — the same order as `⌘P`. Letting
@@ -1140,16 +1141,12 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
     `NSTextView` there, but FM8's field is its own `NICocoaView` throughout. A
     plugin that swallows keys it doesn't use (forum reports name web-view
     editors) would keep those keys from Stev, the same as any host.
-  - **The plugin editor's `⌘P` is the Window menu's** (Plugin Editor,
-    `PLUGIN_EDITOR`), so it closes an editor whatever the plugin does with
-    typed keys: Vital's CLAP build plays notes from the computer keyboard
-    and keeps every key, `Space` and the old `v` included (its AU and VST3
-    pass them on; found 2026-12-13). From an editor window the item asks
-    that window to close as its title-bar button does
-    (`close_key_editor_window`); from any other window it hands `⌘P` on to
-    `Display`, which shows or hides the selected track's editor. A floating
-    CLAP GUI's window is the plugin's own, so `⌘P` there toggles the selected
-    track's editor.
+  - **The plugin editor's `⌘P` is the Window menu's**, so it closes an
+    editor whatever the plugin does with typed keys: Vital's CLAP build plays
+    notes from the computer keyboard and keeps every key, `Space` included
+    (its AU and VST3 pass them on). From an editor window the item closes it
+    as its title-bar button does (`close_key_editor_window`). See `650`
+    § The Window menu.
   - **The project chords are the File menu's.** `⌘S`, `⇧⌘S` and `⌘N`
     (`PROJECT_CHORDS`) are Stev's whatever has focus, as a DAW's menu
     shortcuts are: AppKit matches them as the File menu's key equivalents from

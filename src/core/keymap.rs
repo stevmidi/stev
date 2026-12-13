@@ -269,9 +269,8 @@ pub(crate) const NEW_PROJECT: Chord = Chord::cmd(Key::N);
 /// from a focused plugin editor too (`view/appkit.rs`, `650-menu-bar.md`).
 pub(crate) const PROJECT_CHORDS: [Chord; 3] = [SAVE, SAVE_AS, NEW_PROJECT];
 /// `⌘P`: show or hide the selected track's plugin editor. Fixed, like
-/// [`SAVE`]: the Window menu's shortcut, which AppKit matches before a
-/// focused plugin can keep the key, and which closes the editor in front
-/// when one has the keyboard (`view/appkit.rs`, `650-menu-bar.md`).
+/// [`SAVE`]: the Window menu's shortcut (`view/appkit.rs`,
+/// `650-menu-bar.md`).
 pub(crate) const PLUGIN_EDITOR: Chord = Chord::cmd(Key::P);
 
 /// Whether `key` is a punctuation key, whose logical identity already

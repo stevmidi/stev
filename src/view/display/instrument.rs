@@ -648,7 +648,8 @@ impl Display {
         }
     }
 
-    /// Opens or closes the selected track's plugin editor (`⌘P`). Closing destroys the plugin's GUI rather than hiding it — see
+    /// Opens or closes the selected track's plugin editor (`⌘P`). Closing
+    /// destroys the plugin's GUI rather than hiding it — see
     /// [`InstrumentEditor::close`].
     pub(super) fn toggle_instrument_editor(&mut self, track_idx: usize) {
         if let Some(loaded) = self.track_instrument_mut(track_idx) {

@@ -437,14 +437,17 @@ mod tests {
         chord_key_events, is_settings_chord, scroll_by, settings_tab_step, wheel_rows, window_start,
     };
     use crate::core::input_event::KeyModifiers;
-    use crate::core::keymap::{Chord, PROJECT_CHORDS};
+    use crate::core::keymap::{Chord, PLUGIN_EDITOR, PROJECT_CHORDS};
 
     /// Each File menu item's chord comes back as itself: a press, then a
     /// release, with its modifiers, so the input chain reads the key the menu
     /// took.
     #[test]
     fn a_menu_chord_is_pressed_then_released_as_itself() {
-        for chord in PROJECT_CHORDS.into_iter().chain([Chord::cmd(Key::Comma)]) {
+        for chord in PROJECT_CHORDS
+            .into_iter()
+            .chain([Chord::cmd(Key::Comma), PLUGIN_EDITOR])
+        {
             let events = chord_key_events(chord);
             let mut pressed = Vec::new();
             for event in &events {

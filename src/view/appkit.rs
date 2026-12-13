@@ -29,11 +29,8 @@
 //! whichever window is key, a plugin editor's too, and each hands its chord
 //! to `Display` as the key itself ([`AppMenuRequest::Key`]), so it travels
 //! the input chain as a key typed in the main window. A Window menu comes
-//! last, with Plugin Editor on the fixed `⌘P` (`PLUGIN_EDITOR`): from a
-//! plugin editor it closes that editor, here and now, as its close button
-//! does; from any other window it hands `⌘P` on the same way, which shows or
-//! hides the selected track's editor. Being a menu shortcut, it reaches Stev
-//! from a plugin that keeps every typed key (Vital's CLAP). See
+//! last, with Plugin Editor on the fixed `⌘P` (`PLUGIN_EDITOR`), which
+//! closes the plugin editor in front or hands `⌘P` on the same way. See
 //! `650-menu-bar.md`.
 //!
 //! A `.stev` double-clicked in Finder, or dropped on the Dock icon, arrives
@@ -255,10 +252,8 @@ pub(crate) fn install_open_documents_handler() {
 /// that cancels a `terminate:` from elsewhere (the Dock, a logout) and closes
 /// the window instead — and points About at the About tab, adding Check for
 /// Updates… and Settings… under it, then adds the File and Window menus.
-/// Call once,
-/// from eframe's app-creation
-/// closure: winit has built its menu and set its delegate by then. Skips any
-/// part that is missing.
+/// Call once, from eframe's app-creation closure: winit has built its menu
+/// and set its delegate by then. Skips any part that is missing.
 pub(crate) fn wire_app_menu(cc: &CreationContext<'_>) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -323,6 +318,20 @@ fn new_item(
         item.setTarget(Some(delegate));
         item
     }
+}
+
+/// A [`new_item`] whose key equivalent is `chord` ([`key_equivalent`]).
+fn chord_item(
+    delegate: &AnyObject,
+    title: &str,
+    action: Sel,
+    chord: Chord,
+    mtm: MainThreadMarker,
+) -> Retained<NSMenuItem> {
+    let (key, mask) = key_equivalent(chord);
+    let item = new_item(delegate, title, action, &key, mtm);
+    item.setKeyEquivalentModifierMask(mask);
+    item
 }
 
 /// Points the app menu's About item at the About tab, and adds Check for
@@ -395,9 +404,7 @@ fn add_file_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker)
             file_menu.addItem(&NSMenuItem::separatorItem(mtm));
             continue;
         };
-        let (key, mask) = key_equivalent(chord);
-        let item = new_item(delegate, title, sel!(stevFileItem:), &key, mtm);
-        item.setKeyEquivalentModifierMask(mask);
+        let item = chord_item(delegate, title, sel!(stevFileItem:), chord, mtm);
         item.setTag(tag);
         file_menu.addItem(&item);
     }
@@ -410,16 +417,13 @@ fn add_file_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker)
 fn add_window_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker) {
     add_action_method(delegate, sel!(stevPluginEditor:), plugin_editor_chosen);
     let window_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Window"));
-    let (key, mask) = key_equivalent(PLUGIN_EDITOR);
-    let item = new_item(
+    window_menu.addItem(&chord_item(
         delegate,
         "Plugin Editor",
         sel!(stevPluginEditor:),
-        &key,
+        PLUGIN_EDITOR,
         mtm,
-    );
-    item.setKeyEquivalentModifierMask(mask);
-    window_menu.addItem(&item);
+    ));
     add_submenu(menu_bar, &window_menu, menu_bar.numberOfItems(), mtm);
 }
 
@@ -619,7 +623,6 @@ mod tests {
     use objc2_app_kit::NSEventModifierFlags;
 
     use super::{FILE_ITEMS, key_equivalent};
-    use crate::core::keymap::PLUGIN_EDITOR;
 
     /// The File items' key equivalents are their chords: a lowercase key, so
     /// ⇧ comes only from the mask.
@@ -639,6 +642,5 @@ mod tests {
                 ("s".to_owned(), cmd | NSEventModifierFlags::Shift),
             ]
         );
-        assert_eq!(key_equivalent(PLUGIN_EDITOR), ("p".to_owned(), cmd));
     }
 }

@@ -426,8 +426,8 @@ impl PluginWindow {
     }
 
     /// Brings the window to the front **without taking keyboard focus** — the
-    /// main app window keeps key focus. The user
-    /// clicks the plugin window when they want to interact with it.
+    /// main app window keeps key focus. The user clicks the plugin window
+    /// when they want to interact with it.
     pub(in crate::core::plugin_host) fn show(&self) {
         self.window.orderFront(None);
     }

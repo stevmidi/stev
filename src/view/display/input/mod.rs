@@ -787,8 +787,8 @@ impl Display {
 
     /// Whether a key press is taken before the keymap sees it, acting on it
     /// if so: every key but the nudge itself during a keyboard marquee nudge,
-    /// and the fixed `⌘+,` and `?`, the ways into Settings and its
-    /// Keyboard tab.
+    /// the fixed `⌘+,` and `?`, the ways into Settings and its Keyboard
+    /// tab, and the fixed `⌘P`, the selected track's plugin editor.
     fn key_taken_before_keymap(&mut self, key: Key, modifiers: KeyModifiers) -> bool {
         // A keyboard-armed marquee nudge (`⌘+←`/`→`, ⌘ held)
         // owns the keyboard the way it owns the pointer: every other key
@@ -828,6 +828,15 @@ impl Display {
         // (`settings/keyboard_tab.rs`); inside it `?` is typing, for the search.
         if is_keyboard_tab_key(key, modifiers) {
             self.open_settings_on(SettingsTab::Keyboard);
+            return true;
+        }
+        // `⌘P` shows or hides the selected track's plugin editor, from any
+        // key focus: the Window menu's shortcut (`view/appkit.rs`, `650`).
+        // View-local, as it owns the `!Send` editors.
+        if Chord::from_press(key, modifiers) == PLUGIN_EDITOR {
+            if let Some(track_idx) = self.selected_track_idx {
+                self.toggle_instrument_editor(track_idx);
+            }
             return true;
         }
         false
@@ -926,19 +935,6 @@ impl Display {
                 && self.render.clip_panel.visible =>
             {
                 self.render.clip_panel.visible = false;
-                true
-            }
-            // `⌘P` — show/hide the selected track's hosted plugin editor:
-            // fixed, the Window menu's shortcut (`PLUGIN_EDITOR`), which
-            // closes the editor in front itself when one has the keyboard
-            // (`view/appkit.rs`). View-local (owns the `!Send` editors), so
-            // it never reaches `EventHandlers`.
-            InputEvent::KeyPressed { key, modifiers }
-                if Chord::from_press(key, modifiers) == PLUGIN_EDITOR =>
-            {
-                if let Some(track_idx) = self.selected_track_idx {
-                    self.toggle_instrument_editor(track_idx);
-                }
                 true
             }
             // Two-finger trackpad / wheel scroll. View-local (mutates the
