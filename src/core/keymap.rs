@@ -1874,6 +1874,33 @@ mod tests {
         assert_eq!(keymap.overrides().len(), 1);
     }
 
+    /// A settings file from before `⌘P` was fixed: the removed plugin
+    /// editor command's id is ignored, and `⌘P` stored on another command
+    /// is dropped, leaving it its other chords (`650` § The Window menu).
+    #[test]
+    fn the_old_plugin_editor_binding_and_a_stored_cmd_p_are_dropped() {
+        let overrides = BTreeMap::from([
+            (
+                "arranger.plugin_editor".to_owned(),
+                vec![ChordDto::from(Chord::plain(Key::V))],
+            ),
+            (
+                "transport.tap_tempo".to_owned(),
+                vec![
+                    ChordDto::from(PLUGIN_EDITOR),
+                    ChordDto::from(Chord::plain(Key::U)),
+                ],
+            ),
+        ]);
+        let keymap = Keymap::from_overrides(&overrides);
+        assert_eq!(keymap.chords(Action::TapTempo), &[Chord::plain(Key::U)]);
+        assert_eq!(keymap.overrides().len(), 1);
+        for pane in [Pane::Arranger, Pane::Clip] {
+            assert_eq!(keymap.resolve(PLUGIN_EDITOR, pane), None);
+            assert_eq!(keymap.resolve(Chord::plain(Key::V), pane), None);
+        }
+    }
+
     /// Stored differences only: every action the user never touched gets
     /// whatever the defaults are now.
     #[test]
