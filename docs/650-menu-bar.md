@@ -15,7 +15,7 @@
 3. **Items are never greyed out.** The chain already ignores a chord where it can't act (a modal dialog up, say); there is no `validateMenuItem:` and no state mirrored into the menu.
 4. **Shortcuts are static.** The three chords are fixed (`PROJECT_CHORDS`, never an `Action`), so the menu's shortcuts never follow a rebind. The Keyboard tab's fixed rows stay as they are.
 5. **The monitor goes; the responder chain stays.** `forward_unused_key` (typed keys the plugin passes up) is untouched. `PROJECT_CHORDS` stays: the keymap's `is fixed` reason and `handle_project_input_event` still use it.
-6. **Nothing else goes in the menu bar.**
+6. **Nothing else goes in the menu bar** (until the Window menu, below).
    - **No Edit menu.** Menu shortcuts are matched before egui sees the key (the reason `SettingsKey` exists), so `⌘Z`, `⌘C`, `⌘V` as shortcuts would take them from egui's text fields and from the user's rebinds. Items without shortcuts would only duplicate the keys.
    - **No Open….** Stev's `⌘O` opens the browser (`Action::ShowProjects`, rebindable); there is no file dialog to open.
    - **No rebindable file actions** (Save as Template `⌥⌘S`, Export Clip as MIDI `⇧⌘E`, Export Audio `⇧⌘R`). Their shortcuts follow the keymap, so the menu would have to be rebuilt on every rebind, or show them without a shortcut. Left for later (§ Open questions).
@@ -45,6 +45,16 @@ One branch, in three steps:
 - **A held chord fires once** (found in review). AppKit matches a key equivalent again on every OS repeat, and each became a fresh press; the menu's actions now drop a repeat (`chosen_by_key`), as the monitor and the poller did.
 - **`block2` dropped from `Cargo.toml`.** The monitor's handler was the only Objective-C block Stev built; the crate stays in the tree through `objc2-app-kit`.
 - **Hand test (2026-12-11): passed.** The three chords worked with each editor focused (Serum 2, Spire, Omnisphere, FM8, Kontakt 8) and with a plugin text field focused, from the main window, and as clicks; `⌘,` still opens Settings from both. Each chord fires once: `⌘,` toggles Settings and takes the same path, so a doubled press would have shown nothing. From an editor, Settings opens behind it, as before: the modal is drawn in the main window, and the editor's window stays in front.
+
+## The Window menu (2026-12-13)
+
+Vital's CLAP editor plays notes from the computer keyboard and keeps every typed key, so the editor toggle `V` never reached Stev from it (its AU and VST3 pass keys on). A menu shortcut is matched before the plugin sees the key, as the project chords are, so the toggle moved into a menu:
+
+- **A Window menu, last in the menu bar, with one item: Plugin Editor `⌘P`** (`PLUGIN_EDITOR` in `keymap.rs`, `add_window_menu` in `appkit.rs`). `⌘P` is Print by macOS convention; Stev prints nothing, and it was chosen over Live's `⌘⌥P` as the shorter chord.
+- **From a plugin editor it closes that editor**, the one in front rather than the selected track's: the item asks the key window to close as its title-bar button does (`close_key_editor_window`), so the teardown is the button's. **From any other window it hands `⌘P` on** (`AppMenuRequest::Key`), and `Display` shows or hides the selected track's editor, where `V` did.
+- **Fixed, like the project chords (decision 4).** `TogglePluginEditor` left the keymap: `⌘P` is refused for a rebind, a stored `arranger.plugin_editor` is dropped on load as an unknown id, and `V` is free. The Keyboard tab lists `⌘P` among its fixed rows.
+- **Never greyed out** (decision 3): with no track selected, or one without a plugin, `⌘P` does nothing, as `V` did.
+- A floating CLAP GUI owns its window, which isn't an editor window, so `⌘P` there toggles the selected track's editor.
 
 ## Open questions
 

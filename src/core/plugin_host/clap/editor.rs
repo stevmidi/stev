@@ -7,7 +7,7 @@
 //! It prefers a **floating** window (plugin-owned), but most plugins only
 //! support **embedded** GUIs, so it falls back to parenting the plugin into a
 //! plain native [`PluginWindow`]. The GUI is created lazily on first show
-//! (`v`) and **destroyed again on close**, the way mainstream hosts treat a
+//! (`⌘P`) and **destroyed again on close**, the way mainstream hosts treat a
 //! closed plugin window: a merely hidden editor keeps the plugin's own repaint
 //! timers running and costs idle CPU for a UI nobody is looking at. Only the
 //! view is destroyed — parameters, preset and the audio processor are untouched
@@ -231,7 +231,7 @@ impl InstrumentEditor for ClapEditor {
         // Embedded case: closing our `NSWindow` with its title-bar button never
         // reaches the plugin, so reconcile our `visible` flag with the window.
         // The window stays up while the plugin tears down and goes with it —
-        // as with `v`.
+        // as with `⌘P`.
         if self.visible && self.window.as_ref().is_some_and(|w| w.take_closed()) {
             self.teardown_gui();
             return None;

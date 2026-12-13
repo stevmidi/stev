@@ -274,7 +274,7 @@ impl IComponentHandler2Trait for ComponentHandler {
         kResultOk
     }
 
-    /// Stev opens a plugin's editor only on `v`, never at the plugin's asking.
+    /// Stev opens a plugin's editor only on `⌘P`, never at the plugin's asking.
     unsafe fn requestOpenEditor(&self, _name: FIDString) -> tresult {
         kNotImplemented
     }

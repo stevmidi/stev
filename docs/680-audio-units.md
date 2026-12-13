@@ -1,6 +1,6 @@
 # Hosting Audio Units
 
-**Status: agreed 2026-12-12; phase 1 built 2026-12-12 and hand-tested 2026-12-13. Phase 2 waits for an AUv3 instrument the author wants (decision 15). Issue: #61.** Instrument Audio Units (type `aumu`) become a third plugin format beside CLAP and VST3, through the format-agnostic host (`130`): listed in the browser's Plugins category, loaded on a track, played, saved, exported, their editors opened with `v` and their parameters on the knobs. Phase 1 hosts AUv2 in process; phase 2 adds AUv3 and anything else that has to load out of process. A candidate from `640` § Candidates and `280` § What macOS-only makes possible.
+**Status: agreed 2026-12-12; phase 1 built 2026-12-12 and hand-tested 2026-12-13. Phase 2 waits for an AUv3 instrument the author wants (decision 15). Issue: #61.** Instrument Audio Units (type `aumu`) become a third plugin format beside CLAP and VST3, through the format-agnostic host (`130`): listed in the browser's Plugins category, loaded on a track, played, saved, exported, their editors opened with `v` (`⌘P` since 2026-12-13, `650`) and their parameters on the knobs. Phase 1 hosts AUv2 in process; phase 2 adds AUv3 and anything else that has to load out of process. A candidate from `640` § Candidates and `280` § What macOS-only makes possible.
 
 ## Why
 

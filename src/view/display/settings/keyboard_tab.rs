@@ -425,6 +425,10 @@ const FIXED: &[FixedGroup] = &[
         &[
             ("Tab", "Switch between the arranger and the clip view"),
             ("⇧Tab", "Clip panel on / off"),
+            (
+                "⌘P",
+                "Show / hide the track's plugin; from a plugin, close it",
+            ),
             ("Esc", "Cancel the export"),
             (
                 "Esc",
@@ -1432,7 +1436,7 @@ mod tests {
     /// Regression: holding ⌘ arrived as `SuperRight` before the key and was
     /// recorded as the chord. The input poller now drops a lone modifier
     /// press; one reaching the recorder all the same is refused, never
-    /// bound, and the row keeps waiting for `⌘P`.
+    /// bound, and the row keeps waiting for `⌘G`.
     #[test]
     fn a_lone_modifier_press_is_never_bound() {
         let keymap = &mut Keymap::default();
@@ -1442,10 +1446,10 @@ mod tests {
             press(&mut tab, Key::SuperRight, NONE, keymap),
             TabKey::Refused(_)
         ));
-        assert_eq!(press(&mut tab, Key::P, CMD, keymap), TabKey::Changed);
+        assert_eq!(press(&mut tab, Key::G, CMD, keymap), TabKey::Changed);
         assert_eq!(
             keymap.chords(Action::ToggleComputerKeyboard),
-            &[Chord::from_press(Key::P, CMD)]
+            &[Chord::from_press(Key::G, CMD)]
         );
     }
 }

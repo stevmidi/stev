@@ -15,7 +15,7 @@ use crate::core::config::{TRACK_VOLUME_DB_DEFAULT, ZOOM_KEY_STEP};
 use crate::core::input_event::{
     CaptureFrame, KeyModifiers, is_marquee_nudge_key, is_pane_focus_key,
 };
-use crate::core::keymap::{Action, Chord, NEW_PROJECT, SAVE, SAVE_AS};
+use crate::core::keymap::{Action, Chord, NEW_PROJECT, PLUGIN_EDITOR, SAVE, SAVE_AS};
 use crate::core::plugin_host::take_editor_keys;
 use crate::core::project::{ProjectAction, clip_path};
 use crate::core::time::PPQN;
@@ -928,10 +928,14 @@ impl Display {
                 self.render.clip_panel.visible = false;
                 true
             }
-            // `v` — show/hide the selected track's hosted plugin editor.
-            // View-local (owns the `!Send` editors), so it never reaches
-            // `EventHandlers`. `⌘V` arrives as `InputEvent::Paste`.
-            InputEvent::Action(Action::TogglePluginEditor) => {
+            // `⌘P` — show/hide the selected track's hosted plugin editor:
+            // fixed, the Window menu's shortcut (`PLUGIN_EDITOR`), which
+            // closes the editor in front itself when one has the keyboard
+            // (`view/appkit.rs`). View-local (owns the `!Send` editors), so
+            // it never reaches `EventHandlers`.
+            InputEvent::KeyPressed { key, modifiers }
+                if Chord::from_press(key, modifiers) == PLUGIN_EDITOR =>
+            {
                 if let Some(track_idx) = self.selected_track_idx {
                     self.toggle_instrument_editor(track_idx);
                 }

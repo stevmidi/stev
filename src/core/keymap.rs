@@ -113,8 +113,6 @@ pub(crate) enum Action {
     AddTrack,
     /// Rename the selected track.
     RenameTrack,
-    /// Show / hide the selected track's plugin editor.
-    TogglePluginEditor,
     /// Delete the selected notes (clip view).
     DeleteNotes,
     /// Mute the selected notes (clip view).
@@ -270,6 +268,11 @@ pub(crate) const NEW_PROJECT: Chord = Chord::cmd(Key::N);
 /// The fixed project chords, also the File menu's shortcuts, which work
 /// from a focused plugin editor too (`view/appkit.rs`, `650-menu-bar.md`).
 pub(crate) const PROJECT_CHORDS: [Chord; 3] = [SAVE, SAVE_AS, NEW_PROJECT];
+/// `⌘P`: show or hide the selected track's plugin editor. Fixed, like
+/// [`SAVE`]: the Window menu's shortcut, which AppKit matches before a
+/// focused plugin can keep the key, and which closes the editor in front
+/// when one has the keyboard (`view/appkit.rs`, `650-menu-bar.md`).
+pub(crate) const PLUGIN_EDITOR: Chord = Chord::cmd(Key::P);
 
 /// Whether `key` is a punctuation key, whose logical identity already
 /// reflects Shift (see [`Chord::normalized`]).
@@ -358,6 +361,9 @@ pub(crate) fn refusal(chord: Chord) -> Option<&'static str> {
     }
     if PROJECT_CHORDS.contains(&chord) {
         return Some("is fixed: save, save as and new project");
+    }
+    if chord == PLUGIN_EDITOR {
+        return Some("is fixed: the plugin editor");
     }
     if !chord.command {
         return None;
@@ -782,14 +788,6 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         Scope::Arranger,
         &[Chord::cmd(Key::R)],
     ),
-    row(
-        Action::TogglePluginEditor,
-        "arranger.plugin_editor",
-        "Show / hide the track's plugin",
-        TRACK,
-        Scope::Global,
-        &[Chord::plain(Key::V)],
-    ),
     // --- Clip ---
     row(
         Action::SelectAllNotes,
@@ -1046,11 +1044,7 @@ impl Action {
     /// rule ([`acts_on_pane`](Self::acts_on_pane)), less the track commands:
     /// they act on the selected track, the one the headers' Delete removes.
     pub(crate) fn leaves_track_headers(self) -> bool {
-        self.acts_on_pane()
-            && !matches!(
-                self,
-                Action::AddTrack | Action::RenameTrack | Action::TogglePluginEditor
-            )
+        self.acts_on_pane() && !matches!(self, Action::AddTrack | Action::RenameTrack)
     }
 
     /// Whether this action, pressed while the marker strip has the keyboard,
@@ -1329,8 +1323,8 @@ mod tests {
     use egui::Key;
 
     use super::{
-        ACTIONS, Action, Chord, ChordDto, Keymap, NEW_PROJECT, SAVE, SAVE_AS, default_chords,
-        is_modifier, refusal,
+        ACTIONS, Action, Chord, ChordDto, Keymap, NEW_PROJECT, PLUGIN_EDITOR, SAVE, SAVE_AS,
+        default_chords, is_modifier, refusal,
     };
     use crate::core::{input_event::KeyModifiers, view_state::Pane};
 
@@ -1585,7 +1579,6 @@ mod tests {
         for action in [
             Action::AddTrack,
             Action::RenameTrack,
-            Action::TogglePluginEditor,
             Action::TogglePlayback,
             Action::ShowProjects,
         ] {
@@ -1678,24 +1671,6 @@ mod tests {
             keymap.resolve(chord, Pane::Arranger),
             Some(Action::TapTempo)
         );
-    }
-
-    /// `V` shows the plugin from either pane: the knobs drive that plugin
-    /// from the clip view, so it must open from there too. It leaves a
-    /// wheel lane or the knob panel with the keyboard.
-    #[test]
-    fn plugin_editor_key_works_in_both_panes() {
-        let keymap = Keymap::default();
-        let v = Chord::plain(Key::V);
-        for pane in [Pane::Arranger, Pane::Clip] {
-            assert_eq!(
-                keymap.resolve(v, pane),
-                Some(Action::TogglePluginEditor),
-                "{pane:?}"
-            );
-        }
-        assert!(!Action::TogglePluginEditor.leaves_wheel_lane());
-        assert!(!Action::TogglePluginEditor.leaves_knob_panel());
     }
 
     /// Whether `keymap` puts no chord on two overlapping actions.
@@ -1803,6 +1778,7 @@ mod tests {
             SAVE,
             SAVE_AS,
             NEW_PROJECT,
+            PLUGIN_EDITOR,
             Chord::plain(Key::ArrowLeft),
             Chord::cmd(Key::ArrowUp),
             Chord::plain(Key::Enter),
@@ -1945,19 +1921,19 @@ mod tests {
     }
 
     /// A chord lost to a rival that lost it too comes back: the arranger's
-    /// Mute takes `Q` from the plugin toggle (both bound, Mute first), and
-    /// Quantize keeps its default `Q`, the clip view's, which only the
+    /// Mute takes `Q` from setting marker 1 (both bound, Mute first),
+    /// and Quantize keeps its default `Q`, the clip view's, which only the
     /// global toggle, now without it, would have cost it.
     #[test]
     fn a_chord_lost_twice_over_is_kept() {
         let q = vec![ChordDto::from(Chord::plain(Key::Q))];
         let overrides = BTreeMap::from([
             ("arranger.mute".to_owned(), q.clone()),
-            ("arranger.plugin_editor".to_owned(), q),
+            ("marker.set_1".to_owned(), q),
         ]);
         let keymap = Keymap::from_overrides(&overrides);
         assert_eq!(keymap.chords(Action::MuteRange), &[Chord::plain(Key::Q)]);
-        assert!(keymap.chords(Action::TogglePluginEditor).is_empty());
+        assert!(keymap.chords(Action::SetMarker(1)).is_empty());
         assert_eq!(keymap.chords(Action::Quantize), &[Chord::plain(Key::Q)]);
         assert!(conflict_free(&keymap));
     }

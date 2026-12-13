@@ -28,13 +28,18 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - Audio Unit instruments (AUv2) on tracks, beside CLAP and VST3: listed in
   the browser's Plugins category as `AU`, played with every MIDI message as
   recorded (pitch bend, the mod wheel and the sustain pedal included), saved
-  with the project, exported, their editors opened with `v` and their
+  with the project, exported, their editors opened with `⌘P` and their
   parameters on the knobs. Apple's own instruments (the DLS synth) are listed
   too. A plugin sold in several formats is listed once per format, CLAP, AU,
   then VST3. AUv3 instruments are not hosted yet.
 
 ### Changed
 
+- The plugin editor opens and closes with `⌘P`, also Plugin Editor in a new
+  Window menu, in place of `V`. From inside an editor it closes that
+  editor, even in a plugin that keeps every typed key (Vital's CLAP editor
+  kept `V`). `⌘P` can't be rebound; a rebinding of the old `V` command is
+  dropped.
 - Each release's zip comes with signed build provenance from GitHub, so
   `gh attestation verify <zip> --repo stevmidi/stev` checks that it was built
   from this repository by its release workflow (README § Download).

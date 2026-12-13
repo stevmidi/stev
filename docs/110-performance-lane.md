@@ -107,7 +107,7 @@ launch quantize, nothing else. Key files:
   stored, not derived.
 - **While the lane is selected, a command aimed at the selected track does
   nothing**: no lead clip (the clip view shows "No clip at the cursor"), no
-  clip capture (`/` renders the lane's run instead, § MIDI routing), no knob, no `v`, no rename, no plugin from the browser with Enter;
+  clip capture (`/` renders the lane's run instead, § MIDI routing), no knob, no `⌘P`, no rename, no plugin from the browser with Enter;
   no marquee, so `⇧`-arrows, a `⇧`-click and `⌘A` start none, and `⌥←`/`⌥→`
   have no track's clip edges (or bar-line fallback) to jump to; a marquee-scoped `⌘V` pastes nothing
   (`ClipClipboard::target_track`), while an all-track one pastes as ever.

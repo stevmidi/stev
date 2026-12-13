@@ -135,7 +135,7 @@ Stev makes no sound of its own apart from the metronome (`K`). Each track sends
 its notes to one of two places:
 
 - **An instrument plugin**. Open the browser (`⌘⌥B`) and drag a CLAP, AU
-  or VST3 instrument from **Plugins** onto a track. `v` opens its editor.
+  or VST3 instrument from **Plugins** onto a track. `⌘P` opens its editor.
 - **MIDI Out**, to a DAW or a hardware synth. Pick the output port under
   **Settings**; each track sends on its own channel, which the chip on its
   header changes. Stev also offers a virtual port, `Virtual: Stev`, for

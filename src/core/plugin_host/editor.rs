@@ -80,7 +80,7 @@ pub(crate) trait InstrumentEditor {
         self.teardown_gui();
     }
 
-    /// Toggles the editor window (the Arranger's `v` binding).
+    /// Toggles the editor window (the fixed `⌘P`).
     fn toggle(&mut self) {
         if self.is_open() {
             self.close();

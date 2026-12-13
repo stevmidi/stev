@@ -13,7 +13,7 @@ about what VST3 does differently.
 
 **VST3 hosting is feature-complete.** A track can be routed to a VST3 instrument
 from the browser panel's Plugins category, it makes sound, responds to the mod wheel and pitch bend,
-`v` opens its editor, and its preset survives a project save.
+`⌘P` opens its editor, and its preset survives a project save.
 
 Note that a VST3 track survives save/load without the `format` field the plan
 reserved for it: `sync_instruments_to_tracks` matches a persisted
@@ -525,7 +525,7 @@ idle CPU — the lesson from the CLAP host, and it applies identically here.
 `pump` also acts on the title-bar close button (it never reaches the plugin:
 `PluginWindow`'s delegate refuses the close and records it, so the view is torn
 down with the window still on screen and the window dropped after, just as
-with `v`; a no-longer-visible window counts as closed too) and keeps the editor floating above the main window while
+with `⌘P`; a no-longer-visible window counts as closed too) and keeps the editor floating above the main window while
 Stev is active and no project dialog is open (`editor_level`), both
 exactly as the CLAP editor does.
 
@@ -621,7 +621,7 @@ The knob panel drives a VST3 plugin's parameters by ID (`archive/400-parameter-k
 - **Setting one** (`Vst3Editor::set_parameter`) tells the controller first, `setParamNormalized`, so the plugin's editor follows, then the processor through the same parameter ring the editor's own turns use (`ParamSender::send`, § The parameter bridge): at sample offset 0 of the next block, waking a sleeping voice. Both halves of a single-component plugin get it the same way.
 - **Playing one** (`Vst3Voice::queue_param`, a clip's recorded move) goes straight into the block's `HostParameterChanges` on the audio thread, placed on its sample: a queue's one point now carries a sample offset, the last change's when a parameter moves twice in a block. A mapped MIDI CC takes the same path with its own offset; the editor's turns stay at offset 0, having no timing to give. `Vst3Editor::follow_parameter` then tells the edit controller with `setParamNormalized` under the `host_edit` guard, so the editor follows, without sending the processor anything; `set_parameter` is that plus the ring.
 - **The editor's turns** already arrive at `beginEdit` / `performEdit` / `endEdit`. `ComponentHandler` now also hands a copy to the knob panel (`ParameterGesture::Begin` / `Move` / `End`, an unbounded channel the editor drains each frame) and wakes the UI through the app's egui context, so the knob follows at once; `restartComponent` wakes it too, for a preset that moved a knob's parameter, and with `kParamValuesChanged` reports `ParameterGesture::ValuesChanged`, which the unsaved prompt counts (`060` § Unsaved changes; `install_editor` drops what the load itself reported). `beginEdit` reported each control's own ID and title before any value moved, in both Spire (`macro1`, ID 714) and Serum 2 (`HIGH BOOST`, ID 7000000) — the probe behind `400` § Background — which is what assigning a knob by turning the control rests on. `Begin` and `Move` carry `monotonic_nanos` at the call, since the frame that handles them is later and a take wants when they happened. `Begin` also carries where the parameter stood: by the time the frame runs, the first `performEdit` has moved it, and a click that jumps a control would lose its start value. So the handler keeps an uncounted pointer to the edit controller (`remember_controller` at load, `forget_controller` in `component::terminate_halves`, before the controller goes; a counted one would be a cycle, as the controller holds the handler) and reads `getParamNormalized` in `beginEdit`.
-- **The dirty flag** (issue #4): `ComponentHandler` also implements `IComponentHandler2`. `setDirty(true)` sets a flag that `take_gestures` reports as one `ParameterGesture::ValuesChanged` a frame, however often it is called, which the unsaved prompt counts (`060` § Unsaved changes); `setDirty(false)` is ignored, and `requestOpenEditor` is refused (`kNotImplemented`: an editor opens only on `v`); `startGroupEdit` / `finishGroupEdit` are accepted and ignored, since each change in a group still comes through `performEdit`.
+- **The dirty flag** (issue #4): `ComponentHandler` also implements `IComponentHandler2`. `setDirty(true)` sets a flag that `take_gestures` reports as one `ParameterGesture::ValuesChanged` a frame, however often it is called, which the unsaved prompt counts (`060` § Unsaved changes); `setDirty(false)` is ignored, and `requestOpenEditor` is refused (`kNotImplemented`: an editor opens only on `⌘P`); `startGroupEdit` / `finishGroupEdit` are accepted and ignored, since each change in a group still comes through `performEdit`.
 - **No echo** (`400` decision 6): a plugin may answer `setParamNormalized` with a `performEdit` of its own. `ComponentHandler::host_edit` is set around Stev's `setParamNormalized`, and `report` drops whatever arrives meanwhile, so Stev's own move is never read as the user's turn (the change still crosses to the processor). A plugin that reports it later, from a timer, isn't caught.
 
 ## State persistence

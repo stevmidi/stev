@@ -356,7 +356,7 @@ impl InstrumentEditor for Vst3Editor {
         // plugin, so reconcile: a close request (or a window that is somehow
         // no longer visible) means the editor was closed, and closing
         // destroys. The window is still up while the plugin tears down, and
-        // goes with it — as with `v`.
+        // goes with it — as with `⌘P`.
         if window.take_closed() {
             self.teardown_gui();
             return None;

@@ -40,7 +40,9 @@ use std::ffi::CStr;
 use egui::{Pos2, pos2};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSEvent, NSFloatingWindowLevel, NSNormalWindowLevel, NSView,
     NSViewFrameDidChangeNotification, NSWindow, NSWindowDelegate, NSWindowStyleMask,
@@ -115,7 +117,7 @@ define_class!(
     /// Letting AppKit close the window outright took it off screen at once and
     /// left a slow plugin (Kontakt takes seconds) tearing down behind an
     /// invisible window, with Stev frozen and no sign why. This way the click
-    /// behaves like `v`: the window stays up, with the busy cursor, until the
+    /// behaves like `⌘P`: the window stays up, with the busy cursor, until the
     /// plugin is done.
     // SAFETY: `NSObject` has no subclassing requirements, and this class
     // implements no `Drop`.
@@ -424,7 +426,7 @@ impl PluginWindow {
     }
 
     /// Brings the window to the front **without taking keyboard focus** — the
-    /// main app window keeps key focus so the `v` toggle keeps working. The user
+    /// main app window keeps key focus. The user
     /// clicks the plugin window when they want to interact with it.
     pub(in crate::core::plugin_host) fn show(&self) {
         self.window.orderFront(None);
@@ -448,6 +450,24 @@ impl PluginWindow {
         self.close_interceptor.ivars().replace(false)
             || (!self.is_visible() && !app_hidden(self.window.mtm()))
     }
+}
+
+/// Asks the plugin editor window that has the keyboard to close, as its
+/// close button does (the editor's `pump` then tears it down), and returns
+/// whether there was one. `false` when another window is key — the main
+/// window, or a floating CLAP GUI's own — and off the main thread.
+pub(crate) fn close_key_editor_window() -> bool {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let Some(window) = NSApplication::sharedApplication(mtm).keyWindow() else {
+        return false;
+    };
+    if !window.isKindOfClass(EditorWindow::class()) {
+        return false;
+    }
+    window.performClose(None);
+    true
 }
 
 impl Drop for PluginWindow {

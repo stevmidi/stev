@@ -28,7 +28,12 @@
 //! project chords (`PROJECT_CHORDS`). Its items are matched by AppKit from
 //! whichever window is key, a plugin editor's too, and each hands its chord
 //! to `Display` as the key itself ([`AppMenuRequest::Key`]), so it travels
-//! the input chain as a key typed in the main window. See
+//! the input chain as a key typed in the main window. A Window menu comes
+//! last, with Plugin Editor on the fixed `⌘P` (`PLUGIN_EDITOR`): from a
+//! plugin editor it closes that editor, here and now, as its close button
+//! does; from any other window it hands `⌘P` on the same way, which shows or
+//! hides the selected track's editor. Being a menu shortcut, it reaches Stev
+//! from a plugin that keeps every typed key (Vital's CLAP). See
 //! `650-menu-bar.md`.
 //!
 //! A `.stev` double-clicked in Finder, or dropped on the Dock icon, arrives
@@ -64,7 +69,8 @@ use objc2_foundation::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::core::keymap::{Chord, NEW_PROJECT, SAVE, SAVE_AS};
+use crate::core::keymap::{Chord, NEW_PROJECT, PLUGIN_EDITOR, SAVE, SAVE_AS};
+use crate::core::plugin_host::close_key_editor_window;
 use crate::core::project::is_project_file;
 
 /// eframe's content view of the new window, retained, or `None` without an
@@ -248,7 +254,8 @@ pub(crate) fn install_open_documents_handler() {
 /// pointed at it, and the app delegate gets an `applicationShouldTerminate:`
 /// that cancels a `terminate:` from elsewhere (the Dock, a logout) and closes
 /// the window instead — and points About at the About tab, adding Check for
-/// Updates… and Settings… under it, then adds the File menu. Call once,
+/// Updates… and Settings… under it, then adds the File and Window menus.
+/// Call once,
 /// from eframe's app-creation
 /// closure: winit has built its menu and set its delegate by then. Skips any
 /// part that is missing.
@@ -282,7 +289,7 @@ pub(crate) fn wire_app_menu(cc: &CreationContext<'_>) {
         }
     }
     let Some(delegate) = app.delegate() else {
-        warn!("app menu: no app delegate, so no About items or File menu");
+        warn!("app menu: no app delegate, so no About items, File or Window menu");
         return;
     };
     let delegate: &AnyObject = delegate.as_ref();
@@ -290,6 +297,7 @@ pub(crate) fn wire_app_menu(cc: &CreationContext<'_>) {
         add_about_items(delegate, &app_menu, mtm);
     }
     add_file_menu(delegate, &menu, mtm);
+    add_window_menu(delegate, &menu, mtm);
 }
 
 /// A new menu item sending `action` to `delegate`, which must answer it
@@ -381,8 +389,7 @@ fn key_equivalent(chord: Chord) -> (String, NSEventModifierFlags) {
 /// whether it acts, as it does for the key typed.
 fn add_file_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker) {
     add_action_method(delegate, sel!(stevFileItem:), file_item_chosen);
-    let title = NSString::from_str("File");
-    let file_menu = NSMenu::initWithTitle(mtm.alloc(), &title);
+    let file_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("File"));
     for (tag, entry) in (0..).zip(FILE_ITEMS) {
         let Some((title, chord)) = entry else {
             file_menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -394,10 +401,34 @@ fn add_file_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker)
         item.setTag(tag);
         file_menu.addItem(&item);
     }
-    let file_item = NSMenuItem::new(mtm);
-    file_item.setTitle(&title);
-    file_item.setSubmenu(Some(&file_menu));
-    menu_bar.insertItem_atIndex(&file_item, 1.min(menu_bar.numberOfItems()));
+    add_submenu(menu_bar, &file_menu, 1.min(menu_bar.numberOfItems()), mtm);
+}
+
+/// Adds the Window menu at the end of the menu bar, with its one item,
+/// Plugin Editor, on [`PLUGIN_EDITOR`] (`⌘P`). Never greyed out, like the
+/// File items.
+fn add_window_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker) {
+    add_action_method(delegate, sel!(stevPluginEditor:), plugin_editor_chosen);
+    let window_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Window"));
+    let (key, mask) = key_equivalent(PLUGIN_EDITOR);
+    let item = new_item(
+        delegate,
+        "Plugin Editor",
+        sel!(stevPluginEditor:),
+        &key,
+        mtm,
+    );
+    item.setKeyEquivalentModifierMask(mask);
+    window_menu.addItem(&item);
+    add_submenu(menu_bar, &window_menu, menu_bar.numberOfItems(), mtm);
+}
+
+/// Puts `submenu` in the menu bar at `index`, under its own title.
+fn add_submenu(menu_bar: &NSMenu, submenu: &NSMenu, index: isize, mtm: MainThreadMarker) {
+    let item = NSMenuItem::new(mtm);
+    item.setTitle(&submenu.title());
+    item.setSubmenu(Some(submenu));
+    menu_bar.insertItem_atIndex(&item, index);
 }
 
 /// An action method: `void (id self, SEL _cmd, id sender)`.
@@ -494,6 +525,21 @@ extern "C-unwind" fn file_item_chosen(_this: &AnyObject, _cmd: Sel, sender: Opti
     }
 }
 
+/// Plugin Editor's action ([`add_window_menu`]): closes the plugin editor
+/// that has the keyboard, or, from any other window, hands on `⌘P`, which
+/// shows or hides the selected track's editor. A held key's repeats are
+/// dropped.
+extern "C-unwind" fn plugin_editor_chosen(
+    _this: &AnyObject,
+    _cmd: Sel,
+    _sender: Option<&AnyObject>,
+) {
+    if chosen_by_key() == Some(Press::Repeat) || close_key_editor_window() {
+        return;
+    }
+    send_app_menu_request(AppMenuRequest::Key(PLUGIN_EDITOR));
+}
+
 /// Adds [`should_terminate`] to the app delegate's class (winit's, which has
 /// no `applicationShouldTerminate:` of its own), then sets the delegate again
 /// so AppKit sees the new method even if it cached what the delegate answers.
@@ -573,6 +619,7 @@ mod tests {
     use objc2_app_kit::NSEventModifierFlags;
 
     use super::{FILE_ITEMS, key_equivalent};
+    use crate::core::keymap::PLUGIN_EDITOR;
 
     /// The File items' key equivalents are their chords: a lowercase key, so
     /// ⇧ comes only from the mask.
@@ -592,5 +639,6 @@ mod tests {
                 ("s".to_owned(), cmd | NSEventModifierFlags::Shift),
             ]
         );
+        assert_eq!(key_equivalent(PLUGIN_EDITOR), ("p".to_owned(), cmd));
     }
 }

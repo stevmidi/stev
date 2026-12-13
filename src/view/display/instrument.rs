@@ -1,5 +1,5 @@
 //! The instrument plugin host — the `Display`-side glue: per-track plugin
-//! load / teardown, editor visibility (`v`), and the per-frame editor pump.
+//! load / teardown, editor visibility (`⌘P`), and the per-frame editor pump.
 //!
 //! All the `Display`-side plugin state is grouped into [`InstrumentHost`], held
 //! as `Display::instruments`. The `!Send` plugin instances live behind the
@@ -380,7 +380,7 @@ impl Display {
     /// `picked` — a browser pick, naming the track's position — opens the
     /// editor now and sends `SetTrackOutput` to route that track's output to
     /// the plugin. A restore (project load, an undo bringing a plugin track
-    /// back) passes `None`: no editor until the user presses `v`, and no
+    /// back) passes `None`: no editor until the user presses `⌘P`, and no
     /// announce, since the sequencer already holds the right `TrackOutput`
     /// (with its state) and re-announcing would clobber it.
     pub(super) fn load_slot_instrument(
@@ -648,8 +648,7 @@ impl Display {
         }
     }
 
-    /// Opens or closes the selected track's plugin editor (`v` in the
-    /// Arranger). Closing destroys the plugin's GUI rather than hiding it — see
+    /// Opens or closes the selected track's plugin editor (`⌘P`). Closing destroys the plugin's GUI rather than hiding it — see
     /// [`InstrumentEditor::close`].
     pub(super) fn toggle_instrument_editor(&mut self, track_idx: usize) {
         if let Some(loaded) = self.track_instrument_mut(track_idx) {

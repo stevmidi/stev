@@ -298,25 +298,24 @@ methods take a track's position and look the slot up in its `tracks` mirror
   `Display::track_instruments[track]` (a `TrackInstrument`, beside its catalog entry). It is pumped once per frame from
   `Display::logic` (via `pump_instrument_editors` — `logic` rather than `ui` so it
   keeps running while the main window is minimised), which schedules the next repaint
-  at the shortest plugin timer cadence across all open editors. `v`, in either
+  at the shortest plugin timer cadence across all open editors. `⌘P`, in either
   pane, toggles the selected track's editor window (`InstrumentEditor::toggle`).
   A plugin picked in the browser opens its editor immediately; plugins restored on
   project load come up with **no editor** (the GUI is only ever built on the
   first `show`). The editor window is brought up with `orderFront`
-  (not `makeKeyAndOrderFront`) so the main window keeps keyboard focus and `v`
-  keeps toggling — see the caveat about focus below. The window's title-bar
+  (not `makeKeyAndOrderFront`) so the main window keeps keyboard focus — see the caveat about focus below. The window's title-bar
   close button (and ⌘W) doesn't close it: its delegate, `CloseInterceptor`,
   refuses and records the click, wakes the UI, and `pump` picks it up
   (`PluginWindow::take_closed`) and tears the GUI down with the window
-  still on screen, then drops the window — the same order as `v`. Letting
+  still on screen, then drops the window — the same order as `⌘P`. Letting
   AppKit close it took the window away at once and left a slow plugin (Kontakt
   takes seconds) tearing down behind nothing, with Stev frozen and no sign
   why. `take_closed` also reports a window gone from screen by any other
   route, so `pump` still reconciles `ClapEditor::visible` with the window and
-  `v` reopens it — except while Stev is hidden (⌘H, `NSApplication::isHidden`):
+  `⌘P` reopens it — except while Stev is hidden (⌘H, `NSApplication::isHidden`):
   every window is off screen then, and eframe keeps running `logic` (and so
   `pump`), which would destroy every open editor while the app was away.
-- **Closing an editor destroys it.** `InstrumentEditor::close` (bare `v` on a shown
+- **Closing an editor destroys it.** `InstrumentEditor::close` (`⌘P` on a shown
   editor, the window's title-bar button, or the plugin closing its own floating
   window) runs the same `teardown_gui` as a per-track plugin remove: GUI
   extension `destroy` plus dropping the parent `NSWindow`, leaving `created =
@@ -1141,6 +1140,16 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
     `NSTextView` there, but FM8's field is its own `NICocoaView` throughout. A
     plugin that swallows keys it doesn't use (forum reports name web-view
     editors) would keep those keys from Stev, the same as any host.
+  - **The plugin editor's `⌘P` is the Window menu's** (Plugin Editor,
+    `PLUGIN_EDITOR`), so it closes an editor whatever the plugin does with
+    typed keys: Vital's CLAP build plays notes from the computer keyboard
+    and keeps every key, `Space` and the old `v` included (its AU and VST3
+    pass them on; found 2026-12-13). From an editor window the item asks
+    that window to close as its title-bar button does
+    (`close_key_editor_window`); from any other window it hands `⌘P` on to
+    `Display`, which shows or hides the selected track's editor. A floating
+    CLAP GUI's window is the plugin's own, so `⌘P` there toggles the selected
+    track's editor.
   - **The project chords are the File menu's.** `⌘S`, `⇧⌘S` and `⌘N`
     (`PROJECT_CHORDS`) are Stev's whatever has focus, as a DAW's menu
     shortcuts are: AppKit matches them as the File menu's key equivalents from
@@ -1331,8 +1340,8 @@ Manual smoke test (`cargo run --release --package stev --bin stev`):
 2. Track 2 → a different plugin. Selecting track 2 moves the live keyboard
    to its plugin; track 1 keeps its own.
 3. Arrange clips on both → transport play → each track drives its own plugin.
-4. `v` closes/reopens the selected track's editor; closing the window with its
-   title-bar button then `v` reopens it. Drag an editor somewhere, close it,
+4. `⌘P` closes/reopens the selected track's editor; closing the window with its
+   title-bar button then `⌘P` reopens it. Drag an editor somewhere, close it,
    reopen — it comes back in the same spot, not re-centered. Idle CPU with a few
    editors closed should sit near the no-editor baseline. With the editor open, click the main window and adjust a track
    fader / pan — the editor stays in front. Switch to another app (a browser) —
@@ -1340,10 +1349,10 @@ Manual smoke test (`cargo run --release --package stev --bin stev`):
    the front.
 5. Click an instrument track's output chip → `Remove <plugin>` (or a channel
    cell) → its plugin tears down, the chip reads `Ch N`, the footer says so.
-6. Save, `⌘N`, reopen → both plugins reload with no editor, clips play, `v`
+6. Save, `⌘N`, reopen → both plugins reload with no editor, clips play, `⌘P`
    shows them.
 7. On a plugin editor, dial in a distinctive preset / knob position → `⌘S` →
-   `⌘N` → reopen the project → `v`: the editor comes back with that preset, not
+   `⌘N` → reopen the project → `⌘P`: the editor comes back with that preset, not
    the plugin default.
 8. Quit — clean, no segfault.
 9. Load a synth on several tracks but leave them silent for a while (no notes,
@@ -1353,11 +1362,11 @@ Manual smoke test (`cargo run --release --package stev --bin stev`):
    immediately, confirming `queue_midi` wakes a sleeping voice.
 10. Click into an open plugin editor window (so it visibly takes OS keyboard
     focus, e.g. click a knob). Space should start and stop the transport, numpad
-    `0` should stop, `/` should commit a take and bare `v` should close the
+    `0` should stop, `/` should commit a take and `⌘P` should close the
     editor, with no click back to the main window needed first and no stray
     mouse movement needed to "unstick" it either. `⌘S` should save and `⌘N` ask
-    for a new project. Then click into a text field in the plugin: `/`, Space
-    and `v` should be typed there and do nothing in Stev. With Caps Lock on, the
+    for a new project. Then click into a text field in the plugin: `/` and Space
+    should be typed there and do nothing in Stev. With Caps Lock on, the
     keys should work the same. With a Save As or a rename field open, keys from
     the editor should not act on the project under it. Then repeat with the
     main app window focused: behavior should be identical to before this change.
