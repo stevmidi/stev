@@ -95,9 +95,11 @@ impl BrowserIcon {
     /// that can't be); `None` for a category, which has none.
     fn of(item: &BrowserItem, expanded: Option<bool>) -> Option<Self> {
         match item {
-            BrowserItem::Folder(_) | BrowserItem::NewFolder => Some(BrowserIcon::Folder {
-                open: expanded == Some(true),
-            }),
+            BrowserItem::Folder(_) | BrowserItem::PluginVendor(_) | BrowserItem::NewFolder => {
+                Some(BrowserIcon::Folder {
+                    open: expanded == Some(true),
+                })
+            }
             BrowserItem::Project { .. } | BrowserItem::Recent { .. } | BrowserItem::Template(_) => {
                 Some(BrowserIcon::Project)
             }
@@ -456,6 +458,7 @@ impl Display {
             let (label, is_open) = match &row.item {
                 BrowserItem::Category(category) => (category.label().to_owned(), false),
                 BrowserItem::Folder(name) => (name.clone(), default_folder == Some(name.as_str())),
+                BrowserItem::PluginVendor(vendor) => (vendor.clone(), false),
                 BrowserItem::Project { folder, name } | BrowserItem::Recent { folder, name } => {
                     (name.clone(), project.is_open(folder.as_deref(), name))
                 }

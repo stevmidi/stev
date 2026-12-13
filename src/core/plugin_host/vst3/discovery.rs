@@ -18,7 +18,7 @@ use log::{info, warn};
 use vst3::ComPtr;
 use vst3::Steinberg::{
     IPluginFactory, IPluginFactory2Trait, IPluginFactory3Trait, IPluginFactoryTrait, PClassInfo,
-    PClassInfo2, PClassInfoW, TUID, kResultOk,
+    PClassInfo2, PClassInfoW, PFactoryInfo, TUID, kResultOk,
 };
 use vst3::Steinberg::{IPluginFactory2, IPluginFactory3};
 
@@ -54,6 +54,9 @@ struct ClassInfo {
     category: String,
     /// Human-readable class name.
     name: String,
+    /// Who made it: the class's own vendor, else the factory's
+    /// ([`class_vendor`]).
+    vendor: String,
     /// `|`-separated sub-category list. Empty for a factory that only offers
     /// the original [`IPluginFactory`], which
     /// has no sub-categories to report.
@@ -128,6 +131,7 @@ pub(super) fn scan_catalog() -> PluginCatalog {
             bundle_path: bundle.clone(),
             plugin_id: class.plugin_id,
             name: class.name,
+            vendor: class.vendor,
         }));
     }
 
@@ -151,6 +155,7 @@ pub(super) fn classes_in_bundle(bundle: &Path) -> Result<Vec<CachedClass>, ScanF
         .map(|info| CachedClass {
             plugin_id: uid_to_hex(&info.cid),
             name: info.name,
+            vendor: info.vendor,
         })
         .collect())
 }
@@ -171,6 +176,12 @@ fn classes(factory: &ComPtr<IPluginFactory>) -> Vec<ClassInfo> {
     // checked against the reported count.
     unsafe {
         let count = factory.countClasses();
+        let mut factory_info: PFactoryInfo = std::mem::zeroed();
+        let factory_vendor = if factory.getFactoryInfo(&mut factory_info) == kResultOk {
+            c_field(&factory_info.vendor)
+        } else {
+            String::new()
+        };
         let factory3 = factory.cast::<IPluginFactory3>();
         let factory2 = factory.cast::<IPluginFactory2>();
 
@@ -183,6 +194,7 @@ fn classes(factory: &ComPtr<IPluginFactory>) -> Vec<ClassInfo> {
                             cid: info.cid,
                             category: c_field(&info.category),
                             name: utf16_field(&info.name),
+                            vendor: class_vendor(&utf16_field(&info.vendor), &factory_vendor),
                             sub_categories: c_field(&info.subCategories),
                         });
                     }
@@ -194,6 +206,7 @@ fn classes(factory: &ComPtr<IPluginFactory>) -> Vec<ClassInfo> {
                             cid: info.cid,
                             category: c_field(&info.category),
                             name: c_field(&info.name),
+                            vendor: class_vendor(&c_field(&info.vendor), &factory_vendor),
                             sub_categories: c_field(&info.subCategories),
                         });
                     }
@@ -204,6 +217,8 @@ fn classes(factory: &ComPtr<IPluginFactory>) -> Vec<ClassInfo> {
                         cid: info.cid,
                         category: c_field(&info.category),
                         name: c_field(&info.name),
+                        // The plain `PClassInfo` has no vendor of its own.
+                        vendor: class_vendor("", &factory_vendor),
                         sub_categories: String::new(),
                     });
                 }
@@ -220,6 +235,19 @@ fn is_instrument_class(category: &str, sub_categories: &str) -> bool {
         && sub_categories
             .split('|')
             .any(|token| token.trim() == INSTRUMENT_SUBCATEGORY)
+}
+
+/// A class's vendor: its own, else its factory's, trimmed; empty when
+/// neither names one (`690-plugin-vendor-folders.md` § Where the vendor
+/// comes from).
+fn class_vendor(class: &str, factory: &str) -> String {
+    let class = class.trim();
+    if class.is_empty() {
+        factory.trim()
+    } else {
+        class
+    }
+    .to_owned()
 }
 
 /// Reads a fixed-size, `NUL`-padded `char8` field out of a `PClassInfo*`.
@@ -275,6 +303,17 @@ pub(super) fn uid_from_hex(hex: &str) -> Option<TUID> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_class_without_a_vendor_takes_its_factorys() {
+        assert_eq!(class_vendor("Arturia", "Arturia SA"), "Arturia");
+        assert_eq!(class_vendor("  u-he ", "ignored"), "u-he");
+        assert_eq!(
+            class_vendor("", " Native Instruments "),
+            "Native Instruments"
+        );
+        assert_eq!(class_vendor(" ", ""), "");
+    }
 
     #[test]
     fn only_audio_module_instruments_are_offered() {

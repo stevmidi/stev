@@ -44,6 +44,15 @@ pub(super) fn descriptor_name(descriptor: &PluginDescriptor, plugin_id: &str) ->
         .unwrap_or_else(|| plugin_id.to_owned())
 }
 
+/// The descriptor's vendor, trimmed; empty when it names none (the field is
+/// optional in CLAP).
+fn descriptor_vendor(descriptor: &PluginDescriptor) -> String {
+    descriptor
+        .vendor()
+        .map(|c| c.to_string_lossy().trim().to_owned())
+        .unwrap_or_default()
+}
+
 /// Returns the cached entry for `bundle_path`, loading (and caching) it if
 /// this is the first request for this bundle in the process's lifetime. The
 /// entry and its plugin factory are guarded ([`load_entry`]): a throw from
@@ -112,6 +121,7 @@ fn bundle_plugins(entry: &PluginEntry, bundle: &Path) -> Option<Vec<PluginCatalo
                 bundle_path: bundle.to_path_buf(),
                 plugin_id,
                 name,
+                vendor: descriptor_vendor(descriptor),
             })
         })
         .collect();

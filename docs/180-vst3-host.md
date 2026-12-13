@@ -132,6 +132,11 @@ sub-categories, which filter 2 then rejects. That is the correct outcome —
 offering every audio module and hoping it's an instrument would be worse than
 offering none. Such factories are vanishingly rare in practice.
 
+Each class's **vendor** (`690`) is its own (`PClassInfo2::vendor`,
+`PClassInfoW::vendor`), else the factory's (`PFactoryInfo::vendor`, read once
+through `getFactoryInfo`): the plain `PClassInfo` has none, so it always takes
+the factory's (`class_vendor`). It is kept in the cache with the class.
+
 ## Class UIDs
 
 VST3 identifies a class by a 16-byte `TUID`, where CLAP uses a string id.
@@ -286,6 +291,9 @@ Three things are deliberately cached that might look like they need not be:
 rather than misread, which is always safe because the scan is reproducible.
 Version 3 (`660`) keeps a failure's reason in place of a `failed` flag, and
 discards version 2's files because they hold throwing plugins as effects.
+Version 4 (`690`) keeps each class's vendor (`CachedClass::vendor`); a
+version-3 file has none, so every bundle is scanned again once, a failure the
+old file held included.
 
 ### Testing limitation
 

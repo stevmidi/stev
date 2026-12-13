@@ -1,6 +1,6 @@
 # Vendor Folders in the Plugins Category
 
-**Status: agreed 2026-12-13. One phase. Issue: #63.** The browser's Plugins category groups the installed instruments by vendor: one folder per vendor (Arturia, Native Instruments, u-he, …), each opening to that vendor's plugins, as Ableton's Plug-Ins list does. Plugin rows look and act as today; only where they sit changes.
+**Status: agreed 2026-12-13; built 2026-12-13. One phase. Issue: #63.** The browser's Plugins category groups the installed instruments by vendor: one folder per vendor (Arturia, Native Instruments, u-he, …), each opening to that vendor's plugins, as Ableton's Plug-Ins list does. Plugin rows look and act as today; only where they sit changes.
 
 ## Why
 
@@ -53,6 +53,11 @@ One phase:
 - Tests: the grouping (case and spaces folded, first spelling kept, a single-plugin vendor still a folder, loose plugins after the folders, failures last, folder order, collapsed by default, expansion kept across a re-list); Left/Right/Enter on a vendor folder and its plugin rows; AU's `short_name` split into vendor and name; the cache round-trips the vendor.
 - Docs: `020` § Views (the Plugins category), `030` § Browser Panel (the vendor folder row), `130` (the catalog entry), `180` (the cache, its version), `CHANGELOG.md` under `Changed` (vendor folders; the one-time VST3 rescan).
 - The hand test: the Plugins category on the author's Mac, a vendor with CLAP, AU and VST3 builds in one folder, a plugin loaded by Enter and by drag from inside a folder, a rescan keeping the open folders.
+
+## Changes while building
+
+- **The grouping is done once per listing, not per row rebuild** (7): `PluginListing::new` groups the plugins by vendor as the catalog reports, and `rebuild_rows` lays out the groups; rows are rebuilt on every expand and collapse, the listing only when the catalog changes. It also spells each plugin's `vendor` as its folder is named, so Left on a plugin finds its folder from the row alone (6). Still the browser's, and tested in `browser.rs`.
+- **The vendor folders' expansion is kept by the folded name and never pruned** (5): a folder whose plugins leave the list and come back (a plugin reinstalled, a rescan) opens as it was, and the set holds no more than the folders someone opened.
 
 ## Open questions
 

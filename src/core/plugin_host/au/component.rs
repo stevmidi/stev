@@ -88,6 +88,9 @@ pub(super) struct Installed {
     pub(super) id: ComponentId,
     /// Its name, without its manufacturer's.
     pub(super) name: String,
+    /// Its manufacturer's name, from the front of its registered name;
+    /// empty when that has none.
+    pub(super) vendor: String,
 }
 
 /// Every AUv2 instrument the registry lists. AUv3 instruments are left out
@@ -127,9 +130,11 @@ pub(super) fn installed() -> Vec<Installed> {
         let name = unsafe { name_of(component) }
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| id.plugin_id());
+        let (vendor, name) = split_name(&name);
         found.push(Installed {
             id,
-            name: short_name(&name).to_owned(),
+            name: name.to_owned(),
+            vendor: vendor.to_owned(),
         });
     }
     if v3 > 0 {
@@ -181,13 +186,13 @@ unsafe fn name_of(component: AudioComponent) -> Option<String> {
     Some(name.to_string())
 }
 
-/// A registered name without its `Manufacturer: ` prefix, as the browser
-/// lists it (the other formats' names carry no vendor either).
-fn short_name(registered: &str) -> &str {
-    registered
-        .split_once(": ")
-        .map_or(registered, |(_, name)| name)
-        .trim()
+/// A registered name, `Manufacturer: Name`, split into the manufacturer
+/// (empty when there is no `: `) and the name the browser lists (the other
+/// formats' names carry no vendor either), each trimmed
+/// (`690-plugin-vendor-folders.md` § Where the vendor comes from).
+fn split_name(registered: &str) -> (&str, &str) {
+    let (vendor, name) = registered.split_once(": ").unwrap_or(("", registered));
+    (vendor.trim(), name.trim())
 }
 
 #[cfg(test)]
@@ -244,10 +249,11 @@ mod tests {
     }
 
     #[test]
-    fn the_listed_name_drops_the_manufacturer() {
-        assert_eq!(short_name("Arturia: Pigments"), "Pigments");
-        assert_eq!(short_name("Apple: AUMIDISynth"), "AUMIDISynth");
-        assert_eq!(short_name("NoVendor"), "NoVendor");
+    fn the_registered_name_splits_into_vendor_and_name() {
+        assert_eq!(split_name("Arturia: Pigments"), ("Arturia", "Pigments"));
+        assert_eq!(split_name("Apple: AUMIDISynth"), ("Apple", "AUMIDISynth"));
+        assert_eq!(split_name(" u-he : Diva "), ("u-he", "Diva"));
+        assert_eq!(split_name("NoVendor"), ("", "NoVendor"));
     }
 
     #[test]

@@ -120,6 +120,7 @@ pub(super) fn scan_catalog() -> PluginCatalog {
                 bundle_path: Default::default(),
                 plugin_id: installed.id.plugin_id(),
                 name: installed.name,
+                vendor: installed.vendor,
             })
             .collect(),
         failures: Vec::new(),

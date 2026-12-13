@@ -38,7 +38,9 @@ use super::module::module_file;
 /// 3: a failure kept with its reason (`failure`), not a `failed` flag; a
 /// plugin that threw while it was scanned, cached as an effect by version 2,
 /// is scanned again (`docs/660-plugin-rescan.md`).
-const CACHE_VERSION: u32 = 3;
+/// 4: each class keeps its vendor (`docs/690-plugin-vendor-folders.md`
+/// decision 8); a version-3 cache has none, so every bundle is scanned again.
+const CACHE_VERSION: u32 = 4;
 
 /// One plugin class remembered from a scan.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -47,6 +49,8 @@ pub(super) struct CachedClass {
     pub(super) plugin_id: String,
     /// Display name.
     pub(super) name: String,
+    /// Who made it; empty when neither the class nor its factory says.
+    pub(super) vendor: String,
 }
 
 /// What one scanned bundle yielded.
@@ -242,6 +246,7 @@ mod tests {
         CachedClass {
             plugin_id: "0".repeat(32),
             name: name.to_string(),
+            vendor: "Vendor".to_string(),
         }
     }
 
@@ -452,5 +457,16 @@ mod tests {
         // ignored), so it is the version alone that discards it.
         let current = format!(r#"{{"version":{CACHE_VERSION},"bundles":{entry}}}"#);
         assert_eq!(read_bundles(&current).map(|b| b.len()), Some(1));
+    }
+
+    /// A version-3 file's classes have no vendor, so the browser could not
+    /// put them in a folder: every bundle is scanned again
+    /// (`docs/690-plugin-vendor-folders.md` decision 8).
+    #[test]
+    fn a_version_3_cache_is_discarded() {
+        let entry = r#"{"/plugins/Synth.vst3":
+            {"stamp":{"mtime_ns":1,"size":2},
+             "classes":[{"plugin_id":"00","name":"Synth"}],"failure":null}}"#;
+        assert!(read_bundles(&format!(r#"{{"version":3,"bundles":{entry}}}"#)).is_none());
     }
 }

@@ -35,6 +35,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- The browser's Plugins category lists plugins in one folder per vendor
+  (Arturia, u-he, …), each opening to that vendor's plugins, a plugin's CLAP,
+  AU and VST3 builds side by side. Plugins that name no vendor follow the
+  folders. The first launch after updating scans every VST3 plugin again, a
+  one-time wait of some seconds.
 - Projects saved by this version need Stev 0.22 or later. An older Stev
   refuses them, saying which version saved them.
 
