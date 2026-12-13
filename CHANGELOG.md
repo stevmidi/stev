@@ -48,6 +48,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Fixed
 
+- A CLAP plugin's editor resized by its own handle (Vital's) follows the
+  drag smoothly, as its AU and VST3 do; it flickered, and some frames showed
+  grey where the window lagged behind the plugin.
 - Two quick clicks on a folder's disclosure triangle in the browser open and
   close it, as two slow ones do; the second was lost.
 - Changing the sample rate in Settings → Audio no longer loses the buffer

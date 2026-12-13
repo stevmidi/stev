@@ -503,8 +503,9 @@ idle CPU — the lesson from the CLAP host, and it applies identically here.
   simpler of the two paths — no `create_floating` branch, no plugin-initiated
   window close to detect.
 - **Resize requests are answered on the spot.** CLAP's `request_resize` can
-  be called from anywhere (including the audio thread), so it is stashed in
-  atomics and applied by the next `pump`. `IPlugFrame::resizeView` is a
+  be called from anywhere (including the audio thread), so only one made on
+  the main thread is carried out at once; the rest are stashed in atomics and
+  applied by the next `pump` (`130`). `IPlugFrame::resizeView` is always a
   UI-thread call, and the plugin expects it carried out by the time it returns:
   `HostPlugFrame` resizes the window, then calls `onSize` on the view — the
   order the spec gives, and what Steinberg's editor host does.

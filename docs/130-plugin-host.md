@@ -1197,14 +1197,25 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
   plugin.
 - **Embedded editor window follows the plugin's resizes; its edge stays
   fixed.** `HostGuiImpl::request_resize` (`host.rs`) — fired when the plugin
-  asks its host parent to change size, e.g. zooming the editor — stashes the
-  size (`resize_pending`/`resize_width`/`resize_height`, same
-  atomics-plus-`wake_ui`-plus-drain-in-`pump` pattern as `gui_closed`) for
-  `ClapEditor::pump` to apply via `PluginWindow::set_content_size`, so the
-  window now grows/shrinks to match. Floating GUIs are unaffected either way
-  (the plugin owns its own OS window and resizes it directly; `pump` discards
-  the request when `self.window` is `None`). VST3's `IPlugFrame::resizeView`
-  resizes the window on the spot (`180`). The other direction, dragging the
+  asks its host parent to change size, by its own resize handle or a zoom
+  setting — resizes the window (`PluginWindow::set_content_size`) **before it
+  returns** when it is called on the main thread with the editor's window
+  open, as VST3's `IPlugFrame::resizeView` does (`180`): a plugin following
+  the mouse draws at its new size at once (applied a frame later, Vital's
+  CLAP editor flickered over grey, #62). The shared handler can't hold the
+  window (it may be dropped on the audio thread, and an `Rc` is the main
+  thread's), so the editor attaches its `Rc<PluginWindow>` to a main-thread
+  list, `EDITOR_WINDOWS`, keyed by the shared handler's address
+  (`attach_window` on create, `detach_window` on teardown and drop), which
+  `request_resize` looks up. Any other request — from another thread (the
+  spec allows it), before the window exists, or from inside a resize under
+  way (`RESIZING`) — stashes the size (`resize_pending`/`resize_width`/
+  `resize_height`, the atomics-plus-`wake_ui`-plus-drain-in-`pump` pattern of
+  `gui_closed`) for `ClapEditor::pump` to apply on the next frame; a resize
+  on the spot clears a stashed one, so it can't be undone a frame later.
+  Floating GUIs are unaffected either way (the plugin owns its own OS window
+  and resizes it directly; `pump` discards the request when `self.window` is
+  `None`). The other direction, dragging the
   window's edge and forwarding the size to the plugin (`gui.adjust_size` /
   `gui.set_size`, `IPlugView::checkSizeConstraint` / `onSize`), is left out
   by decision (issue #8, closed 2026-11-13): `PluginWindow` has no

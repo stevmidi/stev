@@ -5,6 +5,10 @@
 //!   thread may call, the audio thread included, so they never reach a
 //!   release log.
 //! - **gui** — floating-window lifecycle callbacks (`closed`, resize requests).
+//!   A resize asked for on the main thread is carried out before
+//!   `request_resize` returns, through the embedded editor's window found in
+//!   a main-thread list (`EDITOR_WINDOWS`); one from another thread waits for
+//!   the next frame.
 //! - **timer** — the plugin registers periodic timers that the UI thread ticks
 //!   from [`ClapEditor::pump`](crate::core::plugin_host::InstrumentEditor::pump).
 //! - **state** — the plugin flags unsaved changes (`mark_dirty`), which the
@@ -25,6 +29,7 @@
 //! the audio-engine callback thread and never touches any of this.
 
 use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -44,6 +49,22 @@ use objc2::MainThreadMarker;
 
 use crate::core::audio::is_audio_thread;
 use crate::core::plugin_host::ui_wake::UiWake;
+use crate::core::plugin_host::window::PluginWindow;
+
+thread_local! {
+    /// Each open embedded editor's window, by the address of its instance's
+    /// [`ClapHostShared`], so a `request_resize` made on the main thread can
+    /// resize the window before it returns. Kept on the main thread rather
+    /// than in the shared handler, which may be dropped on the audio thread:
+    /// a `Weak` let go there would touch the `Rc`'s counts from two threads.
+    /// Filled and emptied by [`ClapHostShared::attach_window`] and
+    /// [`ClapHostShared::detach_window`].
+    static EDITOR_WINDOWS: RefCell<Vec<(usize, Weak<PluginWindow>)>> =
+        const { RefCell::new(Vec::new()) };
+    /// Set while a resize is carried out on the spot, so one the plugin asks
+    /// for from inside it waits for the next frame instead of recursing.
+    static RESIZING: Cell<bool> = const { Cell::new(false) };
+}
 
 /// The `HostHandlers` implementation for the hosted CLAP instrument.
 pub(crate) struct StevClapHost;
@@ -78,7 +99,9 @@ pub(crate) struct ClapHostShared {
     gui_closed: AtomicBool,
     /// Companion to `gui_closed`: whether the plugin also destroyed the GUI.
     gui_destroyed: AtomicBool,
-    /// Set by [`HostGuiImpl::request_resize`]; drained by
+    /// Set by [`HostGuiImpl::request_resize`] when it can't resize the window
+    /// there and then (another thread, no window yet, or a request from
+    /// inside a resize); drained by
     /// [`take_resize_request`](Self::take_resize_request). Only meaningful for
     /// an **embedded** GUI (a floating one owns its own OS window and resizes
     /// it directly) — `ClapEditor::pump` discards it when there is no parent
@@ -168,6 +191,40 @@ impl ClapHostShared {
         }
     }
 
+    /// This handler's key in [`EDITOR_WINDOWS`]: its address, which stays put
+    /// for the instance's lifetime.
+    fn window_key(&self) -> usize {
+        std::ptr::from_ref(self) as usize
+    }
+
+    /// Lets [`request_resize`](HostGuiImpl::request_resize) resize `window`
+    /// on the spot. Main thread only, as the window is.
+    pub(super) fn attach_window(&self, window: &Rc<PluginWindow>) {
+        let key = self.window_key();
+        EDITOR_WINDOWS.with_borrow_mut(|windows| {
+            windows.retain(|(k, _)| *k != key);
+            windows.push((key, Rc::downgrade(window)));
+        });
+    }
+
+    /// Undoes [`attach_window`](Self::attach_window). Main thread only. Quiet
+    /// if the thread's storage is already gone (the editor dropped at exit).
+    pub(super) fn detach_window(&self) {
+        let key = self.window_key();
+        let _ = EDITOR_WINDOWS.try_with(|windows| windows.borrow_mut().retain(|(k, _)| *k != key));
+    }
+
+    /// The attached window, if it is still open. Main thread only.
+    fn attached_window(&self) -> Option<Rc<PluginWindow>> {
+        let key = self.window_key();
+        EDITOR_WINDOWS.with_borrow(|windows| {
+            windows
+                .iter()
+                .find(|(k, _)| *k == key)
+                .and_then(|(_, window)| window.upgrade())
+        })
+    }
+
     /// The plugin's `gui` extension, if it has one.
     pub(crate) fn plugin_gui(&self) -> Option<PluginGui> {
         self.gui.get().copied().flatten()
@@ -237,14 +294,29 @@ impl HostThreadCheckImpl for ClapHostShared {
 impl HostGuiImpl for ClapHostShared {
     fn resize_hints_changed(&self) {}
 
-    // Stashes the requested size for `ClapEditor::pump` (main thread) to apply
-    // to our parent `NSWindow` via `PluginWindow::set_content_size` — e.g. when
-    // the user zooms an embedded editor and the plugin asks its parent to
-    // grow/shrink to match. A no-op in practice for a floating GUI (the plugin
-    // owns its own OS window there and resizes it directly without going
-    // through the host), but accepted the same way regardless — `pump`
-    // discards the request when there's no `PluginWindow` to resize.
+    // The plugin asks its parent `NSWindow` to grow or shrink — its own
+    // resize handle, a zoom setting. On the main thread with the window open
+    // the window is resized before this returns, as VST3's `resizeView` does:
+    // a plugin following the mouse draws at its new size at once, and a
+    // window resized a frame later showed it flickering over grey (#62).
+    // Any other request — from another thread (the spec allows it), before
+    // the window exists, or from inside a resize under way — is stashed for
+    // `ClapEditor::pump` to apply on the next frame. A no-op in practice for a
+    // floating GUI (the plugin owns its own OS window there and resizes it
+    // directly), but accepted the same way regardless — `pump` discards the
+    // request when there's no `PluginWindow` to resize.
     fn request_resize(&self, new_size: GuiSize) -> Result<(), HostError> {
+        if MainThreadMarker::new().is_some()
+            && !RESIZING.get()
+            && let Some(window) = self.attached_window()
+        {
+            // An older request still waiting would undo this one next frame.
+            self.resize_pending.store(false, Ordering::Release);
+            RESIZING.set(true);
+            window.set_content_size(f64::from(new_size.width), f64::from(new_size.height));
+            RESIZING.set(false);
+            return Ok(());
+        }
         self.resize_width.store(new_size.width, Ordering::Release);
         self.resize_height.store(new_size.height, Ordering::Release);
         self.resize_pending.store(true, Ordering::Release);

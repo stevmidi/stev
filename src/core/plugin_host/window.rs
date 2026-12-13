@@ -9,8 +9,9 @@
 //! It must be built and used on the main thread (`NSWindow` is
 //! `MainThreadOnly`): [`PluginWindow::new`] returns `None` off it.
 //! Plugin-initiated resizes (e.g. zooming the editor) are forwarded here via
-//! `set_content_size` when the plugin asks for one — from the CLAP editor's
-//! `pump` after `request_resize`, from inside VST3's `IPlugFrame::resizeView`.
+//! `set_content_size` when the plugin asks for one — from inside CLAP's
+//! `request_resize` on the main thread (else the CLAP editor's `pump` on the
+//! next frame), from inside VST3's `IPlugFrame::resizeView`.
 //! The other direction is left out by decision (issue #8): the window has no
 //! resizable frame, so its edge can't be dragged. A plugin that resizes offers
 //! its own grip or zoom setting, which comes through the path above, and a

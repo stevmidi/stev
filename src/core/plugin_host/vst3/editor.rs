@@ -15,7 +15,8 @@
 //!   a VST3 view is always parented into one of ours, which makes this the
 //!   simpler of the two paths.
 //! - **Resize requests are answered on the spot.** CLAP's `request_resize` can
-//!   come from anywhere and is stashed in atomics for the next frame; VST3's
+//!   come from anywhere, so only a main-thread one is answered at once and the
+//!   rest are stashed in atomics for the next frame; VST3's
 //!   `IPlugFrame::resizeView` is a UI-thread call the plugin expects to have
 //!   been carried out — window resized, `onSize` delivered — by the time it
 //!   returns.
