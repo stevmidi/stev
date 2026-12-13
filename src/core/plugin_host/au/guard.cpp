@@ -9,6 +9,9 @@
 // `what()` written into `thrown`. None of them throws.
 
 #include <AudioToolbox/AudioToolbox.h>
+#include <CoreGraphics/CGGeometry.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
 
 #include "../guard.hpp"
 
@@ -59,6 +62,47 @@ bool stev_au_property_size(AudioUnit unit, AudioUnitPropertyID id, AudioUnitScop
                            Thrown *thrown) noexcept {
     return guarded(
         [&] { *out = AudioUnitGetPropertyInfo(unit, id, scope, element, size, nullptr); },
+        thrown);
+}
+
+// `AudioUnitGetParameter(unit, id, scope, element, &value)`.
+bool stev_au_get_parameter(AudioUnit unit, AudioUnitParameterID id, AudioUnitScope scope,
+                           AudioUnitElement element, AudioUnitParameterValue *value,
+                           OSStatus *out, Thrown *thrown) noexcept {
+    return guarded([&] { *out = AudioUnitGetParameter(unit, id, scope, element, value); },
+                   thrown);
+}
+
+// `AudioUnitSetParameter(unit, id, scope, element, value, 0)`.
+bool stev_au_set_parameter(AudioUnit unit, AudioUnitParameterID id, AudioUnitScope scope,
+                           AudioUnitElement element, AudioUnitParameterValue value,
+                           OSStatus *out, Thrown *thrown) noexcept {
+    return guarded([&] { *out = AudioUnitSetParameter(unit, id, scope, element, value, 0); },
+                   thrown);
+}
+
+// `AUParameterListenerNotify(listener, sender, parameter)`: the plugin's own
+// listeners, its editor among them, run inside it.
+bool stev_au_notify(AUParameterListenerRef listener, void *sender,
+                    const AudioUnitParameter *parameter, OSStatus *out,
+                    Thrown *thrown) noexcept {
+    return guarded([&] { *out = AUParameterListenerNotify(listener, sender, parameter); },
+                   thrown);
+}
+
+// `[factory uiViewForAudioUnit:unit withSize:{0, 0}]`, the AUv2 Cocoa view
+// factory's one method (`AUCocoaUIBase`), into `view` (autoreleased); the
+// zero size asks for the view's default. Made
+// through `objc_msgSend` with the method's own types. An Objective-C
+// exception unwinds as a C++ one, so `guarded` catches it too.
+bool stev_au_view_for(id factory, AudioUnit unit, id *view, Thrown *thrown) noexcept {
+    return guarded(
+        [&] {
+            using ViewFor = id (*)(id, SEL, AudioUnit, CGSize);
+            *view = reinterpret_cast<ViewFor>(objc_msgSend)(
+                factory, sel_registerName("uiViewForAudioUnit:withSize:"), unit,
+                CGSizeMake(0, 0));
+        },
         thrown);
 }
 

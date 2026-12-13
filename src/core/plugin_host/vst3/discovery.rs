@@ -23,7 +23,8 @@ use vst3::Steinberg::{
 use vst3::Steinberg::{IPluginFactory2, IPluginFactory3};
 
 use crate::core::plugin_host::catalog::{
-    FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure, installed_bundles,
+    FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure, VST3_BUNDLES,
+    installed_bundles,
 };
 
 use super::cache::{CachedClass, ScanCache};
@@ -77,7 +78,7 @@ struct ClassInfo {
 /// Sorting across formats is the shared
 /// [`scan_catalog`](crate::core::plugin_host::catalog::scan_catalog)'s job.
 pub(super) fn scan_catalog() -> PluginCatalog {
-    let bundles = installed_bundles(PluginFormat::Vst3, "vst3");
+    let bundles = installed_bundles(VST3_BUNDLES);
     let mut cache = ScanCache::load();
     cache.retain_installed(&bundles);
 

@@ -40,7 +40,7 @@ Open an issue with:
   reproduce it are worth more than anything else.
 - Your macOS version and Mac (Intel or Apple Silicon).
 - Your MIDI keyboard or interface, and where the sound goes: which plugin and
-  its format (CLAP or VST3), or which MIDI Out device or DAW.
+  its format (CLAP, AU or VST3), or which MIDI Out device or DAW.
 - For audio dropouts or crackle: the tail of
   `~/Library/Logs/stev/audio-overruns.log`, which records each overrun with
   what took the time.

@@ -9,8 +9,8 @@ whether the transport was running or not. Then you loop it, arrange it across
 tracks, and play the next part on top.
 
 It is an opinionated app, built around that one workflow, not a general-purpose
-DAW. On macOS it hosts CLAP and VST® 3 instrument plugins on each track;
-anywhere, it can drive a DAW or external gear over MIDI.
+DAW. On macOS it hosts CLAP, Audio Unit and VST® 3 instrument plugins on each
+track; anywhere, it can drive a DAW or external gear over MIDI.
 
 *A* stev *is a short Norwegian folk verse, traditionally improvised.*
 
@@ -126,8 +126,8 @@ the transport runs.
 Stev makes no sound of its own apart from the metronome (`K`). Each track sends
 its notes to one of two places:
 
-- **An instrument plugin**. Open the browser (`⌘⌥B`) and drag a CLAP or
-  VST3 instrument from **Plugins** onto a track. `v` opens its editor.
+- **An instrument plugin**. Open the browser (`⌘⌥B`) and drag a CLAP, AU
+  or VST3 instrument from **Plugins** onto a track. `v` opens its editor.
 - **MIDI Out**, to a DAW or a hardware synth. Pick the output port under
   **Settings**; each track sends on its own channel, which the chip on its
   header changes. Stev also offers a virtual port, `Virtual: Stev`, for

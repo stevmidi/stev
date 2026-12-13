@@ -12,7 +12,8 @@ use clack_host::prelude::*;
 use log::warn;
 
 use crate::core::plugin_host::catalog::{
-    FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure, installed_bundles,
+    CLAP_BUNDLES, FailedPlugin, PluginCatalog, PluginCatalogEntry, PluginFormat, ScanFailure,
+    installed_bundles,
 };
 
 use super::guard::{load_entry, watch};
@@ -74,7 +75,7 @@ pub(super) fn scan_catalog() -> PluginCatalog {
         failures.push(FailedPlugin::new(PluginFormat::Clap, bundle, failure));
     };
     let mut entries = Vec::new();
-    for bundle in installed_bundles(PluginFormat::Clap, "clap") {
+    for bundle in installed_bundles(CLAP_BUNDLES) {
         let entry = match cached_entry(&bundle) {
             Ok(entry) => entry,
             Err(failure) => {

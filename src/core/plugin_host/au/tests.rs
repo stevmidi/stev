@@ -116,6 +116,19 @@ fn the_state_saves_and_restores_a_parameter() {
 }
 
 #[test]
+fn following_a_played_move_leaves_the_sound_alone() {
+    // The scheduled move already set it on its sample; the UI's follow,
+    // a frame late, must not put an older value over it.
+    let (voice, mut editor) = load(Activation::realtime(48_000.0), None);
+    let id = *editor_parameter_ids(&editor).first().unwrap();
+    editor.set_parameter(id, 0.25);
+    let set = editor.parameter_value(id).unwrap();
+    editor.follow_parameter(id, 0.9);
+    assert_eq!(editor.parameter_value(id), Some(set));
+    unload(voice, editor);
+}
+
+#[test]
 fn a_state_that_isnt_one_leaves_the_plugin_at_its_default() {
     let (mut voice, editor) = load(Activation::realtime(48_000.0), Some(b"not a plist"));
     assert!(play_a_note(&mut voice) > 0.001);

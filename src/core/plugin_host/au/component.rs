@@ -119,13 +119,16 @@ pub(super) fn installed() -> Vec<Installed> {
             v3 += 1;
             continue;
         }
-        // SAFETY: as above.
-        let name = unsafe { name_of(component) }.unwrap_or_default();
+        let id = ComponentId {
+            subtype: description.componentSubType,
+            manufacturer: description.componentManufacturer,
+        };
+        // SAFETY: as above. A unit with no name is listed by its id.
+        let name = unsafe { name_of(component) }
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| id.plugin_id());
         found.push(Installed {
-            id: ComponentId {
-                subtype: description.componentSubType,
-                manufacturer: description.componentManufacturer,
-            },
+            id,
             name: short_name(&name).to_owned(),
         });
     }

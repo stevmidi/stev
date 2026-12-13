@@ -12,8 +12,10 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use crate::core::plugin_host::guard::Thrown;
+use objc2::runtime::AnyObject;
 use objc2_audio_toolbox::{
-    AudioComponent, AudioUnit, AudioUnitElement, AudioUnitPropertyID, AudioUnitScope,
+    AUParameterListenerRef, AudioComponent, AudioUnit, AudioUnitElement, AudioUnitParameter,
+    AudioUnitParameterID, AudioUnitPropertyID, AudioUnitScope, kAudioUnitScope_Global,
 };
 
 use super::ffi::OSStatus;
@@ -57,6 +59,46 @@ unsafe extern "C" {
         data: *mut c_void,
         size: *mut u32,
         out: *mut OSStatus,
+        thrown: *mut Thrown,
+    ) -> bool;
+
+    /// `AudioUnitGetParameter`, caught; `guard.cpp`.
+    fn stev_au_get_parameter(
+        unit: AudioUnit,
+        id: AudioUnitParameterID,
+        scope: AudioUnitScope,
+        element: AudioUnitElement,
+        value: *mut f32,
+        out: *mut OSStatus,
+        thrown: *mut Thrown,
+    ) -> bool;
+
+    /// `AudioUnitSetParameter`, caught; `guard.cpp`.
+    fn stev_au_set_parameter(
+        unit: AudioUnit,
+        id: AudioUnitParameterID,
+        scope: AudioUnitScope,
+        element: AudioUnitElement,
+        value: f32,
+        out: *mut OSStatus,
+        thrown: *mut Thrown,
+    ) -> bool;
+
+    /// `AUParameterListenerNotify`, caught; `guard.cpp`.
+    fn stev_au_notify(
+        listener: AUParameterListenerRef,
+        sender: *mut c_void,
+        parameter: *const AudioUnitParameter,
+        out: *mut OSStatus,
+        thrown: *mut Thrown,
+    ) -> bool;
+
+    /// The Cocoa view factory's `uiViewForAudioUnit:withSize:`, caught;
+    /// `guard.cpp`.
+    fn stev_au_view_for(
+        factory: *mut AnyObject,
+        unit: AudioUnit,
+        view: *mut *mut AnyObject,
         thrown: *mut Thrown,
     ) -> bool;
 
@@ -261,6 +303,78 @@ pub(super) unsafe fn get_property_array<T: Copy + Default>(
     })?;
     items.truncate(size as usize / size_of::<T>());
     Ok(items)
+}
+
+/// Global parameter `id`'s plain value.
+///
+/// # Safety
+///
+/// `unit` is a live instance, on the main thread.
+pub(super) unsafe fn get_parameter(
+    unit: AudioUnit,
+    id: AudioUnitParameterID,
+) -> Result<f32, String> {
+    let mut value = 0.0;
+    guarded("AudioUnitGetParameter", |out, thrown| {
+        // SAFETY: the caller's live `unit`; the pointers are locals.
+        unsafe {
+            stev_au_get_parameter(unit, id, kAudioUnitScope_Global, 0, &mut value, out, thrown)
+        }
+    })?;
+    Ok(value)
+}
+
+/// Sets global parameter `id` to the plain `value`, at once.
+///
+/// # Safety
+///
+/// `unit` is a live instance, on the main thread.
+pub(super) unsafe fn set_parameter(
+    unit: AudioUnit,
+    id: AudioUnitParameterID,
+    value: f32,
+) -> Result<(), String> {
+    guarded("AudioUnitSetParameter", |out, thrown| {
+        // SAFETY: the caller's live `unit`; the pointers are locals.
+        unsafe { stev_au_set_parameter(unit, id, kAudioUnitScope_Global, 0, value, out, thrown) }
+    })
+}
+
+/// Tells `parameter`'s listeners, all but `listener` itself, that it moved.
+///
+/// # Safety
+///
+/// `listener` is live, `parameter` names a live unit, on the main thread.
+pub(super) unsafe fn notify(
+    listener: AUParameterListenerRef,
+    parameter: &AudioUnitParameter,
+) -> Result<(), String> {
+    guarded("AUParameterListenerNotify", |out, thrown| {
+        // SAFETY: the caller's live listener and parameter; the pointers
+        // are locals.
+        unsafe { stev_au_notify(listener, std::ptr::null_mut(), parameter, out, thrown) }
+    })
+}
+
+/// The view `factory` makes for `unit` at its default size, autoreleased,
+/// or null if it made none.
+///
+/// # Safety
+///
+/// `factory` answers `uiViewForAudioUnit:withSize:` (`AUCocoaUIBase`), and
+/// `unit` is a live instance, on the main thread.
+pub(super) unsafe fn view_for(
+    factory: *mut AnyObject,
+    unit: AudioUnit,
+) -> Result<*mut AnyObject, String> {
+    let mut view = std::ptr::null_mut();
+    let mut thrown = Thrown::new();
+    // SAFETY: the caller's factory and unit; the pointers are locals.
+    if unsafe { stev_au_view_for(factory, unit, &mut view, &mut thrown) } {
+        Ok(view)
+    } else {
+        Err(thrown.message("uiViewForAudioUnit:withSize:"))
+    }
 }
 
 #[cfg(test)]

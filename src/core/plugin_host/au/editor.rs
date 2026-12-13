@@ -21,24 +21,23 @@ use std::time::Duration;
 
 use egui::Pos2;
 use log::{debug, error, warn};
-use objc2::ffi::objc_msgSend;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Sel};
-use objc2::{MainThreadMarker, msg_send, sel};
+use objc2::runtime::{AnyClass, AnyObject};
+use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::NSView;
 use objc2_audio_toolbox::{
-    AUListenerDispose, AUParameterListenerNotify, AUParameterListenerRef, AudioUnit,
-    AudioUnitGetParameter, AudioUnitParameter, AudioUnitSetParameter, kAudioUnitProperty_ClassInfo,
-    kAudioUnitProperty_CocoaUI, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global,
+    AUListenerDispose, AUParameterListenerRef, AudioUnit, AudioUnitParameter,
+    kAudioUnitProperty_ClassInfo, kAudioUnitProperty_CocoaUI, kAudioUnitProperty_PresentPreset,
+    kAudioUnitScope_Global,
 };
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFString, CFURL, kCFRunLoopCommonModes};
-use objc2_foundation::{NSBundle, NSSize, NSString, NSURL};
+use objc2_foundation::{NSBundle, NSString, NSURL};
 
 use crate::core::audio::MAX_FRAMES;
 use crate::core::plugin_host::editor::{InstrumentEditor, ParameterGesture, ParameterInfo};
 use crate::core::plugin_host::param_range::ParamRange;
 use crate::core::plugin_host::voice::{Activation, InstrumentVoice};
-use crate::core::plugin_host::window::{PluginWindow, editor_level, editor_title};
+use crate::core::plugin_host::window::{FALLBACK_SIZE, PluginWindow, editor_level, editor_title};
 use crate::core::time::monotonic_nanos;
 use crate::models::knobs::ParamId;
 
@@ -154,14 +153,10 @@ impl Listener {
     /// moved, leaving this one out: a move Stev made is never reported
     /// back as a gesture.
     fn notify(&self, id: ParamId) {
-        let mut parameter = global(self.params.unit.raw(), id);
-        // SAFETY: the live listener and unit; `parameter` is a local.
-        unsafe {
-            AUParameterListenerNotify(
-                self.raw,
-                std::ptr::null_mut(),
-                NonNull::from(&mut parameter),
-            );
+        let parameter = global(self.params.unit.raw(), id);
+        // SAFETY: the live listener and unit, on the main thread.
+        if let Err(error) = unsafe { guard::notify(self.raw, &parameter) } {
+            warn!("au: parameter {id}: {error}");
         }
     }
 }
@@ -211,20 +206,13 @@ fn global(unit: AudioUnit, id: ParamId) -> AudioUnitParameter {
     }
 }
 
-/// Parameter `id`'s plain value in `unit`.
+/// Parameter `id`'s plain value in `unit`. Read for the knobs every frame,
+/// so a failure is logged at debug only.
 fn read_parameter(unit: AuUnit, id: ParamId) -> Option<f32> {
-    let mut value = 0.0f32;
-    // SAFETY: a live unit; `value` is a local.
-    let status = unsafe {
-        AudioUnitGetParameter(
-            unit.raw(),
-            id,
-            kAudioUnitScope_Global,
-            0,
-            NonNull::from(&mut value),
-        )
-    };
-    (status == 0).then_some(value)
+    // SAFETY: a live unit, on the main thread.
+    unsafe { guard::get_parameter(unit.raw(), id) }
+        .inspect_err(|error| debug!("au: parameter {id}: {error}"))
+        .ok()
 }
 
 /// One loaded AU's main-thread state.
@@ -296,7 +284,13 @@ impl AuEditor {
             warn!("au: {} has no editor view", self.title);
             return;
         };
-        let size = view.frame().size;
+        // A view laid out later may come back with no size yet: the window
+        // then opens at the fallback, and fits the view once it has one.
+        let mut size = view.frame().size;
+        if size.width < 1.0 || size.height < 1.0 {
+            (size.width, size.height) = FALLBACK_SIZE;
+            view.setFrameSize(size);
+        }
         let Some(window) =
             PluginWindow::new(&self.title, size.width, size.height, self.window_top_left)
         else {
@@ -413,27 +407,22 @@ impl InstrumentEditor for AuEditor {
         let Some(range) = self.params.ranges.get(&id) else {
             return;
         };
-        // SAFETY: the live unit.
-        unsafe {
-            AudioUnitSetParameter(
-                self.unit.raw(),
-                id,
-                kAudioUnitScope_Global,
-                0,
-                range.plain(value) as f32,
-                0,
-            );
+        // SAFETY: the live unit, on the main thread.
+        if let Err(error) =
+            unsafe { guard::set_parameter(self.unit.raw(), id, range.plain(value) as f32) }
+        {
+            warn!("au: parameter {id}: {error}");
         }
+        self.follow_parameter(id, value);
+    }
+
+    /// Tells the plugin's editor the parameter moved. The scheduled move
+    /// already set it on the unit, on its sample: setting it here too would
+    /// put a frame-old value over a newer one.
+    fn follow_parameter(&mut self, id: ParamId, _value: f64) {
         if let Some(listener) = &self.listener {
             listener.notify(id);
         }
-    }
-
-    /// The same as [`set_parameter`](Self::set_parameter): the scheduled
-    /// move reached the sound already, and setting the value again here is
-    /// what the editor reads.
-    fn follow_parameter(&mut self, id: ParamId, value: f64) {
-        self.set_parameter(id, value);
     }
 
     fn take_parameter_gestures(&mut self) -> Vec<ParameterGesture> {
@@ -452,13 +441,6 @@ impl Drop for AuEditor {
         self.terminate();
     }
 }
-
-/// `uiViewForAudioUnit:withSize:`, made through `objc_msgSend` itself: the
-/// factory is the plugin's class, and its method's type encoding is the
-/// plugin's too, which `msg_send!`'s debug check would compare with
-/// `objc2`'s own names for the types.
-type ViewFactoryFn =
-    unsafe extern "C-unwind" fn(*mut AnyObject, Sel, AudioUnit, NSSize) -> *mut NSView;
 
 /// The unit's own editor view, made by its Cocoa view factory, or `None` if
 /// it has none or won't make one. Main thread only.
@@ -494,20 +476,16 @@ fn cocoa_view(unit: AuUnit) -> Option<Retained<NSView>> {
     let class: &AnyClass = bundle.classNamed(&NSString::from_str(&names.first()?.to_string()))?;
     // SAFETY: the factory class answers `new` as every `NSObject` does.
     let factory: Retained<AnyObject> = unsafe { msg_send![class, new] };
-    // SAFETY: `objc_msgSend` called as the factory's method; the factory
-    // conforms to `AUCocoaUIBase`, whose method takes the unit and a size
-    // and returns an autoreleased view. A zero size asks for its default.
-    let view = unsafe {
-        let send: ViewFactoryFn =
-            std::mem::transmute(objc_msgSend as unsafe extern "C-unwind" fn());
-        send(
-            Retained::as_ptr(&factory).cast_mut(),
-            sel!(uiViewForAudioUnit:withSize:),
-            unit.raw(),
-            NSSize::new(0.0, 0.0),
-        )
-    };
-    // SAFETY: the view is autoreleased; this retains it for as long as the
-    // window shows it.
-    unsafe { Retained::retain(view) }
+    // The factory's method is called from the C++ shim, which catches a
+    // throw, through `objc_msgSend` with the method's own types: its type
+    // encoding names `AudioUnit` as the plugin was built, which
+    // `msg_send!`'s debug check would compare with `objc2`'s name for it.
+    // SAFETY: the factory conforms to `AUCocoaUIBase`; a live unit, on the
+    // main thread.
+    let view = unsafe { guard::view_for(Retained::as_ptr(&factory).cast_mut(), unit.raw()) }
+        .inspect_err(|error| warn!("au: {error}"))
+        .ok()?;
+    // SAFETY: the view is an autoreleased `NSView`; this retains it for as
+    // long as the window shows it.
+    unsafe { Retained::retain(view.cast::<NSView>()) }
 }

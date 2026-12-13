@@ -33,7 +33,7 @@ imported into Stev, the plugin scan cache, and incoming MIDI.
 
 **Out of scope:**
 
-- **Plugins themselves.** A CLAP or VST3 plugin runs inside Stev's process
+- **Plugins themselves.** A CLAP, AU or VST3 plugin runs inside Stev's process
   with the same rights as Stev, as it does in any host. Loading a plugin means
   trusting it, so a malicious plugin isn't a Stev vulnerability. A bug in how
   Stev *hosts* plugins that a well-behaved plugin can trigger is in scope.

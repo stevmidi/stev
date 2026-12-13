@@ -193,6 +193,10 @@ pub(crate) enum TrackOutputData {
     },
 }
 
+/// How an AU's `plugin_id` starts: an instrument with no bundle path is
+/// one, format 2 on (`680-audio-units.md` decision 3).
+const AU_ID_PREFIX: &str = "aumu/";
+
 impl TrackOutputData {
     /// The runtime routing this loads as.
     fn into_output(self) -> TrackOutput {
@@ -203,7 +207,7 @@ impl TrackOutputData {
                 plugin_id,
                 display_name,
                 state,
-            } if !bundle_path.is_empty() || !plugin_id.is_empty() => {
+            } if !bundle_path.is_empty() || plugin_id.starts_with(AU_ID_PREFIX) => {
                 TrackOutput::Instrument(InstrumentRef {
                     bundle_path: PathBuf::from(bundle_path),
                     plugin_id,
@@ -1317,6 +1321,28 @@ mod tests {
             }
             other => panic!("expected Instrument, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_instrument_without_a_bundle_is_kept_only_as_an_au() {
+        let output = |plugin_id: &str| {
+            TrackOutputData::Instrument {
+                bundle_path: String::new(),
+                plugin_id: plugin_id.to_owned(),
+                display_name: "Pad".to_owned(),
+                state: String::new(),
+            }
+            .into_output()
+        };
+        assert!(matches!(
+            output("aumu/Exmp/Demo"),
+            TrackOutput::Instrument(InstrumentRef { ref plugin_id, .. }) if plugin_id == "aumu/Exmp/Demo"
+        ));
+        // A stray id with no bundle (a hand edit) names no plugin at all.
+        assert!(matches!(
+            output("com.example.synth"),
+            TrackOutput::MidiOut { channel: 0 }
+        ));
     }
 
     #[test]

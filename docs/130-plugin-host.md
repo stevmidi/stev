@@ -401,7 +401,7 @@ See also `180-vst3-host.md` for `vst3/`, and § Audio Units for `au/`.
 |---|---|
 | `mod.rs` | `scan_catalog()` (the registry's instrument AUs, `aumu`) and `load(handle, track, entry, state, activation)`, through `load_component` (the tests' way in). |
 | `component.rs` | `ComponentId` (subtype and manufacturer; `plugin_id` `aumu/<subtype>/<manufacturer>`, a code that isn't four printable characters as `0x…`), `installed()` (AUv3 skipped until `680` phase 2), `find`, the name without its `Manufacturer: ` prefix. |
-| `guard.rs` + `guard.cpp` | The main-thread calls through the C++ `try`: instance new and dispose, initialize and uninitialize, property get/set; `describe_status` (an `OSStatus` as its four-character code where it is one). |
+| `guard.rs` + `guard.cpp` | The main-thread calls through the C++ `try`: instance new and dispose, initialize and uninitialize, property get/set, parameter get/set, `AUParameterListenerNotify`, the Cocoa view factory's `uiViewForAudioUnit:withSize:`; `describe_status` (an `OSStatus` as its four-character code where it is one). |
 | `unit.rs` | `AuUnit`, a `Copy` handle on the instance: `activate` (max frames, stereo non-interleaved `f32` out or the unit's own channel count, offline render, a silent input feed, initialize), `deactivate`, the host callbacks, the tail, `save_state` / `restore_state`, `dispose`. |
 | `voice.rs` | `AuVoice` — `impl InstrumentVoice`: queued MIDI through `MusicDeviceMIDIEvent` and parameters through `AudioUnitScheduleParameters`, at their sample offsets, then `AudioUnitRender` into the shared `PortBuffers`; `SilenceIdle`. |
 | `editor.rs` | `AuEditor` — `impl InstrumentEditor`: the unit's lifetime, the Cocoa view (`kAudioUnitProperty_CocoaUI`'s factory) in a `PluginWindow`, the knobs' parameter methods, and the `AUEventListener` on the main run loop that turns the editor's moves into `ParameterGesture`s. |
@@ -432,7 +432,8 @@ VST3:
 - **State is `ClassInfo`**, a property list stored as a binary plist, set just
   after `AudioUnitInitialize` (many AUs rebuild their parameters there).
 - **One object is both processor and editor model**: a knob sets the
-  parameter on the unit and notifies its other listeners; the plugin's own
+  parameter on the unit and notifies its other listeners, and following a
+  played move only notifies them (the scheduled move already set it); the plugin's own
   editor reports moves and gestures through an `AUEventListener` on the main
   run loop.
 - **Reactivation** is `AudioUnitUninitialize`, the new format, rate and offline

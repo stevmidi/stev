@@ -54,8 +54,16 @@ impl PluginFormat {
 /// The formats whose plugins are bundles Stev finds itself, with each one's
 /// bundle extension (without the dot). AU is not one: macOS lists them
 /// (`680-audio-units.md` decision 2).
-pub(crate) const BUNDLE_FORMATS: [(PluginFormat, &str); 2] =
-    [(PluginFormat::Clap, "clap"), (PluginFormat::Vst3, "vst3")];
+pub(crate) const BUNDLE_FORMATS: [BundleFormat; 2] = [CLAP_BUNDLES, VST3_BUNDLES];
+
+/// A format Stev finds the bundles of, with their extension.
+pub(crate) type BundleFormat = (PluginFormat, &'static str);
+
+/// CLAP's bundles, `.clap`.
+pub(crate) const CLAP_BUNDLES: BundleFormat = (PluginFormat::Clap, "clap");
+
+/// VST3's bundles, `.vst3`.
+pub(crate) const VST3_BUNDLES: BundleFormat = (PluginFormat::Vst3, "vst3");
 
 /// One selectable plugin: a bundle plus the plugin id within it (a bundle can
 /// expose several — e.g. u-he `Repro-1.clap` exposes `Repro-1` and `Repro-5`).
@@ -253,9 +261,9 @@ fn collect_bundles(dir: &Path, extension: &str, depth: u8, out: &mut Vec<PathBuf
     }
 }
 
-/// Every bundle of `format`, named by its `extension` (one of
-/// [`BUNDLE_FORMATS`]), installed on this machine, deduplicated and sorted.
-pub(crate) fn installed_bundles(format: PluginFormat, extension: &str) -> Vec<PathBuf> {
+/// Every bundle of one of [`BUNDLE_FORMATS`] installed on this machine,
+/// deduplicated and sorted.
+pub(crate) fn installed_bundles((format, extension): BundleFormat) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for root in install_roots(format) {
         collect_bundles(&root, extension, BUNDLE_SCAN_DEPTH, &mut found);
@@ -323,8 +331,8 @@ fn merge_scans<const N: usize>(
 /// appended to a load error so a wrong bundle path is easy to diagnose.
 pub(crate) fn available_bundles_hint() -> String {
     let mut lines = String::new();
-    for (format, extension) in BUNDLE_FORMATS {
-        for path in installed_bundles(format, extension) {
+    for bundles in BUNDLE_FORMATS {
+        for path in installed_bundles(bundles) {
             lines.push_str(&format!("\n  {}", path.display()));
         }
     }
