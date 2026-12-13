@@ -178,7 +178,7 @@ fn classes(factory: &ComPtr<IPluginFactory>) -> Vec<ClassInfo> {
         let count = factory.countClasses();
         let mut factory_info: PFactoryInfo = std::mem::zeroed();
         let factory_vendor = if factory.getFactoryInfo(&mut factory_info) == kResultOk {
-            c_field(&factory_info.vendor)
+            c_field(&factory_info.vendor).trim().to_owned()
         } else {
             String::new()
         };
@@ -218,7 +218,7 @@ fn classes(factory: &ComPtr<IPluginFactory>) -> Vec<ClassInfo> {
                         category: c_field(&info.category),
                         name: c_field(&info.name),
                         // The plain `PClassInfo` has no vendor of its own.
-                        vendor: class_vendor("", &factory_vendor),
+                        vendor: factory_vendor.clone(),
                         sub_categories: String::new(),
                     });
                 }
@@ -237,17 +237,12 @@ fn is_instrument_class(category: &str, sub_categories: &str) -> bool {
             .any(|token| token.trim() == INSTRUMENT_SUBCATEGORY)
 }
 
-/// A class's vendor: its own, else its factory's, trimmed; empty when
-/// neither names one (`690-plugin-vendor-folders.md` § Where the vendor
-/// comes from).
+/// A class's vendor: its own, trimmed, else its factory's (trimmed by the
+/// caller); empty when neither names one (`690-plugin-vendor-folders.md`
+/// § Where the vendor comes from).
 fn class_vendor(class: &str, factory: &str) -> String {
     let class = class.trim();
-    if class.is_empty() {
-        factory.trim()
-    } else {
-        class
-    }
-    .to_owned()
+    if class.is_empty() { factory } else { class }.to_owned()
 }
 
 /// Reads a fixed-size, `NUL`-padded `char8` field out of a `PClassInfo*`.
@@ -309,10 +304,10 @@ mod tests {
         assert_eq!(class_vendor("Arturia", "Arturia SA"), "Arturia");
         assert_eq!(class_vendor("  u-he ", "ignored"), "u-he");
         assert_eq!(
-            class_vendor("", " Native Instruments "),
+            class_vendor(" ", "Native Instruments"),
             "Native Instruments"
         );
-        assert_eq!(class_vendor(" ", ""), "");
+        assert_eq!(class_vendor("", ""), "");
     }
 
     #[test]

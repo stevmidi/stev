@@ -79,7 +79,7 @@ pub(crate) struct PluginCatalogEntry {
     pub(crate) plugin_id: String,
     /// Display name.
     pub(crate) name: String,
-    /// Who made it, as the plugin says; empty when it names no one. The
+    /// Who made it, as the plugin says, trimmed; empty when it names no one. The
     /// browser groups the Plugins category by it
     /// (`690-plugin-vendor-folders.md`).
     pub(crate) vendor: String,

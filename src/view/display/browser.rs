@@ -34,7 +34,8 @@
 
 use std::{
     borrow::Cow,
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
+    hash::Hash,
     path::PathBuf,
     time::Instant,
 };
@@ -398,10 +399,11 @@ pub(super) struct PluginListing {
     failures: Vec<BrowserFailedPlugin>,
 }
 
-/// What two vendor names are matched on: their text, trimmed, ignoring case
-/// (`docs/690-plugin-vendor-folders.md` decision 2).
+/// What two vendor names are matched on: their text ignoring case, the
+/// formats having trimmed it (`PluginCatalogEntry::vendor`,
+/// `docs/690-plugin-vendor-folders.md` decision 2).
 fn vendor_key(vendor: &str) -> String {
-    vendor.trim().to_lowercase()
+    vendor.to_lowercase()
 }
 
 impl PluginListing {
@@ -414,28 +416,22 @@ impl PluginListing {
     /// vendor gets a folder, even with one plugin
     /// (`docs/690-plugin-vendor-folders.md` decisions 1–4).
     pub(super) fn new(plugins: Vec<BrowserPlugin>, failures: Vec<BrowserFailedPlugin>) -> Self {
-        let mut vendors: Vec<(String, Vec<BrowserPlugin>)> = Vec::new();
-        let mut keys: HashMap<String, usize> = HashMap::new();
+        // By key, so the folders come out sorted ignoring case.
+        let mut vendors: BTreeMap<String, (String, Vec<BrowserPlugin>)> = BTreeMap::new();
         let mut loose = Vec::new();
         for mut plugin in plugins {
-            let key = vendor_key(&plugin.vendor);
-            if key.is_empty() {
-                plugin.vendor.clear();
+            if plugin.vendor.is_empty() {
                 loose.push(plugin);
                 continue;
             }
-            let slot = *keys.entry(key).or_insert_with(|| {
-                vendors.push((plugin.vendor.trim().to_owned(), Vec::new()));
-                vendors.len() - 1
-            });
-            let (name, listed) = &mut vendors[slot];
+            let (name, listed) = vendors
+                .entry(vendor_key(&plugin.vendor))
+                .or_insert_with(|| (plugin.vendor.clone(), Vec::new()));
             plugin.vendor.clone_from(name);
             listed.push(plugin);
         }
-        // One folder per key, so no two tie.
-        vendors.sort_by_cached_key(|(name, _)| vendor_key(name));
         Self {
-            vendors,
+            vendors: vendors.into_values().collect(),
             loose,
             failures,
         }
@@ -757,6 +753,15 @@ impl Default for BrowserTree {
     }
 }
 
+/// Puts `key` in `set` (`member`) or takes it out; whether that changed it.
+fn set_member<T: Eq + Hash>(set: &mut HashSet<T>, key: T, member: bool) -> bool {
+    if member {
+        set.insert(key)
+    } else {
+        set.remove(&key)
+    }
+}
+
 /// Appends `projects`, in `folder` (`None`: the projects root), as rows at
 /// `depth`.
 fn push_project_rows(
@@ -985,14 +990,13 @@ impl BrowserTree {
     /// category; anything else is left alone.
     fn set_item_expanded(&mut self, item: &BrowserItem, expanded: bool) {
         let changed = match item {
-            BrowserItem::Category(category) if expanded => self.collapsed.remove(category),
-            BrowserItem::Category(category) => self.collapsed.insert(*category),
-            BrowserItem::Folder(name) if expanded => self.expanded.insert(name.clone()),
-            BrowserItem::Folder(name) => self.expanded.remove(name),
-            BrowserItem::PluginVendor(vendor) if expanded => {
-                self.expanded_vendors.insert(vendor_key(vendor))
+            BrowserItem::Category(category) => {
+                set_member(&mut self.collapsed, *category, !expanded)
             }
-            BrowserItem::PluginVendor(vendor) => self.expanded_vendors.remove(&vendor_key(vendor)),
+            BrowserItem::Folder(name) => set_member(&mut self.expanded, name.clone(), expanded),
+            BrowserItem::PluginVendor(vendor) => {
+                set_member(&mut self.expanded_vendors, vendor_key(vendor), expanded)
+            }
             _ => false,
         };
         if changed {
@@ -1787,18 +1791,12 @@ impl Display {
         }
         let tree = &mut self.browser.tree;
         tree.select(item.clone());
-        match item {
-            BrowserItem::Category(_) | BrowserItem::Folder(_) | BrowserItem::PluginVendor(_) => {
-                if double || on_disclosure {
-                    tree.toggle(&item);
-                }
+        if tree.item_expanded(&item).is_some() {
+            if double || on_disclosure {
+                tree.toggle(&item);
             }
-            _ if double => {
-                if let Some(action) = tree.activate() {
-                    self.run_browser_action(action);
-                }
-            }
-            _ => {}
+        } else if double && let Some(action) = tree.activate() {
+            self.run_browser_action(action);
         }
     }
 
@@ -2215,12 +2213,13 @@ mod tests {
         BrowserItem::PluginVendor(name.into())
     }
 
-    /// The rows after the Plugins category's.
-    fn plugin_items(tree: &BrowserTree) -> Vec<BrowserItem> {
-        items(tree)
-            .into_iter()
-            .skip_while(|item| *item != plugins())
+    /// The rows after the Plugins category's, with their depths.
+    fn plugin_rows(tree: &BrowserTree) -> Vec<(BrowserItem, u8)> {
+        tree.rows()
+            .iter()
+            .skip_while(|row| row.item != plugins())
             .skip(1)
+            .map(|row| (row.item.clone(), row.depth))
             .collect()
     }
 
@@ -2355,7 +2354,7 @@ mod tests {
     }
 
     /// Every vendor a folder, even of one plugin, sorted by name ignoring
-    /// case; one folder for each vendor however its formats spell it, named
+    /// case; one folder for each vendor however its formats case it, named
     /// by the first spelling; the plugins naming none loose after the
     /// folders, the failures last; every folder collapsed
     /// (`docs/690-plugin-vendor-folders.md` decisions 1–5).
@@ -2366,32 +2365,24 @@ mod tests {
                 made_by("u-he", "Diva", "CLAP"),
                 plugin("Loose", "CLAP"),
                 made_by("Arturia", "Pigments", "AU"),
-                made_by(" U-HE ", "Diva", "VST3"),
-                made_by("  ", "Blank", "VST3"),
+                made_by("U-HE", "Diva", "VST3"),
+                plugin("Blank", "VST3"),
                 made_by("arturia", "Pigments", "VST3"),
                 made_by("Native Instruments", "Massive", "VST3"),
             ],
             vec![failed("FM8")],
         );
         assert_eq!(
-            plugin_items(&tree),
+            plugin_rows(&tree),
             vec![
-                vendor("Arturia"),
-                vendor("Native Instruments"),
-                vendor("u-he"),
-                BrowserItem::Plugin(plugin("Loose", "CLAP")),
-                BrowserItem::Plugin(plugin("Blank", "VST3")),
-                BrowserItem::FailedPlugin(failed("FM8")),
+                (vendor("Arturia"), 1),
+                (vendor("Native Instruments"), 1),
+                (vendor("u-he"), 1),
+                (BrowserItem::Plugin(plugin("Loose", "CLAP")), 1),
+                (BrowserItem::Plugin(plugin("Blank", "VST3")), 1),
+                (BrowserItem::FailedPlugin(failed("FM8")), 1),
             ]
         );
-        let depths: Vec<u8> = tree
-            .rows()
-            .iter()
-            .skip_while(|row| row.item != plugins())
-            .skip(1)
-            .map(|row| row.depth)
-            .collect();
-        assert_eq!(depths, vec![1; 6]);
     }
 
     /// An open folder lists its plugins at depth 2, in catalog order, each
@@ -2406,15 +2397,8 @@ mod tests {
         ]);
         tree.select(vendor("u-he"));
         tree.expand();
-        let rows: Vec<_> = tree
-            .rows()
-            .iter()
-            .skip_while(|row| row.item != plugins())
-            .skip(1)
-            .map(|row| (row.item.clone(), row.depth))
-            .collect();
         assert_eq!(
-            rows,
+            plugin_rows(&tree),
             vec![
                 (vendor("u-he"), 1),
                 (BrowserItem::Plugin(made_by("u-he", "Diva", "CLAP")), 2),
@@ -2493,16 +2477,16 @@ mod tests {
         tree.select(vendor("u-he"));
         tree.expand();
         tree.set_plugins(Some(PluginListing::default()));
-        assert_eq!(plugin_items(&tree), Vec::new());
+        assert_eq!(plugin_rows(&tree), Vec::new());
         tree.set_plugins(Some(PluginListing::new(
             vec![made_by("U-HE", "Diva", "CLAP")],
             Vec::new(),
         )));
         assert_eq!(
-            plugin_items(&tree),
+            plugin_rows(&tree),
             vec![
-                vendor("U-HE"),
-                BrowserItem::Plugin(made_by("U-HE", "Diva", "CLAP")),
+                (vendor("U-HE"), 1),
+                (BrowserItem::Plugin(made_by("U-HE", "Diva", "CLAP")), 2),
             ]
         );
     }

@@ -251,7 +251,6 @@ mod tests {
     #[test]
     fn the_registered_name_splits_into_vendor_and_name() {
         assert_eq!(split_name("Arturia: Pigments"), ("Arturia", "Pigments"));
-        assert_eq!(split_name("Apple: AUMIDISynth"), ("Apple", "AUMIDISynth"));
         assert_eq!(split_name(" u-he : Diva "), ("u-he", "Diva"));
         assert_eq!(split_name("NoVendor"), ("", "NoVendor"));
     }

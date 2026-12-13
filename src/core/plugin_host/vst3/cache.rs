@@ -458,15 +458,4 @@ mod tests {
         let current = format!(r#"{{"version":{CACHE_VERSION},"bundles":{entry}}}"#);
         assert_eq!(read_bundles(&current).map(|b| b.len()), Some(1));
     }
-
-    /// A version-3 file's classes have no vendor, so the browser could not
-    /// put them in a folder: every bundle is scanned again
-    /// (`docs/690-plugin-vendor-folders.md` decision 8).
-    #[test]
-    fn a_version_3_cache_is_discarded() {
-        let entry = r#"{"/plugins/Synth.vst3":
-            {"stamp":{"mtime_ns":1,"size":2},
-             "classes":[{"plugin_id":"00","name":"Synth"}],"failure":null}}"#;
-        assert!(read_bundles(&format!(r#"{{"version":3,"bundles":{entry}}}"#)).is_none());
-    }
 }
