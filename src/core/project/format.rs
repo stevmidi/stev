@@ -22,7 +22,11 @@ use super::dto::ProjectData;
 /// 2). A bump freezes the new format's files in `fixtures/projects/format-N/`,
 /// and a rename, removal or change of meaning also adds a step to
 /// [`MIGRATIONS`].
-pub(crate) const PROJECT_FORMAT: u32 = 1;
+///
+/// - 2 (Stev 0.22): an instrument track may be an AU, with an empty
+///   `bundle_path` and an `aumu/…` `plugin_id`, which a format-1 Stev would
+///   read as "no plugin" and lose (`680-audio-units.md` decision 4).
+pub(crate) const PROJECT_FORMAT: u32 = 2;
 
 /// The format of a file with no `format` key: every `.stev` saved before
 /// formats.
@@ -186,7 +190,7 @@ mod tests {
     use crate::models::track::TrackOutput;
 
     /// The version that froze the current format's fixtures, as they say.
-    const FROZEN_BY: &str = "0.19.0";
+    const FROZEN_BY: &str = "0.22.0";
 
     /// The made-up state blob of the CLAP track: never a real plugin's
     /// (`080` § Licensing).
@@ -194,6 +198,9 @@ mod tests {
 
     /// The made-up state blob of the VST3 track.
     const VST3_STATE: &[u8] = b"made-up VST3 state";
+
+    /// The made-up state blob of the AU track (format 2 on).
+    const AU_STATE: &[u8] = b"made-up AU state";
 
     /// What the pinned test says when it fails.
     const PINNED: &str = "The saved format changed. If an older Stev would lose or misread this \
@@ -365,6 +372,32 @@ mod tests {
                     knobs: Vec::new(),
                     clips: Vec::new(),
                 },
+                TrackData {
+                    output: TrackOutputData::Instrument {
+                        bundle_path: String::new(),
+                        plugin_id: "aumu/Exmp/Demo".to_owned(),
+                        display_name: "Example Pad".to_owned(),
+                        state: BASE64.encode(AU_STATE),
+                    },
+                    volume_db: -3.0,
+                    pan: 0.0,
+                    muted: false,
+                    color: Some(7),
+                    name: Some("Pad".to_owned()),
+                    knobs: knobs([(1, 12), (2, 0)]),
+                    clips: vec![ClipData {
+                        start_tick: 0,
+                        region_start: 0,
+                        region_end: 1920,
+                        muted: false,
+                        swing_pct: 50,
+                        events: vec![
+                            midi(0, 1920, [0x90, 55, 70], false),
+                            param_move(960, 12, "aumu/Exmp/Demo", 0.5),
+                            midi(1920, 0, [0x80, 55, 0], false),
+                        ],
+                    }],
+                },
             ],
             markers: vec![
                 MarkerData {
@@ -389,12 +422,23 @@ mod tests {
         instrument.state.to_vec()
     }
 
-    /// Checks that what `name` holds arrived in `sequencer`. Each fixture
-    /// name has its checks: a new one needs some here.
-    fn check_loaded(name: &str, sequencer: &Sequencer) {
+    /// Checks that what `name`, in `format`'s folder, holds arrived in
+    /// `sequencer`. Each fixture name has its checks: a new one needs some
+    /// here.
+    fn check_loaded(format: u32, name: &str, sequencer: &Sequencer) {
         match name {
             "everything.stev" | "before-format.stev" => {
-                assert_eq!(sequencer.tracks().len(), 4, "{name}");
+                // Format 2 added the AU track.
+                let tracks = if format >= 2 { 5 } else { 4 };
+                assert_eq!(sequencer.tracks().len(), tracks, "{name}");
+                if format >= 2 {
+                    assert_eq!(state_of(sequencer, 4), AU_STATE, "{name}");
+                    let TrackOutput::Instrument(au) = sequencer.tracks()[4].output() else {
+                        unreachable!("state_of checked the plugin");
+                    };
+                    assert!(au.bundle_path.as_os_str().is_empty(), "{name}");
+                    assert_eq!(au.plugin_id, "aumu/Exmp/Demo", "{name}");
+                }
                 assert_eq!(sequencer.meter(), Meter::new(7, 8).unwrap(), "{name}");
                 assert_eq!(
                     sequencer.performance_lane_key_length(),
@@ -453,17 +497,25 @@ mod tests {
         // The `format-N` folders and their `.stev` files alone: Finder leaves
         // a `.DS_Store` in any folder it opens.
         let is_stev = |path: &PathBuf| path.extension().is_some_and(|ext| ext == "stev");
-        for format in entries(&fixtures())
+        for folder in entries(&fixtures())
             .into_iter()
             .filter(|path| path.is_dir())
         {
-            for path in entries(&format).into_iter().filter(is_stev) {
+            let format: u32 = folder
+                .file_name()
+                .and_then(|name| name.to_str()?.strip_prefix("format-")?.parse().ok())
+                .unwrap_or_else(|| panic!("{} is no format folder", folder.display()));
+            for path in entries(&folder).into_iter().filter(is_stev) {
                 let json = fs::read_to_string(&path).unwrap();
                 let data =
                     parse_project(&json).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
                 let mut sequencer = test_sequencer();
                 data.apply_to_sequencer(&mut sequencer);
-                check_loaded(&path.file_name().unwrap().to_string_lossy(), &sequencer);
+                check_loaded(
+                    format,
+                    &path.file_name().unwrap().to_string_lossy(),
+                    &sequencer,
+                );
                 loaded += 1;
             }
         }

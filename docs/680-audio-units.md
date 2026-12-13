@@ -1,6 +1,6 @@
 # Hosting Audio Units
 
-**Status: agreed 2026-12-12. Two phases; phase 2 waits for an AUv3 instrument the author wants (decision 15).** Instrument Audio Units (type `aumu`) become a third plugin format beside CLAP and VST3, through the format-agnostic host (`130`): listed in the browser's Plugins category, loaded on a track, played, saved, exported, their editors opened with `v` and their parameters on the knobs. Phase 1 hosts AUv2 in process; phase 2 adds AUv3 and anything else that has to load out of process. A candidate from `640` § Candidates and `280` § What macOS-only makes possible.
+**Status: agreed 2026-12-12; phase 1 built 2026-12-12 and hand-tested 2026-12-13. Phase 2 waits for an AUv3 instrument the author wants (decision 15). Issue: #61.** Instrument Audio Units (type `aumu`) become a third plugin format beside CLAP and VST3, through the format-agnostic host (`130`): listed in the browser's Plugins category, loaded on a track, played, saved, exported, their editors opened with `v` and their parameters on the knobs. Phase 1 hosts AUv2 in process; phase 2 adds AUv3 and anything else that has to load out of process. A candidate from `640` § Candidates and `280` § What macOS-only makes possible.
 
 ## Why
 
@@ -90,10 +90,23 @@ CLAP fits Stev best: MIDI as played, note ids, a real idle signal. AU comes next
 - Tests: what can run without a third-party AUv3 (the polled load's state machine, the invalidation handling with a fake).
 - The hand test: an App Store AUv3 instrument through the same steps as phase 1; a crash in it leaves Stev running.
 
+## Changes while building
+
+Phase 1, 2026-12-12:
+
+- **No `format` field (4).** A project already names an AU on its own: an empty `bundle_path` with an `aumu/…` `plugin_id`, which no CLAP or VST3 plugin has, and every lookup of a saved plugin in the catalog is `PluginCatalogEntry::is(bundle_path, plugin_id)`. `TrackOutputData::into_output` now keeps an instrument whose `bundle_path` is empty when its `plugin_id` is not. An older Stev still drops it (it needs a `bundle_path`), so `PROJECT_FORMAT` goes to 2 as planned, with `fixtures/projects/format-2/everything.stev` holding an AU track. Every project saved from now on is format 2, AU or not: one number for the file (the open question, settled).
+- **The workgroup (14) is left for later.** The device's workgroup is held inside the engine's mixer (`170`) and reaches no voice; giving one to an AU through `kAudioUnitProperty_RenderContextObserver` needs that plumbing, for a benefit only to an AU that renders on threads of its own. Phase 1 renders without it; an open question.
+- **The transport is published, not pointed at (5).** The voice writes each block's `BlockTransport` into a `HostClock` of atomics (`host_clock.rs`) before the render, and the host callbacks read it: a plugin may also ask from its editor's thread while a render is publishing. The clock is shared by the voice and the editor, which keeps it until the unit is disposed.
+- **State is set after `AudioUnitInitialize` (8).** Many AUv2 (Apple's SDK among them) rebuild their parameters on initialize, so a `ClassInfo` set before it can be overwritten. It is restored once the unit is initialized, as Logic does; a state that won't parse leaves the plugin at its default, with a warning, as in the other formats.
+- **The idle rule** is `idle.rs`'s `SilenceIdle`, shared by VST3 and AU; the parameter range (plain ↔ normalized) `param_range.rs`'s `ParamRange`, shared by CLAP and AU.
+- **The editor's view goes in through `PluginWindow::embed`,** which sizes the window to the view and follows the view's own resizing at once, inside the view's frame notification, the view kept at the window's corner. The window never sizes the view: hand-testing found Kontakt 8 and Absynth 5 running away on their resize handle (a trail of blank space, at worst a bare title bar) while the content view's autoresizing grew the view again with each fit, which the editor's `pump` then did a frame late. The factory's `uiViewForAudioUnit:withSize:` is called through `objc_msgSend` with a typed function pointer: the plugin's method encodes the `AudioUnit` argument under its own struct name, which `msg_send!`'s debug check would refuse.
+- **`follow_parameter` is `set_parameter`.** The unit is the processor and the editor's model at once, so a recorded move that reached the sound is set again on the main thread for the editor to see; the knobs' own listener is left out of the notification, so it never comes back as a gesture.
+- **AUv3 components are skipped in the listing** (`kAudioComponentFlag_IsV3AudioUnit`) until phase 2.
+
 ## Open questions
 
 - **Hide duplicates?** Listing every copy lengthens the Plugins list for vendors that ship all three. Decision 11 orders them; showing only the first and loading the others on purpose is a later change to the browser, if the list gets in the way.
-- **The format number** for projects with no AU track (decision 4).
+- **The workgroup** (decision 14): plumbing the device's workgroup from the engine's mixer to the voices, for an AU that renders on threads of its own (Changes while building).
 - **`aumf` instruments.** Some instruments register as music effects (`aumf`: audio in, MIDI in). Stev hosts instruments only; whether to list `aumf` too is left until one is wanted.
 - **AUv3 parameter addresses** are 64-bit; the C API's bridge gives them 32-bit IDs. Whether every AUv3 the author uses keeps its IDs stable across a save and reopen needs checking in phase 2.
 - **The cost of out of process.** Every block of an out-of-process AU is a round trip to another process; how much load that adds at small buffers is measured in phase 2.

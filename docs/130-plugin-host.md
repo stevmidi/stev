@@ -14,8 +14,8 @@ one `load` function.
 
 | Trait | Thread | Implemented by |
 |---|---|---|
-| `voice::InstrumentVoice` (`Send`) | audio callback / `WorkerPool` worker | `clap::ClapVoice` |
-| `editor::InstrumentEditor` (`!Send`) | eframe main thread | `clap::ClapEditor` |
+| `voice::InstrumentVoice` (`Send`) | audio callback / `WorkerPool` worker | `clap::ClapVoice`, `au::AuVoice`, `vst3::Vst3Voice` |
+| `editor::InstrumentEditor` (`!Send`) | eframe main thread | `clap::ClapEditor`, `au::AuEditor`, `vst3::Vst3Editor` |
 
 `InstrumentVoice` is `queue_midi` / `render_block` / `sample` / `clear_events`
 plus `mix()` / `mix_mut()`, which expose the `VoiceMix` the mixer owns on every
@@ -28,12 +28,14 @@ place — `load_instrument` in `mod.rs`, which dispatches to that format's `load
 and gets back a `LoadedInstrument` (the boxed voice + boxed editor pair).
 Everything downstream works through the traits. `PluginFormat` also carries the
 format's bundle extension and install roots, which is all the shared catalog
-walk needs.
+walk needs; an AU has neither (`bundle_extension` is `None`), being listed from
+the system's registry (§ Audio Units).
 
-Both `clap/` and `vst3/` are fully hosted; see `180-vst3-host.md` for what VST3
-does differently. Neither format required a change
-to the mixer, and the VST3 editor reuses `window.rs` and `editor_keys.rs`
-unchanged — everything in this file's layer has held across both formats.
+`clap/`, `au/` and `vst3/` are fully hosted, listed in that order (`680`
+decision 11); see `180-vst3-host.md` for what VST3 does differently and
+§ Audio Units for AU. No format required a change to the mixer, and the VST3
+and AU editors reuse `window.rs` and `editor_keys.rs` — everything in this
+file's layer has held across all three formats.
 
 **Design note - one mixer, not one per format.** A second `AudioSource` per
 format was considered and rejected: it would duplicate the pending-event
@@ -370,15 +372,17 @@ methods take a track's position and look the slot up in its `tracks` mirror
 | `catalog.rs` | `PluginFormat` (label - which is also its `Audio/Plug-Ins` subdirectory - and bundle extension), `ALL_FORMATS`, `PluginCatalogEntry { format, bundle_path, plugin_id, name }`, `ScanFailure { kind, detail }` and `ScanFailureKind` (crashed, hung, threw, would not load: why a bundle's scan failed, shared by the formats, `660`), `FailedPlugin { format, bundle_path, failure }` (a failed bundle as the browser lists it, named by its file stem), `PluginCatalog { entries, failures }` (what a scan found, each list sorted by name ignoring case, then format), `CatalogScan` (`Launch` or `Rescan`), `installed_bundles` (the shared depth-capped bundle walk over the install roots - what each format's scan calls), `scan_catalog` (runs every format's scan and reports the merged catalog **once per format** at launch — VST3 is slow enough that waiting for it would hide the CLAP plugins too — and once at the end for a rescan, so the browser keeps its old list meanwhile; `merge_scans` takes the scans as functions so each only starts after the previous one's delivery), `available_bundles_hint`. Runs on the background `"plugin-catalog-scan"` thread, result held in `Display::plugin_catalog`. Unit-tested. |
 | `export.rs` | The audio export's tap (§ Audio export): `ExportTap` (the mixer's half: takes the sequencer's `ExportMark`s and resolves them with `scheduled_frame`, `begin_block` / `tap` (or `tap_silence`) / `end_block` push each exported slot's raw samples and the gained mix, for an offline block only, waiting for room in a ring instead of dropping), `export_span` (the part of a block inside the export), `ExportShared` (the `ended` export id and silent-slots atomics the writer reads, the `begun` id the render sets with its first step, and the `given_up` id either side sets), `tap_missing` (silence for a slot with no voice, reported), `export_tap` (builds the tap and one ring per slot plus the mix, about a second of stereo each, at start-up). Unit-tested with a fake voice. |
 | `export_writer.rs` | The `"audio-export"` thread: `start_export_writer`, `ExportWriter::write` (one `WavWriter` per stem plus `Mix.wav`, the engine asked to render the run offline, the rings drained every 5 ms until the mixer has ended that export's id, then `SequencerCommand::AudioExportWritten`), progress into `AudioExportAtomics::written_ms`, `stop_reason` (3 s with nothing from the mixer once the render has begun, 20 s for it to begin, then `ExportShared::give_up`). `ExportRender` is the run as the engine renders it (`audio::OfflineRun`): `advance` sends the `"sequencer"` thread an `ExportStep` and waits for its answer, `is_done` reads the mixer's end. A failed file stops being written but its ring is still drained. It never removes files: a cancelled or stopped run's go in the handler (`event_handlers/audio_export.rs`). Unit-tested: draining across the ring's wrap, a failed write, a written export on disk, an abandoned export's leftovers, `stop_reason`, the render's steps. `offline_tests.rs` (tests only) runs a whole export on one thread, a real `Sequencer` through the engine's offline loop, this mixer and the tap: the length to the sample, Esc. |
-| `guard.rs` | `Thrown`, where a format's C++ shim writes what a plugin threw, and `Thrown::message` (`"<call> threw <type>: <what>"`). The shims (`vst3/guard.cpp`, `clap/guard.cpp`) share `guard.hpp`: the `try` around a call and the description of the throw (§ A plugin that throws). |
+| `idle.rs` | `SilenceIdle`, the observed-silence idle rule for a format with no sleep signal (VST3, AU): sleep after `MIN_SILENT_SAMPLES` of digital silence and the plugin's tail, an infinite tail never, a heartbeat every `HEARTBEAT_SAMPLES` while asleep, a per-track stagger (`180` § Rendering a block). Unit-tested. |
+| `param_range.rs` | `ParamRange`, a parameter's plain range and whether it is stepped, mapping plain <-> the knobs' normalized 0…1 (CLAP, AU). Unit-tested. |
+| `guard.rs` | `Thrown`, where a format's C++ shim writes what a plugin threw, and `Thrown::message` (`"<call> threw <type>: <what>"`). The shims (`vst3/guard.cpp`, `clap/guard.cpp`, `au/guard.cpp`) share `guard.hpp`: the `try` around a call and the description of the throw (§ A plugin that throws). |
 | `ui_wake.rs` | `UiWake` - wakes the reactive UI from the audio thread, which can't take `request_repaint`'s lock: a flag and an `unpark` of the `"plugin-host"` thread, which makes the call. Every CLAP host callback wakes the UI through it, since `request_callback`, `request_resize` and `closed` may come from any thread. Unit-tested. |
 | `shutdown.rs` | `HostShutdown` - app-exit coordination (`requested` + `in_process`), one instance shared by the mixer and the reclaim thread. Unit-tested. |
-| `window.rs` | `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`; positions as `egui::Pos2` in screen coordinates, sizes in points (AppKit scales the view). `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). It is closed by `Drop`, not hidden - there is no `hide`. Format-agnostic. |
+| `window.rs` | `FALLBACK_SIZE`, `editor_title`, `EditorLevel` / `editor_level`, `NATIVE_VIEW`; positions as `egui::Pos2` in screen coordinates, sizes in points (AppKit scales the view). `PluginWindow` - a minimal native `NSWindow` parent for an embedded plugin GUI; `show` (`orderFront:`), `is_visible`, `frame_top_left` / a `top_left` argument to `new` (position carried across a close/reopen), `set_content_size` (anchored at the top-left corner), `take_closed` (the title-bar close button, refused by the `CloseInterceptor` delegate so the editor can tear down first, or the window off screen by any other route while Stev is not hidden); an `EditorWindow`, whose `keyDown:` hands on what the plugin didn't use (`editor_keys`). `embed` / `unembed`: a view the host was handed (an AU's), put in as the content view's child at its corner, the window fitted to it and its own resizes followed at once, inside its frame notification (`FrameObserver`, `fit_to_view`); the content view's autoresizing is off, so the window never sizes the view (with it on, NI's editors ran away, growing and shrinking without end). It is closed by `Drop`, not hidden - there is no `hide`. Format-agnostic. |
 | `editor_keys.rs` | How keys get from an embedded editor to Stev. The queue, `take_editor_keys`, `install_editor_keys`, `wake_ui`; `forward_unused_key` (from `window.rs`'s `keyDown:`) queues a raw `KeyPressed`, read by `take_editor_keys`. The project chords come through the File menu instead (`view/appkit.rs`, `650`). See the module doc and the caveat below. Format-agnostic. |
 
 ### `clap/` - the CLAP format
 
-See also `180-vst3-host.md` for `vst3/`, the second format module.
+See also `180-vst3-host.md` for `vst3/`, and § Audio Units for `au/`.
 
 | File | Responsibility |
 |---|---|
@@ -390,6 +394,50 @@ See also `180-vst3-host.md` for `vst3/`, the second format module.
 | `editor.rs` | `ClapEditor` - owns one `!Send` `PluginInstance` and `impl InstrumentEditor`; `create` (lazy, on first show), `show` / `is_open`, per-frame `pump`, `save_state` (CLAP `state.save` for persistence), `teardown_gui` (GUI `destroy` + window drop + remember its position - used by both `close` and a per-track remove), `deactivate` (after the voice-dropped ack), `reactivate` (deactivate and activate again at a new rate, through `ClapVoice::reactivated`), and the knobs' parameter methods over `EditorParams`. |
 | `params.rs` | How the knobs reach a plugin's parameters (`400` § Phase 3 as built): `ParamRange` (plain <-> normalized), `ParamValues` (every value in force, reading `ParamReport`s as `ParameterGesture`s), `ReportFeed` (the `OutputEventBuffer` `process` writes to), `bridge` -> `EditorParams` / `VoiceParams`, the two rings' ends. Unit-tested: the mapping, the output-event parsing, the bridge. |
 | `voice.rs` | `ClapVoice` - `impl InstrumentVoice`; per-plugin audio state, `new` takes the plugin's `AudioIoLayout` and builds a `PortBuffers` to match (sized with `buffers::channel_total`). `queue_param` and the block's moves and reports go through `VoiceParams`. Also the private `midi_bytes_to_clap_event` (takes a sample offset), `push_note` (a MIDI note -> native events with ids, § Native CLAP notes) and `transport_event` (`BlockTransport` -> CLAP `TransportEvent`). Unit-tested: the event translation (incl. the note-reset burst), the note translation, the transport translation. |
+
+### `au/` - the Audio Unit format
+
+| File | Responsibility |
+|---|---|
+| `mod.rs` | `scan_catalog()` (the registry's instrument AUs, `aumu`) and `load(handle, track, entry, state, activation)`, through `load_component` (the tests' way in). |
+| `component.rs` | `ComponentId` (subtype and manufacturer; `plugin_id` `aumu/<subtype>/<manufacturer>`, a code that isn't four printable characters as `0x…`), `installed()` (AUv3 skipped until `680` phase 2), `find`, the name without its `Manufacturer: ` prefix. |
+| `guard.rs` + `guard.cpp` | The main-thread calls through the C++ `try`: instance new and dispose, initialize and uninitialize, property get/set; `describe_status` (an `OSStatus` as its four-character code where it is one). |
+| `unit.rs` | `AuUnit`, a `Copy` handle on the instance: `activate` (max frames, stereo non-interleaved `f32` out or the unit's own channel count, offline render, a silent input feed, initialize), `deactivate`, the host callbacks, the tail, `save_state` / `restore_state`, `dispose`. |
+| `voice.rs` | `AuVoice` — `impl InstrumentVoice`: queued MIDI through `MusicDeviceMIDIEvent` and parameters through `AudioUnitScheduleParameters`, at their sample offsets, then `AudioUnitRender` into the shared `PortBuffers`; `SilenceIdle`. |
+| `editor.rs` | `AuEditor` — `impl InstrumentEditor`: the unit's lifetime, the Cocoa view (`kAudioUnitProperty_CocoaUI`'s factory) in a `PluginWindow`, the knobs' parameter methods, and the `AUEventListener` on the main run loop that turns the editor's moves into `ParameterGesture`s. |
+| `host_clock.rs` | `HostClock`: each block's `BlockTransport`, published as atomics before the render, and the host callbacks (beat and tempo, musical time, transport state) that read it. |
+| `params.rs` | The global-scope writable parameters: names, defaults and `ParamRange`s. |
+| `state.rs` | A property list to binary plist bytes and back. |
+| `ffi.rs` | What `objc2-audio-toolbox` leaves out: `AUEventListenerCreate`, `AUEventListenerAddEventType`, `AudioUnitScheduleParameters` and their types. |
+| `tests.rs` | Apple's `DLSMusicDevice`, which every Mac has: a note sounds, a silent voice sleeps, state round-trips, a bad state leaves the default, an offline reactivation at another rate, a scheduled parameter. |
+
+## Audio Units
+
+Instrument AUs (`aumu`), AUv2 in process (`680-audio-units.md`, phase 1; AUv3
+and out of process are its phase 2). What AU does differently from CLAP and
+VST3:
+
+- **Listed from the registry, not a bundle walk.** `AudioComponentFindNext`
+  runs no plugin code, so AU has no scan child, no cache and no scan failures:
+  a broken AU fails when it loads. The refresh button lists them again.
+- **No bundle path.** An AU is its component description: `bundle_path` is
+  empty and `plugin_id` is `aumu/<subtype>/<manufacturer>`, which is how a
+  project names it (format 2, `620`).
+- **MIDI as played**, bytes with their sample offsets, as CLAP; no note ids,
+  so a live note and a clip note on one pitch are one note to the plugin.
+- **Idle from observed silence**, as VST3 (`idle.rs`), with the AU's
+  `kAudioUnitProperty_TailTime` (over 60 s counts as infinite).
+- **The transport is asked for**: the plugin calls the host callbacks during
+  its render, answered from the block's `BlockTransport` (`host_clock.rs`).
+- **State is `ClassInfo`**, a property list stored as a binary plist, set just
+  after `AudioUnitInitialize` (many AUs rebuild their parameters there).
+- **One object is both processor and editor model**: a knob sets the
+  parameter on the unit and notifies its other listeners; the plugin's own
+  editor reports moves and gestures through an `AUEventListener` on the main
+  run loop.
+- **Reactivation** is `AudioUnitUninitialize`, the new format, rate and offline
+  flag, `AudioUnitInitialize`, state kept (`480`'s path).
+- **Not yet**: the device workgroup (`680` decision 14, left for later).
 
 ## Channels
 

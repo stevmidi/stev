@@ -1,8 +1,8 @@
 //! Stops a build for any target but macOS, with one line saying why
 //! (`docs/640-macos-only.md` decision 3), rather than a wall of `objc2`
-//! errors. On macOS, compiles the C++ shims that catch an exception a VST3 or
-//! CLAP plugin throws while it loads (`src/core/plugin_host/vst3/guard.rs`,
-//! `src/core/plugin_host/clap/guard.rs`).
+//! errors. On macOS, compiles the C++ shims that catch an exception a VST3,
+//! CLAP or AU plugin throws while it loads (`src/core/plugin_host/vst3/guard.rs`,
+//! `src/core/plugin_host/clap/guard.rs`, `src/core/plugin_host/au/guard.rs`).
 
 fn main() {
     // Without this Cargo reruns the script on any change in the package.
@@ -21,6 +21,7 @@ fn main() {
         "src/core/plugin_host/vst3/guard_test.cpp",
         "src/core/plugin_host/clap/guard.cpp",
         "src/core/plugin_host/clap/guard_test.cpp",
+        "src/core/plugin_host/au/guard.cpp",
     ];
     for header in [
         "src/core/plugin_host/guard.hpp",
@@ -36,4 +37,6 @@ fn main() {
         .std("c++17")
         .files(files)
         .compile("stev_plugin_guard");
+    // The AU shim calls `AudioToolbox` itself.
+    println!("cargo::rustc-link-lib=framework=AudioToolbox");
 }

@@ -169,13 +169,17 @@ pub(crate) enum TrackOutputData {
         /// MIDI channel, 0–15.
         channel: u8,
     },
-    /// A hosted instrument plugin (CLAP or VST3).
+    /// A hosted instrument plugin (CLAP, AU or VST3).
     Instrument {
-        /// Empty when deserialized from a phase-3 project (tag only) or a
-        /// project saved before a plugin was picked — treated as "no plugin".
+        /// The plugin's bundle; empty for an AU, which has none
+        /// (`680-audio-units.md` decision 3). Empty together with
+        /// [`plugin_id`](Self::Instrument::plugin_id) when deserialized
+        /// from a phase-3 project (tag only) or a project saved before a
+        /// plugin was picked — treated as "no plugin".
         #[serde(default)]
         bundle_path: String,
-        /// Plugin id within the bundle.
+        /// Plugin id within the bundle; an AU's whole identity,
+        /// `aumu/<subtype>/<manufacturer>`.
         #[serde(default)]
         plugin_id: String,
         /// Cached display name.
@@ -199,14 +203,16 @@ impl TrackOutputData {
                 plugin_id,
                 display_name,
                 state,
-            } if !bundle_path.is_empty() => TrackOutput::Instrument(InstrumentRef {
-                bundle_path: PathBuf::from(bundle_path),
-                plugin_id,
-                display_name,
-                // A corrupt blob just means "load the plugin at its
-                // default" — never fail the whole project load for it.
-                state: BASE64.decode(state).unwrap_or_default().into(),
-            }),
+            } if !bundle_path.is_empty() || !plugin_id.is_empty() => {
+                TrackOutput::Instrument(InstrumentRef {
+                    bundle_path: PathBuf::from(bundle_path),
+                    plugin_id,
+                    display_name,
+                    // A corrupt blob just means "load the plugin at its
+                    // default" — never fail the whole project load for it.
+                    state: BASE64.decode(state).unwrap_or_default().into(),
+                })
+            }
             // Instrument track with no plugin reference (phase-3 project
             // or saved before a plugin was picked) — fall back to MIDI.
             TrackOutputData::Instrument { .. } => TrackOutput::MidiOut { channel: 0 },

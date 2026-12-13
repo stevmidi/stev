@@ -413,7 +413,9 @@ the CLAP path:
   all, so anything the plugin would have produced on its own (a feedback delay
   whose taps are separated by digital silence) simply never happens.
 
-  Two things therefore decide it together, in `may_sleep`:
+  Two things therefore decide it together, in `may_sleep` (`../idle.rs`'s
+  `SilenceIdle`, the rule shared with AU since `680`, which has no sleep signal
+  either):
 
   - **`getTailSamples`**, the plugin's own answer to "how much longer might I
     still produce output". `kInfiniteTail` (`u32::MAX`) means *never sleep this

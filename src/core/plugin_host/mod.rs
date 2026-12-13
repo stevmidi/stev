@@ -26,7 +26,7 @@
 //! - `test_voice.rs` (tests) — a format-free voice for the mixer's and the
 //!   export tap's tests.
 //!
-//! [`clap`] and [`vst3`] are the formats implemented today. VST3 additionally
+//! [`clap`], [`au`] and [`vst3`] are the formats implemented today. VST3 additionally
 //! needs [`run_if_scan_child`] called at the very top of `main` — its catalog
 //! scan runs out-of-process, and that is how a scan child recognises itself.
 //!
@@ -54,6 +54,7 @@
 //! Plugins are picked in the browser panel; discovery of the installed bundles
 //! is in [`catalog`]. See `docs/130-plugin-host.md`.
 
+mod au;
 mod buffers;
 pub(crate) mod catalog;
 mod clap;
@@ -62,11 +63,13 @@ mod editor_keys;
 mod export;
 mod export_writer;
 mod guard;
+mod idle;
 mod meter;
 mod mixer;
 mod note_ids;
 #[cfg(test)]
 mod offline_tests;
+mod param_range;
 mod shutdown;
 #[cfg(test)]
 mod test_voice;
@@ -505,6 +508,7 @@ pub(crate) fn prepare_instrument(
     let activation = handle.activation();
     let (mut voice, editor) = match entry.format {
         PluginFormat::Clap => clap::load(handle, track, entry, state, activation)?,
+        PluginFormat::Au => au::load(handle, track, entry, state, activation)?,
         PluginFormat::Vst3 => vst3::load(handle, track, entry, state, activation)?,
     };
     // Every format starts from silence, whatever its restored state believes

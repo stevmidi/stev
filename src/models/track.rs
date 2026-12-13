@@ -54,7 +54,8 @@ use crate::models::{
 /// See `130-plugin-host.md`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct InstrumentRef {
-    /// Filesystem path to the `.clap` bundle.
+    /// Filesystem path to the plugin's bundle; empty for an AU, which is
+    /// its `plugin_id` alone (`680-audio-units.md` decision 3).
     pub(crate) bundle_path: PathBuf,
     /// Plugin id within the bundle (a bundle can expose several).
     pub(crate) plugin_id: String,

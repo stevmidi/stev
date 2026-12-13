@@ -4,7 +4,8 @@
 //! Most plugins (u-he, JUCE-based, ...) only support embedded GUIs, not floating
 //! ones, so the host has to provide a parent view. `PluginWindow` is the
 //! smallest thing that works: a plain titled window whose content view is
-//! handed to the plugin (CLAP `gui.set_parent`, VST3 `IPlugView::attached`).
+//! handed to the plugin (CLAP `gui.set_parent`, VST3 `IPlugView::attached`),
+//! or which takes a view the plugin made (an AU's, [`PluginWindow::embed`]).
 //! It must be built and used on the main thread (`NSWindow` is
 //! `MainThreadOnly`): [`PluginWindow::new`] returns `None` off it.
 //! Plugin-initiated resizes (e.g. zooming the editor) are forwarded here via
@@ -32,18 +33,18 @@
 //! AppKit scales the view, so the editors convert nothing.
 
 use core::ffi::c_void;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 
 use egui::{Pos2, pos2};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSEvent, NSFloatingWindowLevel, NSNormalWindowLevel,
-    NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSEvent, NSFloatingWindowLevel, NSNormalWindowLevel, NSView,
+    NSViewFrameDidChangeNotification, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
 
 use crate::core::plugin_host::editor_keys;
 
@@ -146,6 +147,82 @@ impl CloseInterceptor {
     }
 }
 
+/// The window and the embedded view a [`FrameObserver`] keeps together,
+/// weakly: the window owns them both.
+struct FrameIvars {
+    /// The editor window.
+    window: Weak<NSWindow>,
+    /// The plugin's view in it.
+    view: Weak<NSView>,
+}
+
+define_class!(
+    /// Fits the window to an embedded view whenever the view changes its own
+    /// size (an AU editor's zoom or resize handle), at once, inside the
+    /// view's notification: while the plugin tracks the mouse, no UI frame
+    /// runs to do it later.
+    // SAFETY: `NSObject` has no subclassing requirements, and this class
+    // implements no `Drop`.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = FrameIvars]
+    #[name = "StevPluginViewFrameObserver"]
+    struct FrameObserver;
+
+    unsafe impl NSObjectProtocol for FrameObserver {}
+
+    impl FrameObserver {
+        /// `NSViewFrameDidChangeNotification` for the embedded view.
+        #[unsafe(method(frameChanged:))]
+        fn frame_changed(&self, _note: &NSNotification) {
+            let ivars = self.ivars();
+            if let (Some(window), Some(view)) = (ivars.window.load(), ivars.view.load()) {
+                fit_to_view(&window, &view);
+            }
+        }
+    }
+);
+
+impl FrameObserver {
+    /// An observer fitting `window` to `view`.
+    fn new(window: &NSWindow, view: &NSView) -> Retained<Self> {
+        let this = Self::alloc(window.mtm()).set_ivars(FrameIvars {
+            window: Weak::from(window),
+            view: Weak::from(view),
+        });
+        // SAFETY: `init` is `NSObject`'s designated initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// Sizes `window`'s content to `view`, its top-left corner held, and puts
+/// the view at the content's corner: the view the plugin sized is the size
+/// of the window, never the other way round. A no-op when they already
+/// match, which ends the notification the view's own move posts.
+fn fit_to_view(window: &NSWindow, view: &NSView) {
+    let frame = view.frame();
+    if let Some(content) = window.contentView()
+        && content.frame().size != frame.size
+    {
+        let top_left = window.frame();
+        let top_left = NSPoint::new(top_left.origin.x, top_left.origin.y + top_left.size.height);
+        window.setContentSize(frame.size);
+        window.setFrameTopLeftPoint(top_left);
+    }
+    if frame.origin != NSPoint::new(0.0, 0.0) {
+        view.setFrameOrigin(NSPoint::new(0.0, 0.0));
+    }
+}
+
+/// A view the plugin made, embedded in the window, and the observer of its
+/// size.
+struct Embedded {
+    /// The plugin's view.
+    view: Retained<NSView>,
+    /// Registered for the view's frame changes until the view is taken out.
+    observer: Retained<FrameObserver>,
+}
+
 define_class!(
     /// The editor window: a plain `NSWindow` that is also the end of the
     /// responder chain for the plugin's views, so a key the plugin didn't use
@@ -181,6 +258,9 @@ pub(in crate::core::plugin_host) struct PluginWindow {
     /// Last level applied by [`set_level`](Self::set_level), so the per-frame
     /// pump only calls into AppKit when it actually changes.
     level: Cell<EditorLevel>,
+    /// The plugin's own view, when it made one rather than drawing into
+    /// ours ([`embed`](Self::embed)).
+    embedded: RefCell<Option<Embedded>>,
 }
 
 impl PluginWindow {
@@ -233,7 +313,48 @@ impl PluginWindow {
             window,
             close_interceptor,
             level: Cell::new(EditorLevel::Normal),
+            embedded: RefCell::new(None),
         })
+    }
+
+    /// Puts `view`, which the plugin made, in the window's content view and
+    /// sizes the window to it. From then on the window follows the view's
+    /// own size changes at once ([`FrameObserver`]); the view is never sized
+    /// by the window.
+    pub(in crate::core::plugin_host) fn embed(&self, view: Retained<NSView>) {
+        let Some(content) = self.window.contentView() else {
+            return;
+        };
+        // The window never resizes the plugin's view: with the content
+        // view's autoresizing, fitting the window to a view that grew would
+        // grow the view again, and so on without end (NI's editors).
+        content.setAutoresizesSubviews(false);
+        content.addSubview(&view);
+        fit_to_view(&self.window, &view);
+        view.setPostsFrameChangedNotifications(true);
+        let observer = FrameObserver::new(&self.window, &view);
+        // SAFETY: the observer answers `frameChanged:`, taking the
+        // notification; it is removed before it or the view goes (`unembed`).
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                &observer,
+                sel!(frameChanged:),
+                Some(NSViewFrameDidChangeNotification),
+                Some(&view),
+            );
+        }
+        *self.embedded.borrow_mut() = Some(Embedded { view, observer });
+    }
+
+    /// Takes the embedded view out of the window and stops watching it. The
+    /// editor calls it before the plugin lets go of the view; dropping the
+    /// window does it too.
+    pub(in crate::core::plugin_host) fn unembed(&self) {
+        if let Some(Embedded { view, observer }) = self.embedded.borrow_mut().take() {
+            // SAFETY: the observer registered in `embed`.
+            unsafe { NSNotificationCenter::defaultCenter().removeObserver(&observer) };
+            view.removeFromSuperview();
+        }
     }
 
     /// The window's top-left corner in screen coordinates, stashed by the
@@ -324,6 +445,7 @@ impl PluginWindow {
 
 impl Drop for PluginWindow {
     fn drop(&mut self) {
+        self.unembed();
         self.window.setDelegate(None);
         self.window.close();
     }

@@ -3,10 +3,11 @@
 //!
 //! [`scan_catalog`] merges each format's own scan into one [`PluginCatalog`]
 //! sorted by display name: the plugins, and the bundles whose scan failed.
-//! Every format's scan is the same shape — walk the standard install roots
-//! for bundles with the format's extension, then ask each bundle what
-//! plugins it exposes — so the bundle walk lives here, and each format calls
-//! [`installed_bundles`].
+//! The bundle formats' scans are the same shape — walk the standard install
+//! roots for bundles with the format's extension, then ask each bundle what
+//! plugins it exposes — so the bundle walk lives here, and each of them calls
+//! [`installed_bundles`]. AU has no bundles to walk: macOS keeps the list
+//! (`680-audio-units.md` decision 2).
 //!
 //! Scanning loads each bundle's dylib just to read its metadata, so it is not
 //! free: the caller runs it on the `"plugin-catalog-scan"` thread
@@ -18,15 +19,23 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{clap, vst3};
+use super::{au, clap, vst3};
 use crate::core::project::file_stem;
 
 /// A plugin format Stev can host. A track's instrument is one of these.
+///
+/// Declared in the order the browser lists a plugin installed in several
+/// formats (the catalog sorts by name, then format): CLAP, AU, VST3, the
+/// order Stev hosts them best in (`680-audio-units.md` § AU beside CLAP and
+/// VST3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) enum PluginFormat {
     /// CLAP — hosted through `clack-host`. See `130-plugin-host.md`.
     #[default]
     Clap,
+    /// Audio Units — hosted through the `AudioUnit` C API. See
+    /// `680-audio-units.md`.
+    Au,
     /// VST3 — hosted through the raw `vst3` bindings. See `180-vst3-host.md`.
     Vst3,
 }
@@ -36,31 +45,37 @@ impl PluginFormat {
     pub(crate) fn label(self) -> &'static str {
         match self {
             PluginFormat::Clap => "CLAP",
+            PluginFormat::Au => "AU",
             PluginFormat::Vst3 => "VST3",
         }
     }
 
     /// The bundle extension this format's plugins are installed as, without
-    /// the leading dot.
-    fn bundle_extension(self) -> &'static str {
+    /// the leading dot, or `None` for AU, which macOS lists rather than Stev
+    /// finding its bundles.
+    fn bundle_extension(self) -> Option<&'static str> {
         match self {
-            PluginFormat::Clap => "clap",
-            PluginFormat::Vst3 => "vst3",
+            PluginFormat::Clap => Some("clap"),
+            PluginFormat::Au => None,
+            PluginFormat::Vst3 => Some("vst3"),
         }
     }
 }
 
 /// Every plugin format the host can load, for the scans and listings that have
 /// to cover all of them.
-pub(crate) const ALL_FORMATS: [PluginFormat; 2] = [PluginFormat::Clap, PluginFormat::Vst3];
+pub(crate) const ALL_FORMATS: [PluginFormat; 3] =
+    [PluginFormat::Clap, PluginFormat::Au, PluginFormat::Vst3];
 
 /// One selectable plugin: a bundle plus the plugin id within it (a bundle can
 /// expose several — e.g. u-he `Repro-1.clap` exposes `Repro-1` and `Repro-5`).
+/// An AU has no bundle path: its id, `aumu/<subtype>/<manufacturer>`, is the
+/// whole of it (`680-audio-units.md` decision 3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PluginCatalogEntry {
     /// Which format's host loads this plugin.
     pub(crate) format: PluginFormat,
-    /// Path to the plugin bundle.
+    /// Path to the plugin bundle; empty for an AU.
     pub(crate) bundle_path: PathBuf,
     /// Plugin id within the bundle.
     pub(crate) plugin_id: String,
@@ -248,16 +263,15 @@ fn collect_bundles(dir: &Path, extension: &str, depth: u8, out: &mut Vec<PathBuf
     }
 }
 
-/// Every bundle of `format` installed on this machine, deduplicated and sorted.
+/// Every bundle of `format` installed on this machine, deduplicated and
+/// sorted. None for AU, which has no bundles of its own to walk.
 pub(crate) fn installed_bundles(format: PluginFormat) -> Vec<PathBuf> {
+    let Some(extension) = format.bundle_extension() else {
+        return Vec::new();
+    };
     let mut found = Vec::new();
     for root in install_roots(format) {
-        collect_bundles(
-            &root,
-            format.bundle_extension(),
-            BUNDLE_SCAN_DEPTH,
-            &mut found,
-        );
+        collect_bundles(&root, extension, BUNDLE_SCAN_DEPTH, &mut found);
     }
     found.sort();
     found.dedup();
@@ -290,8 +304,13 @@ pub(crate) fn scan_catalog(scan: CatalogScan, deliver: impl FnMut(PluginCatalog)
         // each time.
         vst3::forget_scan_failures();
     }
-    // Cheapest format first, so something reaches the browser quickly.
-    merge_scans(scan, [clap::scan_catalog, vst3::scan_catalog], deliver);
+    // Cheapest formats first, so something reaches the browser quickly: the
+    // AU list is macOS's, read without loading a plugin.
+    merge_scans(
+        scan,
+        [clap::scan_catalog, au::scan_catalog, vst3::scan_catalog],
+        deliver,
+    );
 }
 
 /// Runs each of `scans` in turn, delivering the merged, sorted catalog after
@@ -352,10 +371,31 @@ mod tests {
         // Guards against a copy-pasted arm when another format lands.
         for (i, a) in ALL_FORMATS.iter().enumerate() {
             for b in &ALL_FORMATS[i + 1..] {
-                assert_ne!(a.bundle_extension(), b.bundle_extension());
+                if a.bundle_extension().is_some() {
+                    assert_ne!(a.bundle_extension(), b.bundle_extension());
+                }
                 assert_ne!(a.label(), b.label());
             }
         }
+    }
+
+    #[test]
+    fn a_plugin_in_every_format_lists_clap_then_au_then_vst3() {
+        // `680-audio-units.md` decision 11: the order Stev hosts them best in.
+        let mut catalog = PluginCatalog::default();
+        catalog.merge(PluginCatalog {
+            entries: vec![
+                entry(PluginFormat::Vst3, "Synth"),
+                entry(PluginFormat::Au, "Synth"),
+                entry(PluginFormat::Clap, "Synth"),
+            ],
+            failures: Vec::new(),
+        });
+        let formats: Vec<_> = catalog.entries.iter().map(|e| e.format).collect();
+        assert_eq!(
+            formats,
+            vec![PluginFormat::Clap, PluginFormat::Au, PluginFormat::Vst3]
+        );
     }
 
     thread_local! {

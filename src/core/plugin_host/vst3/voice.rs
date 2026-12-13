@@ -24,9 +24,9 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::kResultOk;
 
-use crate::core::config::MAX_TRACKS;
 use crate::core::midi::message::Midi3;
 use crate::core::plugin_host::buffers::{AudioIoLayout, PortBuffers, channel_total};
+use crate::core::plugin_host::idle::SilenceIdle;
 use crate::core::plugin_host::note_ids::NoteIds;
 use crate::core::plugin_host::transport::BlockTransport;
 use crate::core::plugin_host::voice::{
@@ -62,32 +62,6 @@ const EMPTY_BUS: AudioBusBuffers = AudioBusBuffers {
     },
 };
 
-/// The **floor** on how many consecutive silent samples a voice must produce
-/// before it may sleep, on top of whatever tail the plugin declares.
-///
-/// VST3 has **no `ProcessStatus::Sleep`** — nothing in the API says "I am done
-/// until you send me something" — so idling has to be inferred. Two things
-/// decide it together:
-///
-/// - the plugin's own `getTailSamples`, which is the authoritative answer to
-///   "how much longer might I still produce output", and
-/// - this floor, which stops a voice thrashing in and out of sleep across the
-///   gaps in a busy part.
-///
-/// Roughly a fifth of a second at 48 kHz. It is deliberately *not* the tail
-/// estimate — [`Vst3Voice::tail_samples`] is.
-const MIN_SILENT_SAMPLES: u64 = 10_240;
-
-/// Sleeping samples between heartbeats — one empty `process` call, so a
-/// plugin that advances internal state per call does not freeze mid-way and
-/// finish under the next note. About 85 ms at 48 kHz. See "There is no
-/// `ProcessStatus::Sleep`" in `180-vst3-host.md`.
-const HEARTBEAT_SAMPLES: u64 = 4_096;
-
-/// `getTailSamples`' sentinel for "this never settles" — a plugin with an
-/// infinite reverb or a self-oscillating filter. Such a voice is never slept.
-const INFINITE_TAIL: u32 = u32::MAX;
-
 /// One hosted VST3 instrument: its audio processor plus the reusable buffers
 /// and event list. MIDI is pushed in by the mixer before each block.
 pub(super) struct Vst3Voice {
@@ -111,21 +85,9 @@ pub(super) struct Vst3Voice {
     /// at load; VST3 has no other way to receive a CC. See
     /// [`MidiMap`].
     midi_map: MidiMap,
-    /// Consecutive fully-silent samples produced so far. Counted in samples
-    /// rather than blocks so it can be compared against
-    /// [`tail_samples`](Self::tail_samples) directly, and so a changed buffer
-    /// size does not change the timing.
-    silent_samples: u64,
-    /// Samples slept towards the next heartbeat. See [`HEARTBEAT_SAMPLES`].
-    asleep_samples: u64,
-    /// Where [`asleep_samples`](Self::asleep_samples) restarts on a wake,
-    /// spread by track so voices that fall asleep together (every one, after
-    /// a transport stop) don't all beat in the same block.
-    heartbeat_phase: u64,
-    /// How much output the plugin says it may still produce after its last
-    /// input (`getTailSamples`), and therefore how long it must stay awake
-    /// after falling silent. [`INFINITE_TAIL`] means never sleep.
-    tail_samples: u32,
+    /// When the voice may sleep: VST3 has no `ProcessStatus::Sleep`. See
+    /// [`SilenceIdle`].
+    idle: SilenceIdle,
     /// The mixer-owned render flags and gain ramp.
     mix: VoiceMix,
     /// What `setupProcessing` was last told — fixed until a
@@ -157,10 +119,7 @@ impl Vst3Voice {
             bufs: PortBuffers::new(io, max_frames),
             note_ids: NoteIds::default(),
             midi_map,
-            silent_samples: 0,
-            asleep_samples: 0,
-            heartbeat_phase: 0,
-            tail_samples,
+            idle: SilenceIdle::new(tail_samples),
             mix: VoiceMix::default(),
             setup,
         }
@@ -172,16 +131,14 @@ impl Vst3Voice {
     /// ids and silence count starting afresh.
     pub(super) fn reactivated(&mut self, setup: Activation, tail_samples: u32) {
         self.setup = setup;
-        self.tail_samples = tail_samples;
+        self.idle.set_tail(tail_samples);
         self.note_ids = NoteIds::default();
         self.wake();
     }
 
-    /// Spreads this voice's heartbeats by `track` — see
-    /// [`heartbeat_phase`](Self::heartbeat_phase).
+    /// Spreads this voice's heartbeats by `track` (`SilenceIdle::stagger_for`).
     pub(super) fn staggered_for(mut self, track: usize) -> Self {
-        self.heartbeat_phase = (track % MAX_TRACKS) as u64 * HEARTBEAT_SAMPLES / MAX_TRACKS as u64;
-        self.asleep_samples = self.heartbeat_phase;
+        self.idle.stagger_for(track);
         self
     }
 }
@@ -281,17 +238,12 @@ impl InstrumentVoice for Vst3Voice {
     /// turned in a dual-component plugin's editor, or the rest of a preset
     /// burst `drain_ui` carried over — so they reach the processor without
     /// waiting for the next note. Otherwise a sleeping voice gets its
-    /// [heartbeat](HEARTBEAT_SAMPLES), with the silence count left alone so
-    /// [`update_idle_state`](Self::update_idle_state) decides afresh.
+    /// heartbeat (`SilenceIdle::heartbeat`).
     fn wake_on_request(&mut self, frames: usize) {
         if self.params.ui_pending() {
             self.wake();
-        } else if self.mix.sleeping {
-            self.asleep_samples = self.asleep_samples.saturating_add(frames as u64);
-            if self.asleep_samples >= HEARTBEAT_SAMPLES {
-                self.asleep_samples = 0;
-                self.mix.sleeping = false;
-            }
+        } else {
+            self.idle.heartbeat(&mut self.mix, frames);
         }
     }
 
@@ -309,28 +261,16 @@ impl InstrumentVoice for Vst3Voice {
 }
 
 impl Vst3Voice {
-    /// Brings a sleeping voice back and restarts its silence count, so it
-    /// stays awake at least the floor after whatever woke it.
+    /// Brings a sleeping voice back (`SilenceIdle::wake`).
     fn wake(&mut self) {
-        self.mix.sleeping = false;
-        self.silent_samples = 0;
-        self.asleep_samples = self.heartbeat_phase;
+        self.idle.wake(&mut self.mix);
     }
 
-    /// Decides whether this voice may sleep, from what it just rendered.
-    ///
-    /// Sleeping means `process` is not called again until an event arrives, so
-    /// getting it wrong does not merely waste a block — **any output the plugin
-    /// would have produced on its own is lost.** A feedback delay whose taps are
-    /// separated by digital silence is the shape that would break, which is why
-    /// the plugin's declared tail is respected rather than guessed at.
+    /// Decides whether this voice may sleep, from what it just rendered
+    /// (`SilenceIdle::after_render`).
     fn update_idle_state(&mut self, frames: usize) {
-        if self.bufs.main_output_silent(frames) && self.events.is_empty() {
-            self.silent_samples = self.silent_samples.saturating_add(frames as u64);
-            self.mix.sleeping = may_sleep(self.silent_samples, self.tail_samples);
-        } else {
-            self.silent_samples = 0;
-        }
+        let silent = self.bufs.main_output_silent(frames) && self.events.is_empty();
+        self.idle.after_render(&mut self.mix, silent, frames);
     }
 }
 
@@ -418,20 +358,6 @@ fn process_context(t: &BlockTransport, sample_rate: f64) -> ProcessContext {
     context
 }
 
-/// Whether a voice that has produced `silent_samples` of digital silence may
-/// stop being processed.
-///
-/// It must have been silent for **both** the plugin's declared tail — after
-/// which the plugin itself says nothing more can come — and a floor that stops
-/// it thrashing across short gaps. A plugin declaring an infinite tail never
-/// sleeps.
-fn may_sleep(silent_samples: u64, tail_samples: u32) -> bool {
-    if tail_samples == INFINITE_TAIL {
-        return false;
-    }
-    silent_samples >= MIN_SILENT_SAMPLES.max(u64::from(tail_samples))
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -445,6 +371,8 @@ mod tests {
     use vst3::{Class, ComRef};
 
     use super::*;
+    use crate::core::config::MAX_TRACKS;
+    use crate::core::plugin_host::idle::HEARTBEAT_SAMPLES;
     use crate::core::plugin_host::voice::ProcessMode;
     use crate::core::plugin_host::vst3::params::bridge;
     use crate::core::time::{Meter, PPQN};
@@ -678,32 +606,6 @@ mod tests {
 
         let too_many_channels = AudioIoLayout::new(vec![u16::MAX], vec![2]);
         assert!(check_bus_capacity(&too_many_channels).is_err());
-    }
-
-    #[test]
-    fn a_voice_sleeps_only_after_its_declared_tail_has_passed() {
-        // The floor alone is not enough for a plugin with a long tail: sleeping
-        // early would lose a delay tap that arrives after a silent gap.
-        let long_tail: u32 = 48_000; // one second at 48 kHz
-        assert!(!may_sleep(MIN_SILENT_SAMPLES, long_tail));
-        assert!(!may_sleep(u64::from(long_tail) - 1, long_tail));
-        assert!(may_sleep(u64::from(long_tail), long_tail));
-    }
-
-    #[test]
-    fn a_short_tail_still_waits_out_the_floor() {
-        // Most instruments report no tail at all; without a floor they would
-        // sleep and wake on every gap between notes.
-        assert!(!may_sleep(1, 0));
-        assert!(!may_sleep(MIN_SILENT_SAMPLES - 1, 0));
-        assert!(may_sleep(MIN_SILENT_SAMPLES, 0));
-    }
-
-    #[test]
-    fn an_infinite_tail_never_sleeps() {
-        // A self-oscillating filter or an infinite reverb: the plugin has said
-        // it may produce output at any time, so it must keep being called.
-        assert!(!may_sleep(u64::MAX, INFINITE_TAIL));
     }
 
     #[test]

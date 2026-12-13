@@ -23,6 +23,21 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Added
+
+- Audio Unit instruments (AUv2) on tracks, beside CLAP and VST3: listed in
+  the browser's Plugins category as `AU`, played with every MIDI message as
+  recorded (pitch bend, the mod wheel and the sustain pedal included), saved
+  with the project, exported, their editors opened with `v` and their
+  parameters on the knobs. Apple's own instruments (the DLS synth) are listed
+  too. A plugin sold in several formats is listed once per format, CLAP, AU,
+  then VST3. AUv3 instruments are not hosted yet.
+
+### Changed
+
+- Projects saved by this version need Stev 0.22 or later. An older Stev
+  refuses them, saying which version saved them.
+
 ## [0.21.0] - 2026-12-12
 
 ### Added

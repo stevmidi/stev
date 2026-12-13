@@ -87,6 +87,7 @@ objc2-foundation = { version = "0.3", features = [
     "NSAppleEventDescriptor",
     "NSAppleEventManager",
     "NSArray",
+    "NSBundle",
     "NSError",
     "NSFileManager",
     "NSGeometry",
@@ -106,6 +107,10 @@ raw-window-handle = "0.6"
 # pulls no new crates; declared directly since we call it ourselves.
 objc2-core-foundation = { version = "0.3", default-features = false, features = [
     "CFBundle",
+    "CFData",
+    "CFError",
+    "CFPropertyList",
+    "CFRunLoop",
     "CFString",
     "CFURL",
     "std",
@@ -117,6 +122,26 @@ libc = "0.2.189"
 objc2-core-audio = { version = "0.3", default-features = false, features = [
     "std",
     "AudioHardware",
+] }
+# Audio Unit instrument hosting (`core::plugin_host::au`,
+# `docs/680-audio-units.md`): the `AudioUnit` C API and its buffer and
+# time-stamp types. Already in the tree via cpal, so this pulls no new
+# crates.
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = [
+    "std",
+    "bitflags",
+    "AudioComponent",
+    "AUComponent",
+    "AudioUnitProperties",
+    "AudioUnitUtilities",
+    "MusicDevice",
+    "objc2-core-audio-types",
+    "objc2-core-foundation",
+] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = [
+    "std",
+    "bitflags",
+    "CoreAudioBaseTypes",
 ] }
 
 [build-dependencies]
