@@ -5,10 +5,6 @@
 //!   thread may call, the audio thread included, so they never reach a
 //!   release log.
 //! - **gui** — floating-window lifecycle callbacks (`closed`, resize requests).
-//!   A resize asked for on the main thread is carried out before
-//!   `request_resize` returns, through the embedded editor's window found in
-//!   a main-thread list (`EDITOR_WINDOWS`); one from another thread waits for
-//!   the next frame.
 //! - **timer** — the plugin registers periodic timers that the UI thread ticks
 //!   from [`ClapEditor::pump`](crate::core::plugin_host::InstrumentEditor::pump).
 //! - **state** — the plugin flags unsaved changes (`mark_dirty`), which the
@@ -52,13 +48,11 @@ use crate::core::plugin_host::ui_wake::UiWake;
 use crate::core::plugin_host::window::PluginWindow;
 
 thread_local! {
-    /// Each open embedded editor's window, by the address of its instance's
-    /// [`ClapHostShared`], so a `request_resize` made on the main thread can
-    /// resize the window before it returns. Kept on the main thread rather
-    /// than in the shared handler, which may be dropped on the audio thread:
-    /// a `Weak` let go there would touch the `Rc`'s counts from two threads.
-    /// Filled and emptied by [`ClapHostShared::attach_window`] and
-    /// [`ClapHostShared::detach_window`].
+    /// Each embedded editor's window, by the address of its instance's
+    /// [`ClapHostShared`], for `request_resize`. Here rather than in the
+    /// shared handler, which may be dropped on the audio thread: a `Weak` let
+    /// go there would touch the `Rc`'s counts from two threads. A closed
+    /// editor's entry goes dead and is pruned at the next attach.
     static EDITOR_WINDOWS: RefCell<Vec<(usize, Weak<PluginWindow>)>> =
         const { RefCell::new(Vec::new()) };
     /// Set while a resize is carried out on the spot, so one the plugin asks
@@ -100,8 +94,7 @@ pub(crate) struct ClapHostShared {
     /// Companion to `gui_closed`: whether the plugin also destroyed the GUI.
     gui_destroyed: AtomicBool,
     /// Set by [`HostGuiImpl::request_resize`] when it can't resize the window
-    /// there and then (another thread, no window yet, or a request from
-    /// inside a resize); drained by
+    /// there and then; drained by
     /// [`take_resize_request`](Self::take_resize_request). Only meaningful for
     /// an **embedded** GUI (a floating one owns its own OS window and resizes
     /// it directly) — `ClapEditor::pump` discards it when there is no parent
@@ -198,20 +191,14 @@ impl ClapHostShared {
     }
 
     /// Lets [`request_resize`](HostGuiImpl::request_resize) resize `window`
-    /// on the spot. Main thread only, as the window is.
+    /// on the spot, until the editor lets go of it. Main thread only, as the
+    /// window is.
     pub(super) fn attach_window(&self, window: &Rc<PluginWindow>) {
         let key = self.window_key();
         EDITOR_WINDOWS.with_borrow_mut(|windows| {
-            windows.retain(|(k, _)| *k != key);
+            windows.retain(|(k, w)| *k != key && w.strong_count() > 0);
             windows.push((key, Rc::downgrade(window)));
         });
-    }
-
-    /// Undoes [`attach_window`](Self::attach_window). Main thread only. Quiet
-    /// if the thread's storage is already gone (the editor dropped at exit).
-    pub(super) fn detach_window(&self) {
-        let key = self.window_key();
-        let _ = EDITOR_WINDOWS.try_with(|windows| windows.borrow_mut().retain(|(k, _)| *k != key));
     }
 
     /// The attached window, if it is still open. Main thread only.
@@ -306,7 +293,7 @@ impl HostGuiImpl for ClapHostShared {
     // directly), but accepted the same way regardless — `pump` discards the
     // request when there's no `PluginWindow` to resize.
     fn request_resize(&self, new_size: GuiSize) -> Result<(), HostError> {
-        if MainThreadMarker::new().is_some()
+        if self.is_main_thread()
             && !RESIZING.get()
             && let Some(window) = self.attached_window()
         {

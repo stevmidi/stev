@@ -1204,10 +1204,11 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
   the mouse draws at its new size at once (applied a frame later, Vital's
   CLAP editor flickered over grey, #62). The shared handler can't hold the
   window (it may be dropped on the audio thread, and an `Rc` is the main
-  thread's), so the editor attaches its `Rc<PluginWindow>` to a main-thread
-  list, `EDITOR_WINDOWS`, keyed by the shared handler's address
-  (`attach_window` on create, `detach_window` on teardown and drop), which
-  `request_resize` looks up. Any other request — from another thread (the
+  thread's), so the editor attaches a `Weak` of its `Rc<PluginWindow>` to a
+  main-thread list, `EDITOR_WINDOWS`, keyed by the shared handler's address
+  (`attach_window`, which prunes closed editors' dead entries), which
+  `request_resize` looks up. A size the window already has is a no-op
+  (`resize_content`). Any other request — from another thread (the
   spec allows it), before the window exists, or from inside a resize under
   way (`RESIZING`) — stashes the size (`resize_pending`/`resize_width`/
   `resize_height`, the atomics-plus-`wake_ui`-plus-drain-in-`pump` pattern of

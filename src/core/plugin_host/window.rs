@@ -10,8 +10,8 @@
 //! `MainThreadOnly`): [`PluginWindow::new`] returns `None` off it.
 //! Plugin-initiated resizes (e.g. zooming the editor) are forwarded here via
 //! `set_content_size` when the plugin asks for one — from inside CLAP's
-//! `request_resize` on the main thread (else the CLAP editor's `pump` on the
-//! next frame), from inside VST3's `IPlugFrame::resizeView`.
+//! `request_resize` or VST3's `IPlugFrame::resizeView` (`130` § the embedded
+//! editor window).
 //! The other direction is left out by decision (issue #8): the window has no
 //! resizable frame, so its edge can't be dragged. A plugin that resizes offers
 //! its own grip or zoom setting, which comes through the path above, and a
@@ -203,8 +203,15 @@ fn top_left_of(window: &NSWindow) -> NSPoint {
 }
 
 /// Sizes `window`'s content to `size`, its top-left corner held (see
-/// [`PluginWindow::set_content_size`]).
+/// [`PluginWindow::set_content_size`]). A no-op when it is that size
+/// already, as a plugin following the mouse often asks for.
 fn resize_content(window: &NSWindow, size: NSSize) {
+    if window
+        .contentView()
+        .is_some_and(|content| content.frame().size == size)
+    {
+        return;
+    }
     let top_left = top_left_of(window);
     window.setContentSize(size);
     window.setFrameTopLeftPoint(top_left);
@@ -216,11 +223,7 @@ fn resize_content(window: &NSWindow, size: NSSize) {
 /// match, which ends the notification the view's own move posts.
 fn fit_to_view(window: &NSWindow, view: &NSView) {
     let frame = view.frame();
-    if let Some(content) = window.contentView()
-        && content.frame().size != frame.size
-    {
-        resize_content(window, frame.size);
-    }
+    resize_content(window, frame.size);
     if frame.origin != NSPoint::new(0.0, 0.0) {
         view.setFrameOrigin(NSPoint::new(0.0, 0.0));
     }

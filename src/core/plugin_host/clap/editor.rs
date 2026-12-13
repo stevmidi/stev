@@ -54,9 +54,8 @@ pub(crate) struct ClapEditor {
     /// Whether the editor window is currently shown.
     visible: bool,
     /// `Some` only for an embedded editor — the native window the plugin's view
-    /// is parented into. Must outlive `gui.destroy`. Shared, weakly, only with
-    /// the host's main-thread window list, so `request_resize` can resize it
-    /// on the spot ([`attach_window`](super::host::ClapHostShared::attach_window)).
+    /// is parented into. Must outlive `gui.destroy`. Shared weakly with
+    /// `request_resize` ([`attach_window`](super::host::ClapHostShared::attach_window)).
     window: Option<Rc<PluginWindow>>,
     /// Screen position of the embedded editor window at its last teardown, so
     /// the next open reopens it in place instead of re-centering. `None` until
@@ -133,9 +132,7 @@ impl InstrumentEditor for ClapEditor {
         }
         self.created = false;
         self.visible = false;
-        if self.window.take().is_some() {
-            self.instance.access_shared_handler(|s| s.detach_window());
-        }
+        self.window = None;
     }
 
     /// Captures the plugin's current CLAP `state` blob (active preset / knob
@@ -419,9 +416,6 @@ impl Drop for ClapEditor {
         {
             let plugin = self.instance.plugin_handle();
             gui.destroy(&plugin);
-        }
-        if self.window.is_some() {
-            self.instance.access_shared_handler(|s| s.detach_window());
         }
     }
 }
