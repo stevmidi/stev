@@ -49,23 +49,13 @@ impl PluginFormat {
             PluginFormat::Vst3 => "VST3",
         }
     }
-
-    /// The bundle extension this format's plugins are installed as, without
-    /// the leading dot, or `None` for AU, which macOS lists rather than Stev
-    /// finding its bundles.
-    fn bundle_extension(self) -> Option<&'static str> {
-        match self {
-            PluginFormat::Clap => Some("clap"),
-            PluginFormat::Au => None,
-            PluginFormat::Vst3 => Some("vst3"),
-        }
-    }
 }
 
-/// Every plugin format the host can load, for the scans and listings that have
-/// to cover all of them.
-pub(crate) const ALL_FORMATS: [PluginFormat; 3] =
-    [PluginFormat::Clap, PluginFormat::Au, PluginFormat::Vst3];
+/// The formats whose plugins are bundles Stev finds itself, with each one's
+/// bundle extension (without the dot). AU is not one: macOS lists them
+/// (`680-audio-units.md` decision 2).
+pub(crate) const BUNDLE_FORMATS: [(PluginFormat, &str); 2] =
+    [(PluginFormat::Clap, "clap"), (PluginFormat::Vst3, "vst3")];
 
 /// One selectable plugin: a bundle plus the plugin id within it (a bundle can
 /// expose several — e.g. u-he `Repro-1.clap` exposes `Repro-1` and `Repro-5`).
@@ -263,12 +253,9 @@ fn collect_bundles(dir: &Path, extension: &str, depth: u8, out: &mut Vec<PathBuf
     }
 }
 
-/// Every bundle of `format` installed on this machine, deduplicated and
-/// sorted. None for AU, which has no bundles of its own to walk.
-pub(crate) fn installed_bundles(format: PluginFormat) -> Vec<PathBuf> {
-    let Some(extension) = format.bundle_extension() else {
-        return Vec::new();
-    };
+/// Every bundle of `format`, named by its `extension` (one of
+/// [`BUNDLE_FORMATS`]), installed on this machine, deduplicated and sorted.
+pub(crate) fn installed_bundles(format: PluginFormat, extension: &str) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for root in install_roots(format) {
         collect_bundles(&root, extension, BUNDLE_SCAN_DEPTH, &mut found);
@@ -336,8 +323,8 @@ fn merge_scans<const N: usize>(
 /// appended to a load error so a wrong bundle path is easy to diagnose.
 pub(crate) fn available_bundles_hint() -> String {
     let mut lines = String::new();
-    for format in ALL_FORMATS {
-        for path in installed_bundles(format) {
+    for (format, extension) in BUNDLE_FORMATS {
+        for path in installed_bundles(format, extension) {
             lines.push_str(&format!("\n  {}", path.display()));
         }
     }
@@ -369,14 +356,14 @@ mod tests {
     #[test]
     fn every_format_has_a_distinct_extension_and_label() {
         // Guards against a copy-pasted arm when another format lands.
-        for (i, a) in ALL_FORMATS.iter().enumerate() {
-            for b in &ALL_FORMATS[i + 1..] {
-                if a.bundle_extension().is_some() {
-                    assert_ne!(a.bundle_extension(), b.bundle_extension());
-                }
+        let all = [PluginFormat::Clap, PluginFormat::Au, PluginFormat::Vst3];
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
                 assert_ne!(a.label(), b.label());
             }
         }
+        let [(_, clap), (_, vst3)] = BUNDLE_FORMATS;
+        assert_ne!(clap, vst3);
     }
 
     #[test]

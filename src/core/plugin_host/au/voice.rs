@@ -20,6 +20,7 @@ use objc2_core_audio_types::{
     SMPTETimeType,
 };
 
+use crate::core::audio::MAX_FRAMES;
 use crate::core::midi::message::Midi3;
 use crate::core::plugin_host::buffers::{AudioIoLayout, PortBuffers};
 use crate::core::plugin_host::idle::SilenceIdle;
@@ -45,6 +46,15 @@ struct BufferList {
     buffers: [AudioBuffer; MAX_CHANNELS],
 }
 
+/// Buffers for one main output of `channels`, for blocks of up to
+/// `MAX_FRAMES`.
+fn output_buffers(channels: usize) -> PortBuffers {
+    PortBuffers::new(
+        &AudioIoLayout::new(Vec::new(), vec![channels as u16]),
+        MAX_FRAMES,
+    )
+}
+
 /// One hosted AU instrument: the unit it renders, its buffers and the
 /// block's queued events.
 pub(super) struct AuVoice {
@@ -65,18 +75,17 @@ pub(super) struct AuVoice {
     idle: SilenceIdle,
     /// The mixer-owned render flags and gain ramp.
     mix: VoiceMix,
-    /// What the unit was activated for: its rate goes to the clock.
-    activation: Activation,
+    /// The rate the unit was activated at, for the clock.
+    sample_rate: f64,
 }
 
 impl AuVoice {
-    /// A voice rendering `unit`'s `channels` main-output channels, in blocks
-    /// of up to `max_frames`.
+    /// A voice rendering `unit`'s `channels` main-output channels at
+    /// `activation`'s rate.
     pub(super) fn new(
         unit: AuUnit,
         clock: Arc<HostClock>,
         channels: usize,
-        max_frames: usize,
         ranges: Ranges,
         tail_samples: u32,
         activation: Activation,
@@ -84,16 +93,13 @@ impl AuVoice {
         Self {
             unit,
             clock,
-            bufs: PortBuffers::new(
-                &AudioIoLayout::new(Vec::new(), vec![channels as u16]),
-                max_frames,
-            ),
+            bufs: output_buffers(channels),
             midi: Vec::with_capacity(EVENT_CAPACITY),
             params: Vec::with_capacity(EVENT_CAPACITY),
             ranges,
             idle: SilenceIdle::new(tail_samples),
             mix: VoiceMix::default(),
-            activation,
+            sample_rate: activation.sample_rate,
         }
     }
 
@@ -109,14 +115,10 @@ impl AuVoice {
         &mut self,
         activation: Activation,
         channels: usize,
-        max_frames: usize,
         tail_samples: u32,
     ) {
-        self.activation = activation;
-        self.bufs = PortBuffers::new(
-            &AudioIoLayout::new(Vec::new(), vec![channels as u16]),
-            max_frames,
-        );
+        self.sample_rate = activation.sample_rate;
+        self.bufs = output_buffers(channels);
         self.idle.set_tail(tail_samples);
         self.idle.wake(&mut self.mix);
     }
@@ -171,7 +173,7 @@ impl InstrumentVoice for AuVoice {
 
     fn render_block(&mut self, frames: usize, steady: u64, transport: &BlockTransport) -> bool {
         self.bufs.prepare_outputs(frames);
-        self.clock.publish(transport, self.activation.sample_rate);
+        self.clock.publish(transport, self.sample_rate);
         self.dispatch_events();
 
         let Some(main) = self.bufs.outputs.first_mut() else {

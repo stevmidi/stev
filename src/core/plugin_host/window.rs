@@ -195,6 +195,20 @@ impl FrameObserver {
     }
 }
 
+/// `window`'s top-left corner, in screen coordinates as AppKit reads them.
+fn top_left_of(window: &NSWindow) -> NSPoint {
+    let frame = window.frame();
+    NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height)
+}
+
+/// Sizes `window`'s content to `size`, its top-left corner held (see
+/// [`PluginWindow::set_content_size`]).
+fn resize_content(window: &NSWindow, size: NSSize) {
+    let top_left = top_left_of(window);
+    window.setContentSize(size);
+    window.setFrameTopLeftPoint(top_left);
+}
+
 /// Sizes `window`'s content to `view`, its top-left corner held, and puts
 /// the view at the content's corner: the view the plugin sized is the size
 /// of the window, never the other way round. A no-op when they already
@@ -204,10 +218,7 @@ fn fit_to_view(window: &NSWindow, view: &NSView) {
     if let Some(content) = window.contentView()
         && content.frame().size != frame.size
     {
-        let top_left = window.frame();
-        let top_left = NSPoint::new(top_left.origin.x, top_left.origin.y + top_left.size.height);
-        window.setContentSize(frame.size);
-        window.setFrameTopLeftPoint(top_left);
+        resize_content(window, frame.size);
     }
     if frame.origin != NSPoint::new(0.0, 0.0) {
         view.setFrameOrigin(NSPoint::new(0.0, 0.0));
@@ -363,14 +374,8 @@ impl PluginWindow {
     /// may come back at a different size, and it is the title bar the user
     /// positioned.
     pub(in crate::core::plugin_host) fn frame_top_left(&self) -> Pos2 {
-        let top_left = self.frame_top_left_point();
+        let top_left = top_left_of(&self.window);
         pos2(top_left.x as f32, top_left.y as f32)
-    }
-
-    /// [`frame_top_left`](Self::frame_top_left) as AppKit reads it.
-    fn frame_top_left_point(&self) -> NSPoint {
-        let frame = self.window.frame();
-        NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height)
     }
 
     /// Raw `NSView*` of the window's content view, to parent the plugin's view
@@ -390,9 +395,7 @@ impl PluginWindow {
     /// walking up the screen — and so restoring a remembered position before
     /// the plugin's post-parent size arrives stays exact.
     pub(in crate::core::plugin_host) fn set_content_size(&self, width: f64, height: f64) {
-        let top_left = self.frame_top_left_point();
-        self.window.setContentSize(NSSize::new(width, height));
-        self.window.setFrameTopLeftPoint(top_left);
+        resize_content(&self.window, NSSize::new(width, height));
     }
 
     /// Puts the window at `level` (see [`EditorLevel`]). Cheap to call every

@@ -100,7 +100,6 @@ fn load_component(
         unit,
         Arc::clone(&clock),
         channels,
-        MAX_FRAMES,
         params::ranges(&params),
         tail,
         activation,

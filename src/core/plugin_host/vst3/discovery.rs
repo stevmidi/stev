@@ -77,7 +77,7 @@ struct ClassInfo {
 /// Sorting across formats is the shared
 /// [`scan_catalog`](crate::core::plugin_host::catalog::scan_catalog)'s job.
 pub(super) fn scan_catalog() -> PluginCatalog {
-    let bundles = installed_bundles(PluginFormat::Vst3);
+    let bundles = installed_bundles(PluginFormat::Vst3, "vst3");
     let mut cache = ScanCache::load();
     cache.retain_installed(&bundles);
 

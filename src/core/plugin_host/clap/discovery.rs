@@ -74,7 +74,7 @@ pub(super) fn scan_catalog() -> PluginCatalog {
         failures.push(FailedPlugin::new(PluginFormat::Clap, bundle, failure));
     };
     let mut entries = Vec::new();
-    for bundle in installed_bundles(PluginFormat::Clap) {
+    for bundle in installed_bundles(PluginFormat::Clap, "clap") {
         let entry = match cached_entry(&bundle) {
             Ok(entry) => entry,
             Err(failure) => {

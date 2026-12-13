@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -57,12 +58,13 @@ use super::voice::AuVoice;
 /// it.
 const NOTIFICATION_INTERVAL: f32 = 0.01;
 
-/// What the listener's callback writes into: everything the plugin's editor
-/// reported, for [`take_parameter_gestures`](InstrumentEditor::take_parameter_gestures).
-struct Gestures {
-    /// The unit, to read a parameter's value as a turn begins.
+/// The unit's parameters as the knobs see them, shared by the editor and
+/// its listener's callback, which writes what the plugin's editor reported
+/// for [`take_parameter_gestures`](InstrumentEditor::take_parameter_gestures).
+struct Params {
+    /// The unit, to read a parameter's value.
     unit: AuUnit,
-    /// Every parameter's range, to normalize a reported value.
+    /// Every parameter's range, to normalize a value.
     ranges: HashMap<ParamId, ParamRange>,
     /// The reports since the last take, oldest first.
     queue: Mutex<Vec<ParameterGesture>>,
@@ -70,7 +72,7 @@ struct Gestures {
     repaint: Arc<OnceLock<egui::Context>>,
 }
 
-impl Gestures {
+impl Params {
     /// Parameter `id`'s value in force, normalized.
     fn value(&self, id: ParamId) -> Option<f64> {
         let range = self.ranges.get(&id)?;
@@ -88,24 +90,24 @@ impl Gestures {
     }
 }
 
-/// The listener, and the [`Gestures`] its callback writes into.
+/// The listener, and the [`Params`] its callback writes into.
 struct Listener {
     /// The `AUEventListenerRef`.
     raw: AUParameterListenerRef,
     /// The callback's user data, alive until the listener is disposed.
-    gestures: Box<Gestures>,
+    params: Rc<Params>,
 }
 
 impl Listener {
-    /// A listener for every parameter in `ranges` and for preset changes, on
-    /// the main run loop. `None` when the unit's events can't be listened
+    /// A listener for every parameter in `params` and for preset changes,
+    /// on the main run loop. `None` when the unit's events can't be listened
     /// to: the knobs then don't follow its editor.
-    fn new(gestures: Gestures) -> Option<Self> {
-        let gestures = Box::new(gestures);
-        let ref_con: *const Gestures = &*gestures;
+    fn new(params: &Rc<Params>) -> Option<Self> {
+        let params = Rc::clone(params);
+        let ref_con = Rc::as_ptr(&params);
         let run_loop = CFRunLoop::main()?;
         // SAFETY: the main run loop on the main thread; `ref_con` stays
-        // alive in `gestures` until `AUListenerDispose`.
+        // alive in `params` until `AUListenerDispose`.
         let mut raw: AUParameterListenerRef = std::ptr::null_mut();
         let status = unsafe {
             AUEventListenerCreate(
@@ -125,7 +127,7 @@ impl Listener {
             );
             return None;
         }
-        let unit = gestures.unit.raw();
+        let unit = params.unit.raw();
         let add = |event_type, id| {
             let event = AudioUnitEvent {
                 event_type,
@@ -134,7 +136,7 @@ impl Listener {
             // SAFETY: the live listener; `event` is a local copied in.
             unsafe { AUEventListenerAddEventType(raw, std::ptr::null_mut(), &event) };
         };
-        for &id in gestures.ranges.keys() {
+        for &id in params.ranges.keys() {
             for event_type in [EVENT_VALUE_CHANGE, EVENT_BEGIN_GESTURE, EVENT_END_GESTURE] {
                 add(event_type, id);
             }
@@ -145,14 +147,14 @@ impl Listener {
         ] {
             add(EVENT_PROPERTY_CHANGE, property);
         }
-        Some(Self { raw, gestures })
+        Some(Self { raw, params })
     }
 
     /// Tells the unit's other listeners — its editor — that parameter `id`
     /// moved, leaving this one out: a move Stev made is never reported
     /// back as a gesture.
     fn notify(&self, id: ParamId) {
-        let mut parameter = global(self.gestures.unit.raw(), id);
+        let mut parameter = global(self.params.unit.raw(), id);
         // SAFETY: the live listener and unit; `parameter` is a local.
         unsafe {
             AUParameterListenerNotify(
@@ -167,7 +169,7 @@ impl Listener {
 impl Drop for Listener {
     fn drop(&mut self) {
         // SAFETY: the listener made in `new`, disposed once; its callbacks
-        // stop before `gestures` is dropped after this.
+        // stop before `params` is dropped after this.
         unsafe { AUListenerDispose(self.raw) };
     }
 }
@@ -182,21 +184,21 @@ unsafe extern "C-unwind" fn on_event(
 ) {
     // SAFETY: the listener hands back the user data it was given, alive
     // until it is disposed, and an event valid for the call.
-    let (gestures, event) = unsafe { (&*ref_con.cast::<Gestures>(), &*event) };
+    let (params, event) = unsafe { (&*ref_con.cast::<Params>(), &*event) };
     let id = event.argument.mParameterID;
     let gesture = match event.event_type {
         EVENT_VALUE_CHANGE => {
-            let Some(range) = gestures.ranges.get(&id) else {
+            let Some(range) = params.ranges.get(&id) else {
                 return;
             };
             ParameterGesture::Move(id, range.normalized(f64::from(value)), monotonic_nanos())
         }
-        EVENT_BEGIN_GESTURE => ParameterGesture::Begin(id, gestures.value(id), monotonic_nanos()),
+        EVENT_BEGIN_GESTURE => ParameterGesture::Begin(id, params.value(id), monotonic_nanos()),
         EVENT_END_GESTURE => ParameterGesture::End(id),
         EVENT_PROPERTY_CHANGE => ParameterGesture::ValuesChanged,
         _ => return,
     };
-    gestures.push(gesture);
+    params.push(gesture);
 }
 
 /// Parameter `id` in the global scope of `unit`.
@@ -240,8 +242,9 @@ pub(super) struct AuEditor {
     window_top_left: Option<Pos2>,
     /// Every parameter's name and default, by ID.
     parameters: HashMap<ParamId, ParameterInfo>,
-    /// Every parameter's range, by ID.
-    ranges: HashMap<ParamId, ParamRange>,
+    /// Every parameter's range and the gestures reported, shared with the
+    /// listener.
+    params: Rc<Params>,
     /// The listener for the plugin's own parameter moves.
     listener: Option<Listener>,
     /// Set once the unit is disposed, so `deactivate` and `Drop` don't do
@@ -261,21 +264,25 @@ impl AuEditor {
         params: HashMap<ParamId, AuParam>,
         repaint: Arc<OnceLock<egui::Context>>,
     ) -> Self {
-        let ranges: HashMap<_, _> = params.iter().map(|(id, p)| (*id, p.range)).collect();
-        let listener = Listener::new(Gestures {
+        let (parameters, ranges) = params
+            .into_iter()
+            .map(|(id, p)| ((id, p.info), (id, p.range)))
+            .unzip();
+        let params = Rc::new(Params {
             unit,
-            ranges: ranges.clone(),
+            ranges,
             queue: Mutex::new(Vec::new()),
             repaint,
         });
+        let listener = Listener::new(&params);
         Self {
             unit,
             _clock: clock,
             title: editor_title(plugin_name, track),
             window: None,
             window_top_left: None,
-            parameters: params.into_iter().map(|(id, p)| (id, p.info)).collect(),
-            ranges,
+            parameters,
+            params,
             listener,
             finished: false,
         }
@@ -371,7 +378,7 @@ impl InstrumentEditor for AuEditor {
         self.unit.deactivate()?;
         let channels = self.unit.activate(activation, MAX_FRAMES as u32)?;
         let tail = self.unit.tail_samples(activation.sample_rate);
-        voice.reactivated(activation, channels, MAX_FRAMES, tail);
+        voice.reactivated(activation, channels, tail);
         Ok(voice)
     }
 
@@ -396,15 +403,14 @@ impl InstrumentEditor for AuEditor {
     }
 
     fn parameter_value(&self, id: ParamId) -> Option<f64> {
-        let range = self.ranges.get(&id)?;
-        read_parameter(self.unit, id).map(|plain| range.normalized(f64::from(plain)))
+        self.params.value(id)
     }
 
     /// Sets the parameter on the unit, which is the processor and the
     /// editor's model at once, then tells its editor, leaving the knobs'
     /// own listener out.
     fn set_parameter(&mut self, id: ParamId, value: f64) {
-        let Some(range) = self.ranges.get(&id) else {
+        let Some(range) = self.params.ranges.get(&id) else {
             return;
         };
         // SAFETY: the live unit.
@@ -431,9 +437,9 @@ impl InstrumentEditor for AuEditor {
     }
 
     fn take_parameter_gestures(&mut self) -> Vec<ParameterGesture> {
-        self.listener
-            .as_ref()
-            .and_then(|listener| listener.gestures.queue.lock().ok())
+        self.params
+            .queue
+            .lock()
             .map(|mut queue| std::mem::take(&mut *queue))
             .unwrap_or_default()
     }

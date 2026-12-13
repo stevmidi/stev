@@ -93,14 +93,14 @@ pub(super) struct Installed {
 /// Every AUv2 instrument the registry lists. AUv3 instruments are left out
 /// until they can be loaded (`680-audio-units.md` decision 15).
 pub(super) fn installed() -> Vec<Installed> {
-    let mut wanted = AudioComponentDescription {
-        componentType: kAudioUnitType_MusicDevice,
-        componentSubType: 0,
-        componentManufacturer: 0,
-        componentFlags: 0,
-        componentFlagsMask: 0,
-    };
+    // Zero subtype and manufacturer match any.
+    let mut wanted = ComponentId {
+        subtype: 0,
+        manufacturer: 0,
+    }
+    .description();
     let mut found = Vec::new();
+    let mut v3 = 0;
     let mut component: AudioComponent = null_mut();
     loop {
         // SAFETY: `wanted` is a local description; `component` is null or the
@@ -113,14 +113,14 @@ pub(super) fn installed() -> Vec<Installed> {
         let Some(description) = (unsafe { description_of(component) }) else {
             continue;
         };
-        // SAFETY: as above.
-        let name = unsafe { name_of(component) }.unwrap_or_default();
         if AudioComponentFlags(description.componentFlags)
             .contains(AudioComponentFlags::IsV3AudioUnit)
         {
-            info!("au: leaving out '{name}': AUv3 is not hosted yet");
+            v3 += 1;
             continue;
         }
+        // SAFETY: as above.
+        let name = unsafe { name_of(component) }.unwrap_or_default();
         found.push(Installed {
             id: ComponentId {
                 subtype: description.componentSubType,
@@ -128,6 +128,9 @@ pub(super) fn installed() -> Vec<Installed> {
             },
             name: short_name(&name).to_owned(),
         });
+    }
+    if v3 > 0 {
+        info!("au: leaving out {v3} AUv3 instruments: AUv3 is not hosted yet");
     }
     found
 }
