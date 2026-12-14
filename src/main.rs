@@ -353,7 +353,7 @@ fn main() {
             install_editor_keys(repaint_ctx.clone());
             // ⌘Q closes the window rather than terminating, so quitting goes
             // through the unsaved-changes check, About opens the About tab,
-            // and the File menu goes in (`view::appkit`).
+            // and the File, View, Window and Help menus go in (`view::appkit`).
             wire_app_menu(cc);
             // The plugin catalog scan starts here, for the same reason, and it
             // is not optional: a VST3 `bundleEntry` starts the plugin's real

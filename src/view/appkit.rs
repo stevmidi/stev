@@ -99,9 +99,9 @@ thread_local! {
     /// (main thread) The `.stev` Finder last asked to open, until `Display`
     /// takes it. A later one replaces it.
     static OPEN_DOCUMENT: RefCell<Option<PathBuf>> = RefCell::default();
-    /// (main thread) The File and View menus' command items, in the order
-    /// built; an item's tag is its index here ([`command_item_chosen`]).
-    static COMMAND_ITEMS: RefCell<Vec<CommandItem>> = RefCell::default();
+    /// (main thread) The File and View menus' items, in the order built; an
+    /// item's tag is its index here ([`menu_item_chosen`]).
+    static MENU_ITEMS: RefCell<Vec<MenuItem>> = RefCell::default();
 }
 
 /// What an app-menu item asked for, taken by `Display` each frame
@@ -339,8 +339,7 @@ fn new_item(
     }
 }
 
-/// A [`new_item`] whose key equivalent is `chord` ([`key_equivalent`]),
-/// or none when the chord can't be one.
+/// A [`new_item`] whose key equivalent is `chord` ([`key_equivalent`]).
 fn chord_item(
     delegate: &AnyObject,
     title: &str,
@@ -356,9 +355,10 @@ fn chord_item(
 /// Gives `item` the key equivalent `chord` ([`key_equivalent`]), or takes
 /// its key equivalent away for `None` or a chord that can't be one.
 fn set_shortcut(item: &NSMenuItem, chord: Option<Chord>) {
-    let (key, mask) = chord
-        .and_then(key_equivalent)
-        .unwrap_or((String::new(), NSEventModifierFlags::empty()));
+    let (key, mask) = match chord.and_then(key_equivalent) {
+        Some((key, mask)) => (key.encode_utf8(&mut [0; 4]).to_owned(), mask),
+        None => (String::new(), NSEventModifierFlags::empty()),
+    };
     item.setKeyEquivalent(&NSString::from_str(&key));
     item.setKeyEquivalentModifierMask(mask);
 }
@@ -406,8 +406,7 @@ enum MenuEntry {
     Separator,
 }
 
-/// The File menu's items, in order. A fixed item's tag is its index here,
-/// which [`fixed_item_chosen`] reads back. See `700-menu-expansion.md`.
+/// The File menu's items, in order. See `700-menu-expansion.md`.
 const FILE_ITEMS: [MenuEntry; 9] = [
     MenuEntry::Fixed("New", NEW_PROJECT),
     MenuEntry::Command("New Project Folder", Action::NewProjectFolder),
@@ -427,11 +426,11 @@ const VIEW_ITEMS: [MenuEntry; 2] = [
     MenuEntry::Command("Dock or Maximize Clip Panel", Action::ToggleClipPanelSize),
 ];
 
-/// A command's menu item ([`MenuEntry::Command`]), with the chord its key
-/// equivalent shows, kept to compare with the keymap.
-struct CommandItem {
-    /// The command the item runs.
-    action: Action,
+/// A File or View item, with the chord its key equivalent shows, kept to
+/// compare with the keymap and to hand on when the item is chosen.
+struct MenuItem {
+    /// The command the item runs, `None` for a fixed chord's item.
+    action: Option<Action>,
     /// The item.
     item: Retained<NSMenuItem>,
     /// The chord its key equivalent is, if it has one ([`menu_shortcut`]).
@@ -443,46 +442,47 @@ struct CommandItem {
 /// own), or the function key's. `None` for a key a US layout types only
 /// with ⇧ (`+`, `?`), whose key equivalent would ask for a ⇧ the chord
 /// doesn't hold, and for keys a menu can't show.
-fn key_character(key: Key) -> Option<String> {
+fn key_character(key: Key) -> Option<char> {
     let named = match key {
-        Key::Space => " ",
-        Key::Comma => ",",
-        Key::Period => ".",
-        Key::Slash => "/",
-        Key::Backslash => "\\",
-        Key::Semicolon => ";",
-        Key::Quote => "'",
-        Key::OpenBracket => "[",
-        Key::CloseBracket => "]",
-        Key::Minus => "-",
-        Key::Equals => "=",
-        Key::Backtick => "`",
+        Key::Space => ' ',
+        Key::Comma => ',',
+        Key::Period => '.',
+        Key::Slash => '/',
+        Key::Backslash => '\\',
+        Key::Semicolon => ';',
+        Key::Quote => '\'',
+        Key::OpenBracket => '[',
+        Key::CloseBracket => ']',
+        Key::Minus => '-',
+        Key::Equals => '=',
+        Key::Backtick => '`',
         // NSBackspaceCharacter: the Mac's delete key.
-        Key::Backspace => "\u{8}",
+        Key::Backspace => '\u{8}',
         // NSDeleteFunctionKey: forward delete.
-        Key::Delete => "\u{f728}",
-        _ => "",
+        Key::Delete => '\u{f728}',
+        _ => {
+            let name = key.name();
+            let mut chars = name.chars();
+            if let (Some(c), None) = (chars.next(), chars.next())
+                && c.is_ascii_alphanumeric()
+            {
+                return Some(c.to_ascii_lowercase());
+            }
+            // F1–F20: NSF1FunctionKey onwards.
+            let number: u32 = name.strip_prefix('F')?.parse().ok()?;
+            return (1..=20)
+                .contains(&number)
+                .then(|| char::from_u32(0xF703 + number))
+                .flatten();
+        }
     };
-    if !named.is_empty() {
-        return Some(named.to_owned());
-    }
-    let name = key.name();
-    if name.len() == 1 && name.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return Some(name.to_lowercase());
-    }
-    // F1–F20: NSF1FunctionKey onwards.
-    let number: u32 = name.strip_prefix('F')?.parse().ok()?;
-    (1..=20)
-        .contains(&number)
-        .then(|| char::from_u32(0xF704 + number - 1))
-        .flatten()
-        .map(String::from)
+    Some(named)
 }
 
 /// `chord` as a menu item's key equivalent: its key's character
 /// ([`key_character`]) and the modifier mask; `None` when the key has no
 /// character a menu can show.
-fn key_equivalent(chord: Chord) -> Option<(String, NSEventModifierFlags)> {
+fn key_equivalent(chord: Chord) -> Option<(char, NSEventModifierFlags)> {
     let key = key_character(chord.key)?;
     let mut mask = NSEventModifierFlags::empty();
     for (held, flag) in [
@@ -506,7 +506,7 @@ fn menu_shortcut(chords: &[Chord]) -> Option<Chord> {
     chords
         .iter()
         .copied()
-        .find(|&chord| (chord.command || chord.ctrl) && key_equivalent(chord).is_some())
+        .find(|&chord| (chord.command || chord.ctrl) && key_character(chord.key).is_some())
 }
 
 /// Sets each command item's key equivalent to its action's chord in
@@ -514,21 +514,24 @@ fn menu_shortcut(chords: &[Chord]) -> Option<Chord> {
 /// changed. `Display` calls it every frame, so a rebind, a reset or the
 /// settings load reaches the menu with no flag at the rebind sites.
 pub(crate) fn sync_menu_shortcuts(keymap: &Keymap) {
-    COMMAND_ITEMS.with(|items| {
-        for command in items.borrow_mut().iter_mut() {
-            let shortcut = menu_shortcut(keymap.chords(command.action));
-            if shortcut != command.shortcut {
-                command.shortcut = shortcut;
-                set_shortcut(&command.item, shortcut);
+    MENU_ITEMS.with(|items| {
+        for entry in items.borrow_mut().iter_mut() {
+            let Some(action) = entry.action else {
+                continue;
+            };
+            let shortcut = menu_shortcut(keymap.chords(action));
+            if shortcut != entry.shortcut {
+                entry.shortcut = shortcut;
+                set_shortcut(&entry.item, shortcut);
             }
         }
     });
 }
 
-/// A submenu titled `title` holding `entries`: a fixed item with its
-/// chord, tagged with its index ([`fixed_item_chosen`]); a command item with
-/// no key equivalent until [`sync_menu_shortcuts`], tagged with its index
-/// in [`COMMAND_ITEMS`] ([`command_item_chosen`]).
+/// A submenu titled `title` holding `entries`, each item registered in
+/// [`MENU_ITEMS`] and tagged with its index there ([`menu_item_chosen`]): a
+/// fixed item with its chord, a command item with no key equivalent until
+/// [`sync_menu_shortcuts`].
 fn entries_menu(
     delegate: &AnyObject,
     title: &str,
@@ -536,28 +539,26 @@ fn entries_menu(
     mtm: MainThreadMarker,
 ) -> Retained<NSMenu> {
     let menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(title));
-    for (tag, entry) in (0..).zip(entries) {
-        let item = match *entry {
-            MenuEntry::Separator => NSMenuItem::separatorItem(mtm),
-            MenuEntry::Fixed(title, chord) => {
-                let item = chord_item(delegate, title, sel!(stevFixedItem:), chord, mtm);
-                item.setTag(tag);
-                item
+    for entry in entries {
+        let (title, action, shortcut) = match *entry {
+            MenuEntry::Separator => {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+                continue;
             }
-            MenuEntry::Command(title, action) => {
-                let item = new_item(delegate, title, sel!(stevCommandItem:), "", mtm);
-                COMMAND_ITEMS.with(|items| {
-                    let mut items = items.borrow_mut();
-                    item.setTag(isize::try_from(items.len()).unwrap_or(isize::MAX));
-                    items.push(CommandItem {
-                        action,
-                        item: item.clone(),
-                        shortcut: None,
-                    });
-                });
-                item
-            }
+            MenuEntry::Fixed(title, chord) => (title, None, Some(chord)),
+            MenuEntry::Command(title, action) => (title, Some(action), None),
         };
+        let item = new_item(delegate, title, sel!(stevMenuItem:), "", mtm);
+        set_shortcut(&item, shortcut);
+        MENU_ITEMS.with(|items| {
+            let mut items = items.borrow_mut();
+            item.setTag(items.len().try_into().unwrap_or(isize::MAX));
+            items.push(MenuItem {
+                action,
+                item: item.clone(),
+                shortcut,
+            });
+        });
         menu.addItem(&item);
     }
     menu
@@ -569,8 +570,7 @@ fn entries_menu(
 /// whether it acts, as it does for the key typed; a command with no chord
 /// to hand on is run as itself ([`AppMenuRequest::Action`]).
 fn add_file_and_view_menus(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker) {
-    add_action_method(delegate, sel!(stevFixedItem:), fixed_item_chosen);
-    add_action_method(delegate, sel!(stevCommandItem:), command_item_chosen);
+    add_action_method(delegate, sel!(stevMenuItem:), menu_item_chosen);
     let at = 1.min(menu_bar.numberOfItems());
     let file_menu = entries_menu(delegate, "File", &FILE_ITEMS, mtm);
     add_submenu(menu_bar, &file_menu, at, mtm);
@@ -580,7 +580,7 @@ fn add_file_and_view_menus(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThr
 
 /// Adds the Window menu at the end of the menu bar, with its one item,
 /// Plugin Editor, on [`PLUGIN_EDITOR`] (`⌘P`). Never greyed out, like the
-/// File items.
+/// File and View items.
 fn add_window_menu(delegate: &AnyObject, menu_bar: &NSMenu, mtm: MainThreadMarker) {
     add_action_method(delegate, sel!(stevPluginEditor:), plugin_editor_chosen);
     let window_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Window"));
@@ -702,47 +702,27 @@ fn chosen_by_key() -> Option<Press> {
     })
 }
 
-/// A fixed item's action ([`MenuEntry::Fixed`]): hands on the chord of the
-/// item that sent it, found by its tag in [`FILE_ITEMS`]. A held key's
-/// repeats are dropped.
-extern "C-unwind" fn fixed_item_chosen(_this: &AnyObject, _cmd: Sel, sender: Option<&AnyObject>) {
+/// Every File and View item's action ([`entries_menu`]): hands on the chord
+/// the item shows, chosen by that key or clicked, so the input chain decides
+/// as for the key typed; a command clicked with no chord shown (unbound, or
+/// only on a plain key) is run as itself (`700-menu-expansion.md` decisions
+/// 5 and 6). A held key's repeats are dropped.
+extern "C-unwind" fn menu_item_chosen(_this: &AnyObject, _cmd: Sel, sender: Option<&AnyObject>) {
     if chosen_by_key() == Some(Press::Repeat) {
         return;
     }
-    let chord = menu_tag(sender)
-        .and_then(|tag| FILE_ITEMS.get(tag))
-        .and_then(|entry| match *entry {
-            MenuEntry::Fixed(_, chord) => Some(chord),
-            _ => None,
-        });
-    if let Some(chord) = chord {
-        send_app_menu_request(AppMenuRequest::Key(chord));
-    }
-}
-
-/// A command item's action ([`MenuEntry::Command`]): hands on the chord its
-/// key equivalent shows, chosen by that key or clicked, so the input chain
-/// decides as for the key typed; clicked with no chord shown (the command
-/// unbound, or only on a plain key), runs the command itself
-/// (`700-menu-expansion.md` decisions 5 and 6). A held key's repeats are
-/// dropped.
-extern "C-unwind" fn command_item_chosen(_this: &AnyObject, _cmd: Sel, sender: Option<&AnyObject>) {
-    if chosen_by_key() == Some(Press::Repeat) {
-        return;
-    }
-    let Some(tag) = menu_tag(sender) else {
-        return;
-    };
-    let chosen = COMMAND_ITEMS.with(|items| {
-        items
-            .borrow()
-            .get(tag)
-            .map(|command| (command.action, command.shortcut))
+    let request = menu_tag(sender).and_then(|tag| {
+        MENU_ITEMS.with(|items| {
+            let items = items.borrow();
+            let entry = items.get(tag)?;
+            entry
+                .shortcut
+                .map(AppMenuRequest::Key)
+                .or(entry.action.map(AppMenuRequest::Action))
+        })
     });
-    match chosen {
-        Some((_, Some(chord))) => send_app_menu_request(AppMenuRequest::Key(chord)),
-        Some((action, None)) => send_app_menu_request(AppMenuRequest::Action(action)),
-        None => {}
+    if let Some(request) = request {
+        send_app_menu_request(request);
     }
 }
 
@@ -869,9 +849,9 @@ mod tests {
         assert_eq!(
             equivalents,
             [
-                ("n".to_owned(), cmd),
-                ("s".to_owned(), cmd),
-                ("s".to_owned(), cmd | NSEventModifierFlags::Shift),
+                ('n', cmd),
+                ('s', cmd),
+                ('s', cmd | NSEventModifierFlags::Shift),
             ]
         );
     }
@@ -884,11 +864,11 @@ mod tests {
         let cmd = NSEventModifierFlags::Command;
         assert_eq!(
             shown(Action::ExportAudio),
-            Some(("r".to_owned(), cmd | NSEventModifierFlags::Shift))
+            Some(('r', cmd | NSEventModifierFlags::Shift))
         );
         assert_eq!(
             shown(Action::ToggleBrowser),
-            Some(("b".to_owned(), cmd | NSEventModifierFlags::Option))
+            Some(('b', cmd | NSEventModifierFlags::Option))
         );
     }
 
@@ -907,12 +887,12 @@ mod tests {
     /// function keys to AppKit's; a key typed only with ⇧ to none.
     #[test]
     fn key_characters() {
-        assert_eq!(key_character(Key::A).as_deref(), Some("a"));
-        assert_eq!(key_character(Key::Num7).as_deref(), Some("7"));
-        assert_eq!(key_character(Key::Comma).as_deref(), Some(","));
-        assert_eq!(key_character(Key::Backspace).as_deref(), Some("\u{8}"));
-        assert_eq!(key_character(Key::F1).as_deref(), Some("\u{f704}"));
-        assert_eq!(key_character(Key::F20).as_deref(), Some("\u{f717}"));
+        assert_eq!(key_character(Key::A), Some('a'));
+        assert_eq!(key_character(Key::Num7), Some('7'));
+        assert_eq!(key_character(Key::Comma), Some(','));
+        assert_eq!(key_character(Key::Backspace), Some('\u{8}'));
+        assert_eq!(key_character(Key::F1), Some('\u{f704}'));
+        assert_eq!(key_character(Key::F20), Some('\u{f717}'));
         assert_eq!(key_character(Key::Plus), None);
         assert_eq!(key_character(Key::ArrowUp), None);
     }

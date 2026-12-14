@@ -225,6 +225,8 @@ impl Display {
                 return;
             }
             AppMenuRequest::Action(action) => {
+                // No Settings exception here: a field or dialog may not
+                // consume an `InputEvent::Action`, so the gate is this one.
                 if !self.keyboard_taken() {
                     self.menu_action = Some(action);
                 }
