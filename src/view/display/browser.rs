@@ -807,31 +807,23 @@ fn push_project_rows(
 }
 
 /// The row to select in place of `rows[idx]` once it is gone, as list views
-/// do after a delete: the next row at its depth under the same parent, else
-/// the previous one, else the parent itself, the first of them that is still
-/// listed. `None` for a row with no parent (a category) or an index past the
-/// rows.
+/// do after a delete: the next row with the same parent
+/// ([`BrowserItem::parent`], the row Left steps out to), else the previous
+/// one, else the parent itself, the first of them that is still `listed`.
+/// The categories count as siblings of each other.
 fn group_neighbour(
     rows: &[BrowserRow],
     idx: usize,
     listed: impl Fn(&BrowserItem) -> bool,
-) -> Option<&BrowserItem> {
-    let depth = rows.get(idx)?.depth;
-    // The rows of the same parent run on while the depth stays at or below
-    // the gone row's; a shallower row is the parent (above) or the next
-    // group (below).
-    let in_group = |row: &&BrowserRow| row.depth >= depth;
-    let sibling = |row: &&BrowserRow| row.depth == depth && listed(&row.item);
-    let after = rows[idx + 1..].iter().take_while(in_group).find(sibling);
-    let before = || rows[..idx].iter().rev().take_while(in_group).find(sibling);
-    let parent = || {
-        rows[..idx]
-            .iter()
-            .rev()
-            .find(|row| row.depth < depth)
-            .filter(|row| listed(&row.item))
-    };
-    after.or_else(before).or_else(parent).map(|row| &row.item)
+) -> Option<BrowserItem> {
+    let parent = rows[idx].item.parent();
+    let sibling = |row: &&BrowserRow| row.item.parent() == parent && listed(&row.item);
+    rows[idx + 1..]
+        .iter()
+        .find(sibling)
+        .or_else(|| rows[..idx].iter().rev().find(sibling))
+        .map(|row| row.item.clone())
+        .or_else(|| parent.filter(|item| listed(item)))
 }
 
 impl BrowserTree {
@@ -840,12 +832,11 @@ impl BrowserTree {
     /// own group ([`relist`](Self::relist)), so a delete lands on the next
     /// row, or the one above when it was the last.
     pub(super) fn reload(&mut self, disk: DiskListing) {
-        let old_index = self.selected_index();
         self.disk = disk;
         self.expanded
             .retain(|name| self.disk.folder_projects(name).is_some());
         self.delete_armed = None;
-        self.relist(old_index);
+        self.relist();
     }
 
     /// Replaces the Plugins category's contents (`None`: no category),
@@ -854,9 +845,8 @@ impl BrowserTree {
         if self.plugins == plugins {
             return;
         }
-        let old_index = self.selected_index();
         self.plugins = plugins;
-        self.relist(old_index);
+        self.relist();
     }
 
     /// Rebuilds the rows after what they list changed. A selected item that
@@ -864,29 +854,24 @@ impl BrowserTree {
     /// vendor folder renamed by a plugin the scan added, and the plugins in
     /// it, [`BrowserItem::is_same_entry`]); else it hands the selection to a
     /// neighbour in its own group ([`group_neighbour`]), so a delete never
-    /// lands in the next category; else to the row now at `old_index`
-    /// (clamped).
-    fn relist(&mut self, old_index: Option<usize>) {
+    /// lands in the next category; else (its parent gone with it) to the row
+    /// now at its old index (clamped).
+    fn relist(&mut self) {
         let old_rows = std::mem::take(&mut self.rows);
         self.rebuild_rows();
         let Some(selected) = self.selected.as_ref().filter(|sel| !self.is_listed(sel)) else {
             return;
         };
-        let last = self.rows.len().saturating_sub(1);
-        let same_entry = self
+        let old_index = old_rows.iter().position(|row| &row.item == selected);
+        self.selected = self
             .rows
             .iter()
             .find(|row| row.item.is_same_entry(selected))
-            .map(|row| row.item.clone());
-        self.selected = same_entry
+            .map(|row| row.item.clone())
+            .or_else(|| group_neighbour(&old_rows, old_index?, |item| self.is_listed(item)))
             .or_else(|| {
-                let idx = old_index?;
-                group_neighbour(&old_rows, idx, |item| self.is_listed(item)).cloned()
-            })
-            .or_else(|| {
-                old_index
-                    .and_then(|idx| self.rows.get(idx.min(last)))
-                    .map(|row| row.item.clone())
+                let row = self.rows.get(old_index?).or(self.rows.last())?;
+                Some(row.item.clone())
             });
     }
 
