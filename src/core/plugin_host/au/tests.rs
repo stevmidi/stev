@@ -3,7 +3,7 @@
 //! (`680-audio-units.md` § Phase 1). Loaded, played, saved and restored,
 //! reactivated, and torn down in the order the host uses.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::core::plugin_host::editor::InstrumentEditor;
 use crate::core::plugin_host::transport::TransportState;
@@ -24,6 +24,15 @@ fn dls() -> ComponentId {
         subtype: u32::from_be_bytes(*b"dls "),
         manufacturer: u32::from_be_bytes(*b"appl"),
     }
+}
+
+/// Holds the other tests here off the synth until the returned guard drops.
+/// The app makes and disposes units on the main thread only; instances made
+/// side by side on the test harness's threads segfaulted on the CI runner.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static SYNTH: Mutex<()> = Mutex::new(());
+    // A failed test must not fail the rest with it.
+    SYNTH.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The DLS synth loaded for `activation`, with `state`.
@@ -79,6 +88,7 @@ fn play_a_note(voice: &mut AuVoice) -> f32 {
 
 #[test]
 fn a_note_sounds() {
+    let _synth = one_at_a_time();
     let (mut voice, editor) = load(Activation::realtime(48_000.0), None);
     let peak = play_a_note(&mut voice);
     assert!(peak > 0.001, "silent: peak {peak}");
@@ -87,6 +97,7 @@ fn a_note_sounds() {
 
 #[test]
 fn a_silent_voice_falls_asleep() {
+    let _synth = one_at_a_time();
     let (mut voice, editor) = load(Activation::realtime(48_000.0), None);
     let mut start = 0;
     // About two seconds of nothing played: past the floor and the synth's tail.
@@ -99,6 +110,7 @@ fn a_silent_voice_falls_asleep() {
 
 #[test]
 fn the_state_saves_and_restores_a_parameter() {
+    let _synth = one_at_a_time();
     let (voice, mut editor) = load(Activation::realtime(48_000.0), None);
     let id = *editor_parameter_ids(&editor)
         .first()
@@ -117,6 +129,7 @@ fn the_state_saves_and_restores_a_parameter() {
 
 #[test]
 fn following_a_played_move_leaves_the_sound_alone() {
+    let _synth = one_at_a_time();
     // The scheduled move already set it on its sample; the UI's follow,
     // a frame late, must not put an older value over it.
     let (voice, mut editor) = load(Activation::realtime(48_000.0), None);
@@ -130,6 +143,7 @@ fn following_a_played_move_leaves_the_sound_alone() {
 
 #[test]
 fn a_state_that_isnt_one_leaves_the_plugin_at_its_default() {
+    let _synth = one_at_a_time();
     let (mut voice, editor) = load(Activation::realtime(48_000.0), Some(b"not a plist"));
     assert!(play_a_note(&mut voice) > 0.001);
     unload(voice, editor);
@@ -137,6 +151,7 @@ fn a_state_that_isnt_one_leaves_the_plugin_at_its_default() {
 
 #[test]
 fn a_reactivation_renders_at_the_new_rate_and_mode() {
+    let _synth = one_at_a_time();
     let (voice, mut editor) = load(Activation::realtime(48_000.0), None);
     let offline = Activation {
         sample_rate: 44_100.0,
@@ -156,6 +171,7 @@ fn a_reactivation_renders_at_the_new_rate_and_mode() {
 
 #[test]
 fn a_parameter_is_scheduled_without_failing_the_render() {
+    let _synth = one_at_a_time();
     let (mut voice, editor) = load(Activation::realtime(48_000.0), None);
     let id = *editor_parameter_ids(&editor).first().unwrap();
     voice.queue_param(id, 0.5, 100);
@@ -167,6 +183,7 @@ fn a_parameter_is_scheduled_without_failing_the_render() {
 
 #[test]
 fn every_parameter_has_a_name_and_a_default_in_range() {
+    let _synth = one_at_a_time();
     let (voice, editor) = load(Activation::realtime(48_000.0), None);
     for id in editor_parameter_ids(&editor) {
         let info = editor.parameter_info(id).unwrap();
