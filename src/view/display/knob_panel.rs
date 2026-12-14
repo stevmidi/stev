@@ -516,7 +516,9 @@ impl Display {
         {
             return None;
         }
-        self.knob_panel_rect().map(knob_layout)
+        let mut grid = self.pane_rects().knob_grid?;
+        grid.max.x -= Self::TRACK_COLUMN_GRID_GAP_X;
+        Some(knob_layout(grid))
     }
 
     /// The line the panel shows instead of knobs, when the selected track's

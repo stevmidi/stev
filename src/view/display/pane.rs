@@ -124,6 +124,11 @@ pub(super) struct PaneRects {
     /// pane, but a focus of its own, as the track-header column is
     /// (`KeyFocus::KnobPanel`).
     pub(super) knobs: Option<Rect>,
+    /// Where the knobs are laid out: the top of [`knobs`](Self::knobs), as
+    /// tall as the column is docked. Maximized, the knobs keep their docked
+    /// spacing at the top of the taller column rather than spreading down
+    /// it.
+    pub(super) knob_grid: Option<Rect>,
 }
 
 impl PaneRects {
@@ -169,7 +174,7 @@ pub(super) fn pane_rects(lane_area: Rect, layout: PaneLayout, knob_column_w: f32
         PaneLayout::ArrangerOnly => (Some(lane_area), None),
         PaneLayout::ClipOnly => (None, Some(lane_area)),
         PaneLayout::Docked => {
-            let clip_h = (lane_area.height() * DOCKED_CLIP_FRACTION).round();
+            let clip_h = docked_clip_h(lane_area);
             let clip_top = lane_area.max.y - clip_h;
             let mut arranger = lane_area;
             arranger.max.y = clip_top - PANE_GAP_Y;
@@ -186,11 +191,21 @@ pub(super) fn pane_rects(lane_area: Rect, layout: PaneLayout, knob_column_w: f32
         clip.min.x = knobs_right;
         (clip, knobs)
     });
+    let knobs = split.map(|(_, knobs)| knobs);
     PaneRects {
         arranger,
         clip: split.map(|(clip, _)| clip),
-        knobs: split.map(|(_, knobs)| knobs),
+        knobs,
+        knob_grid: knobs.map(|mut grid| {
+            grid.max.y = grid.max.y.min(grid.min.y + docked_clip_h(lane_area));
+            grid
+        }),
     }
+}
+
+/// The docked clip view's height in `lane_area`.
+fn docked_clip_h(lane_area: Rect) -> f32 {
+    (lane_area.height() * DOCKED_CLIP_FRACTION).round()
 }
 
 /// A frozen per-frame value (`RenderState::clip_frame_*`) as `pane` may
@@ -407,5 +422,23 @@ mod tests {
         assert_eq!(clip.get(Pane::Arranger), None);
         assert_eq!(clip.knobs.unwrap().y_range(), lane_area().y_range());
         assert_eq!(clip.knobs.unwrap().width(), KNOBS_W);
+    }
+
+    /// Maximized, the knobs keep their docked spacing at the top of the
+    /// column instead of spreading down the whole lane area.
+    #[test]
+    fn the_knob_grid_is_as_tall_as_docked_in_every_layout() {
+        let docked = pane_rects(lane_area(), PaneLayout::Docked, KNOBS_W);
+        assert_eq!(docked.knob_grid, docked.knobs);
+
+        let maximized = pane_rects(lane_area(), PaneLayout::ClipOnly, KNOBS_W);
+        let grid = maximized.knob_grid.unwrap();
+        let knobs = maximized.knobs.unwrap();
+        assert_eq!(grid.min, knobs.min);
+        assert_eq!(grid.width(), knobs.width());
+        assert_eq!(grid.height(), docked.knobs.unwrap().height());
+
+        let arranger = pane_rects(lane_area(), PaneLayout::ArrangerOnly, KNOBS_W);
+        assert_eq!(arranger.knob_grid, None);
     }
 }

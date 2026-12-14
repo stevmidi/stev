@@ -45,6 +45,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
   category, or the one above it when it was the last, or the folder or
   category itself when it was the only one. It used to select the next
   category's header after deleting the last row.
+- With the clip panel maximized, the knobs keep their docked spacing at the
+  top of their column instead of spreading down the whole window.
 - The plugin editor opens and closes with `⌘P`, also Plugin Editor in a new
   Window menu, in place of `V`. From inside an editor it closes that
   editor, even in a plugin that keeps every typed key (Vital's CLAP editor
