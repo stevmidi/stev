@@ -806,10 +806,39 @@ fn push_project_rows(
     }));
 }
 
+/// The row to select in place of `rows[idx]` once it is gone, as list views
+/// do after a delete: the next row at its depth under the same parent, else
+/// the previous one, else the parent itself, the first of them that is still
+/// listed. `None` for a row with no parent (a category) or an index past the
+/// rows.
+fn group_neighbour(
+    rows: &[BrowserRow],
+    idx: usize,
+    listed: impl Fn(&BrowserItem) -> bool,
+) -> Option<&BrowserItem> {
+    let depth = rows.get(idx)?.depth;
+    // The rows of the same parent run on while the depth stays at or below
+    // the gone row's; a shallower row is the parent (above) or the next
+    // group (below).
+    let in_group = |row: &&BrowserRow| row.depth >= depth;
+    let sibling = |row: &&BrowserRow| row.depth == depth && listed(&row.item);
+    let after = rows[idx + 1..].iter().take_while(in_group).find(sibling);
+    let before = || rows[..idx].iter().rev().take_while(in_group).find(sibling);
+    let parent = || {
+        rows[..idx]
+            .iter()
+            .rev()
+            .find(|row| row.depth < depth)
+            .filter(|row| listed(&row.item))
+    };
+    after.or_else(before).or_else(parent).map(|row| &row.item)
+}
+
 impl BrowserTree {
     /// Replaces what the tree lists, keeping expansion and selection. A
-    /// selected item that is gone hands the selection to the row now at its
-    /// old index (clamped), so a delete lands on the next row.
+    /// selected item that is gone hands the selection to a neighbour in its
+    /// own group ([`relist`](Self::relist)), so a delete lands on the next
+    /// row, or the one above when it was the last.
     pub(super) fn reload(&mut self, disk: DiskListing) {
         let old_index = self.selected_index();
         self.disk = disk;
@@ -833,20 +862,32 @@ impl BrowserTree {
     /// Rebuilds the rows after what they list changed. A selected item that
     /// is gone follows its entry when it is listed under another spelling (a
     /// vendor folder renamed by a plugin the scan added, and the plugins in
-    /// it, [`BrowserItem::is_same_entry`]); else it hands the selection to
-    /// the row now at `old_index` (clamped).
+    /// it, [`BrowserItem::is_same_entry`]); else it hands the selection to a
+    /// neighbour in its own group ([`group_neighbour`]), so a delete never
+    /// lands in the next category; else to the row now at `old_index`
+    /// (clamped).
     fn relist(&mut self, old_index: Option<usize>) {
+        let old_rows = std::mem::take(&mut self.rows);
         self.rebuild_rows();
         let Some(selected) = self.selected.as_ref().filter(|sel| !self.is_listed(sel)) else {
             return;
         };
         let last = self.rows.len().saturating_sub(1);
-        self.selected = self
+        let same_entry = self
             .rows
             .iter()
             .find(|row| row.item.is_same_entry(selected))
-            .or_else(|| old_index.and_then(|idx| self.rows.get(idx.min(last))))
             .map(|row| row.item.clone());
+        self.selected = same_entry
+            .or_else(|| {
+                let idx = old_index?;
+                group_neighbour(&old_rows, idx, |item| self.is_listed(item)).cloned()
+            })
+            .or_else(|| {
+                old_index
+                    .and_then(|idx| self.rows.get(idx.min(last)))
+                    .map(|row| row.item.clone())
+            });
     }
 
     /// Re-derives [`rows`](Self::rows). Under **Recent** (when expanded):
@@ -2930,8 +2971,49 @@ mod tests {
         tree.expand();
         tree.reload(disk(&[("a", &[])], &[], &[]));
         assert!(!tree.is_expanded("b"));
-        // The selection goes to the row now at `b`'s old index.
-        assert_eq!(tree.selected(), Some(&templates()));
+        // `b` was the last row under Projects still listed: the selection
+        // goes up to `a`, never down into Templates.
+        assert_eq!(tree.selected(), Some(&folder("a")));
+    }
+
+    /// A deleted row hands the selection to its next sibling, else the
+    /// previous one, else its parent: never into the next category or
+    /// folder.
+    #[test]
+    fn a_deleted_selection_stays_in_its_group() {
+        // The last project in a folder: the one above it, not the next folder.
+        let mut t = tree();
+        t.select(folder("a"));
+        t.expand();
+        t.select(project(Some("a"), "a1"));
+        t.reload(disk(&[("a", &["a2"]), ("b", &[])], &["loose"], &[]));
+        assert_eq!(t.selected(), Some(&project(Some("a"), "a2")));
+
+        // A folder's only project: the folder.
+        let mut t = tree();
+        t.select(folder("a"));
+        t.expand();
+        t.select(project(Some("a"), "a2"));
+        t.reload(disk(&[("a", &[]), ("b", &[])], &["loose"], &[]));
+        assert_eq!(t.selected(), Some(&folder("a")));
+
+        // The last row under Projects: the one above it, not Templates.
+        let mut t = tree();
+        t.select(project(None, "loose"));
+        t.reload(disk(&[("a", &["a2", "a1"]), ("b", &[])], &[], &[]));
+        assert_eq!(t.selected(), Some(&folder("b")));
+
+        // A category's only row: the category.
+        let mut t = tree();
+        t.select(BrowserItem::Clip("a1_T1_B1".into()));
+        t.reload(DiskListing {
+            templates: names(&["Band"]),
+            ..disk(&[("a", &["a2", "a1"]), ("b", &[])], &["loose"], &[])
+        });
+        assert_eq!(
+            t.selected(),
+            Some(&BrowserItem::Category(BrowserCategory::Clips))
+        );
     }
 
     #[test]

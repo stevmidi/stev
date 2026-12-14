@@ -41,6 +41,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- Deleting a row in the browser selects the next row in the same folder or
+  category, or the one above it when it was the last, or the folder or
+  category itself when it was the only one. It used to select the next
+  category's header after deleting the last row.
 - The plugin editor opens and closes with `⌘P`, also Plugin Editor in a new
   Window menu, in place of `V`. From inside an editor it closes that
   editor, even in a plugin that keeps every typed key (Vital's CLAP editor
