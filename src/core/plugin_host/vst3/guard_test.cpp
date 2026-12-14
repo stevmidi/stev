@@ -30,33 +30,54 @@ namespace {
 
 typedef int32_t tresult;
 
-// `FUnknown`, `IPluginBase` and `IComponent`'s methods in their vtable order.
+// `FUnknown`, `IPluginBase` and `IComponent`'s methods in their vtable order,
+// declared as an interface the way the VST3 headers do, so the fake below can
+// be `final` (deleting it then needs no virtual destructor) without a
+// `virtual` that newer clang calls unnecessary.
+class IFakeComponent {
+  public:
+    virtual tresult queryInterface(const char *, void **) = 0;
+    virtual uint32_t addRef() = 0;
+    virtual uint32_t release() = 0;
+    // IPluginBase
+    virtual tresult initialize(void *) = 0;
+    virtual tresult terminate() = 0;
+    // IComponent
+    virtual tresult getControllerClassId(char *) = 0;
+    virtual tresult setIoMode(int32_t) = 0;
+    virtual int32_t getBusCount(int32_t, int32_t) = 0;
+    virtual tresult getBusInfo(int32_t, int32_t, int32_t, void *) = 0;
+    virtual tresult getRoutingInfo(void *, void *) = 0;
+    virtual tresult activateBus(int32_t, int32_t, int32_t, uint8_t) = 0;
+    virtual tresult setActive(uint8_t) = 0;
+    virtual tresult setState(void *) = 0;
+    virtual tresult getState(void *) = 0;
+};
+
 // Each guarded method returns a value of its own, or throws `std::logic_error`
 // naming itself when `throws` is set.
-class FakeComponent final {
+class FakeComponent final : public IFakeComponent {
   public:
     explicit FakeComponent(bool throws) : throws(throws) {}
 
-    virtual tresult queryInterface(const char *, void **) { return -1; }
-    virtual uint32_t addRef() { return 1; }
-    virtual uint32_t release() { return 1; }
-    // IPluginBase
-    virtual tresult initialize(void *) { return answer("initialize", 11); }
-    virtual tresult terminate() {
+    tresult queryInterface(const char *, void **) override { return -1; }
+    uint32_t addRef() override { return 1; }
+    uint32_t release() override { return 1; }
+    tresult initialize(void *) override { return answer("initialize", 11); }
+    tresult terminate() override {
         terminated++;
         return answer("terminate", 12);
     }
-    // IComponent
-    virtual tresult getControllerClassId(char *) { return 3; }
-    virtual tresult setIoMode(int32_t) { return 3; }
-    virtual int32_t getBusCount(int32_t, int32_t) { return 0; }
-    virtual tresult getBusInfo(int32_t, int32_t, int32_t, void *) { return 3; }
-    virtual tresult getRoutingInfo(void *, void *) { return 3; }
-    virtual tresult activateBus(int32_t, int32_t, int32_t, uint8_t) { return 3; }
+    tresult getControllerClassId(char *) override { return 3; }
+    tresult setIoMode(int32_t) override { return 3; }
+    int32_t getBusCount(int32_t, int32_t) override { return 0; }
+    tresult getBusInfo(int32_t, int32_t, int32_t, void *) override { return 3; }
+    tresult getRoutingInfo(void *, void *) override { return 3; }
+    tresult activateBus(int32_t, int32_t, int32_t, uint8_t) override { return 3; }
     // 20 when deactivated, 21 when activated: shows the `TBool` arrived.
-    virtual tresult setActive(uint8_t state) { return answer("setActive", 20 + state); }
-    virtual tresult setState(void *) { return answer("setState", 13); }
-    virtual tresult getState(void *) { return 3; }
+    tresult setActive(uint8_t state) override { return answer("setActive", 20 + state); }
+    tresult setState(void *) override { return answer("setState", 13); }
+    tresult getState(void *) override { return 3; }
 
   private:
     tresult answer(const char *method, tresult value) {
