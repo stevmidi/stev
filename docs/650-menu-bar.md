@@ -58,4 +58,4 @@ Vital's CLAP editor plays notes from the computer keyboard and keeps every typed
 
 ## Open questions
 
-- **Export and Save as Template in File**, with their shortcuts updated from the keymap on each rebind. Worth it only if the menu gets used by mouse; left until the File menu has been lived with.
+- **Export and Save as Template in File**, with their shortcuts updated from the keymap on each rebind: proposed in `700-menu-expansion.md`.
