@@ -143,7 +143,7 @@ use egui::{Color32, Rect, pos2};
 use uuid::Uuid;
 
 use crate::core::audio::{AudioLoad, AudioPrefs, EngineHandle};
-use crate::core::keymap::Keymap;
+use crate::core::keymap::{Action, Keymap};
 use crate::core::midi::input_tick::InputClock;
 use crate::core::midi::message::Midi3;
 use crate::core::plugin_host::PluginAudioHandle;
@@ -389,6 +389,9 @@ pub(crate) struct Display {
     /// The command keymap a key press is resolved through
     /// (`input/mod.rs`'s `resolve_action`).
     keymap: Keymap,
+    /// A File or View command clicked with no chord to hand on
+    /// (`AppMenuRequest::Action`), run with the frame's input events.
+    menu_action: Option<Action>,
     /// The computer keyboard — the letter keys played as a piano while it is
     /// on. See `computer_keys.rs`.
     computer_keyboard: ComputerKeyboard,
@@ -581,6 +584,7 @@ impl Display {
             gesture: GestureState::default(),
             input_poller: InputPoller::new(),
             keymap,
+            menu_action: None,
             computer_keyboard: ComputerKeyboard::default(),
             computer_keys_tx,
             input_clock,

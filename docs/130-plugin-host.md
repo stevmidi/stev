@@ -1157,7 +1157,11 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
     by hand in Serum 2, Spire, Omnisphere, FM8 and Kontakt 8 (2026-12-11),
     a focused text field included: none does. A held chord fires once:
     AppKit matches a key equivalent again on every OS repeat, and the menu's
-    action drops those (`view/appkit.rs`, `chosen_by_key`).
+    action drops those (`view/appkit.rs`, `chosen_by_key`). The File and
+    View menus' commands (Save as Template, the exports, the browser and
+    clip-panel toggles) are matched the same way while they hold a ⌘ or ⌃
+    chord, so they reach Stev from an editor that keeps their keys
+    (`700-menu-expansion.md`).
 
   Either way the key joins the frame's events in
   `Display::handle_input_events`, so dialogs, text fields, overlays and the

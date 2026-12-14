@@ -15,7 +15,7 @@
 3. **Items are never greyed out.** The chain already ignores a chord where it can't act (a modal dialog up, say); there is no `validateMenuItem:` and no state mirrored into the menu.
 4. **Shortcuts are static.** The three chords are fixed (`PROJECT_CHORDS`, never an `Action`), so the menu's shortcuts never follow a rebind. The Keyboard tab's fixed rows stay as they are.
 5. **The monitor goes; the responder chain stays.** `forward_unused_key` (typed keys the plugin passes up) is untouched. `PROJECT_CHORDS` stays: the keymap's `is fixed` reason and `handle_project_input_event` still use it.
-6. **Nothing else goes in the menu bar** (until the Window menu, below).
+6. **Nothing else goes in the menu bar** (until the Window menu, below, and `700-menu-expansion.md`, which adds the rebindable project commands, a View menu and a Help menu).
    - **No Edit menu.** Menu shortcuts are matched before egui sees the key (the reason `SettingsKey` exists), so `⌘Z`, `⌘C`, `⌘V` as shortcuts would take them from egui's text fields and from the user's rebinds. Items without shortcuts would only duplicate the keys.
    - **No Open….** Stev's `⌘O` opens the browser (`Action::ShowProjects`, rebindable); there is no file dialog to open.
    - **No rebindable file actions** (Save as Template `⌥⌘S`, Export Clip as MIDI `⇧⌘E`, Export Audio `⇧⌘R`). Their shortcuts follow the keymap, so the menu would have to be rebuilt on every rebind, or show them without a shortcut. Left for later (§ Open questions).
@@ -58,4 +58,4 @@ Vital's CLAP editor plays notes from the computer keyboard and keeps every typed
 
 ## Open questions
 
-- **Export and Save as Template in File**, with their shortcuts updated from the keymap on each rebind: proposed in `700-menu-expansion.md`.
+- **Export and Save as Template in File**, with their shortcuts updated from the keymap on each rebind: built in `700-menu-expansion.md`.

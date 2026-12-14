@@ -41,6 +41,7 @@ use crate::core::audio::meter::{ChannelLevel, amplitude_db};
 use crate::core::config::MAX_TRACKS;
 use crate::core::plugin_host::exit_without_destructors;
 use crate::core::time::monotonic_nanos;
+use crate::view::appkit::sync_menu_shortcuts;
 
 /// `theme::accent()` when `highlighted` (the focused section, the row under
 /// the cursor), else `idle`. Shared by the modals and the browser panel.
@@ -1629,10 +1630,12 @@ impl eframe::App for Display {
     /// reports none during a drag, so the cursor line and the import ghost
     /// would otherwise freeze where the pointer last was
     /// (`input/midi_drag.rs`). And the app menu's requests, its
-    /// Settings… `⌘,` among them (`settings/mod.rs`).
+    /// Settings… `⌘,` among them (`settings/mod.rs`), and the menus'
+    /// command shortcuts brought in step with the keymap.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.inject_drag_pointer(ctx, raw_input);
         self.take_app_menu_request(raw_input);
+        sync_menu_shortcuts(&self.keymap);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

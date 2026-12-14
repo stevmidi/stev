@@ -201,16 +201,20 @@ impl Display {
     }
 
     /// `App::raw_input_hook`, ahead of the frame's input: acts on the app
-    /// menu's About Stev, Check for Updates… and Settings…, and the File
-    /// menu's items (`view/appkit.rs`). About opens Settings on the About
-    /// tab; Check for Updates does too and asks for a check; a click on
-    /// Settings… opens it on the tab last used. A key equivalent AppKit
-    /// matched before egui saw it (Settings…'s `⌘,`, and every File item,
-    /// clicked or pressed, from any window) goes back into egui's input as
-    /// that key, pressed and released, so it travels the input chain as it
-    /// would without the menu. While a project dialog, a field or a
-    /// non-settings overlay has the keyboard (`keyboard_taken`), a clicked
-    /// Settings item does nothing — the menu can't end those.
+    /// menu's About Stev, Check for Updates… and Settings…, the File and View
+    /// menus' items and Help's Keyboard Shortcuts (`view/appkit.rs`). About
+    /// opens Settings on the About tab; Check for Updates does too and asks
+    /// for a check; a click on Settings… opens it on the tab last used, and
+    /// Keyboard Shortcuts on the Keyboard tab. A key equivalent AppKit
+    /// matched before egui saw it (Settings…'s `⌘,`, and every File or View
+    /// item showing a chord, clicked or pressed, from any window) goes back
+    /// into egui's input as that key, pressed and released, so it travels
+    /// the input chain as it would without the menu. A command item clicked
+    /// with no chord to hand on is run as itself with the frame's input
+    /// ([`menu_action`](Self::menu_action)). While a project dialog, a field
+    /// or a non-settings overlay has the keyboard (`keyboard_taken`), a
+    /// clicked Settings item or command does nothing — the menu can't end
+    /// those (`700-menu-expansion.md` decision 6).
     pub(super) fn take_app_menu_request(&mut self, raw_input: &mut RawInput) {
         let Some(request) = take_app_menu_request() else {
             return;
@@ -220,9 +224,16 @@ impl Display {
                 raw_input.events.extend(chord_key_events(chord));
                 return;
             }
+            AppMenuRequest::Action(action) => {
+                if !self.keyboard_taken() {
+                    self.menu_action = Some(action);
+                }
+                return;
+            }
             _ if self.keyboard_taken() && self.overlay != Some(Overlay::Settings) => return,
             AppMenuRequest::About | AppMenuRequest::CheckForUpdates => SettingsTab::About,
             AppMenuRequest::Settings => self.settings.tab,
+            AppMenuRequest::KeyboardShortcuts => SettingsTab::Keyboard,
         };
         self.open_settings_on(tab);
         if request == AppMenuRequest::CheckForUpdates {

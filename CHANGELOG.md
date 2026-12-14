@@ -25,6 +25,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Added
 
+- More of Stev in the menu bar. The File menu adds New Project Folder, Save
+  as Template…, Export Clip as MIDI and Export Audio; a new View menu shows
+  or hides the browser and docks or maximizes the clip panel; a Help menu
+  opens Settings → Keyboard and has macOS's search over every menu item.
+  Each item shows its current shortcut, following a rebind, and works from
+  a focused plugin editor too.
 - Audio Unit instruments (AUv2) on tracks, beside CLAP and VST3: listed in
   the browser's Plugins category as `AU`, played with every MIDI message as
   recorded (pitch bend, the mod wheel and the sustain pedal included), saved

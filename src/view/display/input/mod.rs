@@ -604,6 +604,8 @@ impl Display {
                 .into_iter()
                 .filter(|event| !self.drops_editor_key(event)),
         );
+        // A command the app menu ran with no key (`take_app_menu_request`).
+        events.extend(self.menu_action.take().map(InputEvent::Action));
         // Nothing acts while a plugin progress panel is up — not even the
         // project chords ahead of the overlay below: the open project must
         // stay exactly as it is.
