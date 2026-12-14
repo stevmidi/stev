@@ -1630,12 +1630,10 @@ impl eframe::App for Display {
     /// reports none during a drag, so the cursor line and the import ghost
     /// would otherwise freeze where the pointer last was
     /// (`input/midi_drag.rs`). And the app menu's requests, its
-    /// Settings… `⌘,` among them (`settings/mod.rs`), and the menus'
-    /// command shortcuts brought in step with the keymap.
+    /// Settings… `⌘,` among them (`settings/mod.rs`).
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.inject_drag_pointer(ctx, raw_input);
         self.take_app_menu_request(raw_input);
-        sync_menu_shortcuts(&self.keymap);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1661,6 +1659,10 @@ impl eframe::App for Display {
         self.sync_clip_move_copy(alt);
         self.sync_note_drag_copy(alt);
         self.handle_input_events(ctx);
+        // The menus' command shortcuts in step with the keymap, after the
+        // input that may have rebound one: the same frame, with no repaint
+        // needed for the menu to follow.
+        sync_menu_shortcuts(&self.keymap);
         // A held pitch drag past the note area's edge keeps scrolling with
         // the pointer still, so it asks for the next frame itself.
         let dt = ctx.input(|i| i.stable_dt);

@@ -511,8 +511,9 @@ fn menu_shortcut(chords: &[Chord]) -> Option<Chord> {
 
 /// Sets each command item's key equivalent to its action's chord in
 /// `keymap` ([`menu_shortcut`]), touching only the items whose chord
-/// changed. `Display` calls it every frame, so a rebind, a reset or the
-/// settings load reaches the menu with no flag at the rebind sites.
+/// changed. `Display` calls it every frame after the input is handled,
+/// so a rebind, a reset or the settings load reaches the menu that frame,
+/// with no flag at the rebind sites.
 pub(crate) fn sync_menu_shortcuts(keymap: &Keymap) {
     MENU_ITEMS.with(|items| {
         for entry in items.borrow_mut().iter_mut() {

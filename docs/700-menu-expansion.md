@@ -1,6 +1,6 @@
 # More Menu Items
 
-**Status: agreed 2026-12-14, built 2026-12-14, waiting for the hand test. One phase. Issue: #64.** The File menu (`650`) gains the project commands people reach for by mouse: New Project Folder, Save as Template…, Export Clip as MIDI and Export Audio. A View menu is added, with the browser and the clip panel's size, and a Help menu, with Keyboard Shortcuts. The rest of the Keyboard tab stays out of the menu bar, and this doc says why, so the question doesn't come back each time a command is added. This settles `650` § Open questions.
+**Status: agreed, built and hand-tested 2026-12-14. One phase. Issue: #64.** The File menu (`650`) gains the project commands people reach for by mouse: New Project Folder, Save as Template…, Export Clip as MIDI and Export Audio. A View menu is added, with the browser and the clip panel's size, and a Help menu, with Keyboard Shortcuts. The rest of the Keyboard tab stays out of the menu bar, and this doc says why, so the question doesn't come back each time a command is added. This settles `650` § Open questions.
 
 ## Why
 
@@ -49,7 +49,7 @@ One branch, one phase:
 
 ## Changes while building
 
-- **The compare lives in `appkit.rs`.** Each File and View item keeps the chord it shows (`MenuItem`, in a thread-local beside the menu, which one action method reads for every item, fixed or command), and `sync_menu_shortcuts(&Keymap)` sets an item only when its chord differs. `Display` calls it once a frame from `raw_input_hook` and keeps no copy. A rebind reaches the menu on the next frame; in between, the menu hands on the old chord, which no longer resolves, and the new one reaches egui as an ordinary key, so nothing fires twice or goes to the wrong command.
+- **The compare lives in `appkit.rs`.** Each File and View item keeps the chord it shows (`MenuItem`, in a thread-local beside the menu, which one action method reads for every item, fixed or command), and `sync_menu_shortcuts(&Keymap)` sets an item only when its chord differs. `Display` calls it once a frame, right after the frame's input is handled, and keeps no copy, so a rebind reaches the menu in the frame that made it (found in review: called before the input, the menu waited for the next repaint, and kept matching the old chord while the app sat idle).
 - **The first chord a menu can show, not the first chord.** An action with a plain key first and a ⌘ chord after shows the ⌘ one. A key the US layout types only with ⇧ (`+`, `?`) shows none either: its key equivalent would ask for a ⇧ the chord doesn't hold (`key_character`). The function keys show as AppKit's (`NSF1FunctionKey` onwards), Delete and forward delete as theirs.
 - **Window tabbing is turned off up front** (`NSWindow::setAllowsAutomaticWindowTabbing(false)` in `wire_app_menu`), rather than after seeing Show Tab Bar in the hand test: Stev has one window, and winit leaves tabbing on.
 - **A clicked command with no chord rides the frame's input.** `AppMenuRequest::Action` stores the action on `Display` (`menu_action`), and `handle_input_events` appends it as `InputEvent::Action` after the plugin editors' keys, so it goes through the same chain as a resolved key.
