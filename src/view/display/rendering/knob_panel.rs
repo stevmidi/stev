@@ -26,8 +26,9 @@ const FRAME_W: f32 = 0.5;
 /// Opacity of the `fg_dim` a dial's trough is drawn in: light enough that
 /// the whole dial reads against the panel at any value, so a turned-down
 /// knob doesn't look like its value arc alone (and sit off-centre in its
-/// selection brackets), well under the value arc.
-const TROUGH_ALPHA: f32 = 0.35;
+/// selection brackets), well under the value arc. The track header's volume
+/// and pan bars fill in the same tone (`arranger.rs`).
+pub(super) const TROUGH_ALPHA: f32 = 0.35;
 /// How long each bracket's arms are, as a share of the frame's shorter side.
 const FRAME_ARM: f32 = 0.2;
 /// What an armed knob's label reads while it waits for a control turned in

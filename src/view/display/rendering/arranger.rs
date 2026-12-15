@@ -6,19 +6,21 @@
 //! See `030-ui-design.md`.
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align2, Color32, CornerRadius, FontId, Painter, Rect, Shape, Stroke, pos2, vec2};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Painter, Rangef, Rect, Shape, Stroke, pos2, vec2,
+};
 
 use crate::core::audio::mix;
 
+use super::knob_panel::TROUGH_ALPHA;
 use super::output_menu::{draw_hover_wash, draw_truncated};
 use super::*;
 use crate::view::display::fields::track_rename::{TRACK_NAME_FONT_SIZE, track_number_label};
 
-/// How far the volume and pan bars' fill sits from the trough towards the
-/// track colour. At full colour the bars were as loud as the clip headers and
-/// drew the eye to the header column; the full colour is kept for the 4px
-/// selection block (`030-ui-design.md` § Arranger Track Header).
-const MIX_BAR_STRENGTH: f32 = 0.75;
+/// Width of the `fg` line at the value end of a volume or pan bar's fill:
+/// the knob's pointer (1.5pt), so a bar reads as the knobs do, a quiet grey
+/// body with a bright mark where the value is.
+const MIX_BAR_POINTER_W: f32 = 1.5;
 
 /// How far a clip thumbnail's notes sit from the track colour towards
 /// `theme::fg()`: lifted, so the notes read as the brightest thing on the
@@ -144,7 +146,7 @@ impl Display {
                         Rect::from_x_y_ranges(rects.meter.x_range(), meter_top..=meter_bottom);
                     self.draw_track_meter(painter, track_idx, meter);
                     if self.track_has_instrument(track_idx) {
-                        self.draw_track_mix_bars(painter, track_idx, accent, &rects);
+                        self.draw_track_mix_bars(painter, track_idx, &rects);
                     }
                 }
                 None => {
@@ -577,25 +579,21 @@ impl Display {
     }
 
     /// Draws `track_idx`'s two header bars: volume (fills left→right along the
-    /// fader taper) above pan (fills from the centre outward). `accent` is the
-    /// track colour, blended into the trough at [`MIX_BAR_STRENGTH`] for the
-    /// fill, so the bars stay quieter than the clips and the 4px selection
-    /// block (`030-ui-design.md` § Arranger Track Header). Readout is
+    /// fader taper) above pan (fills from the centre outward), drawn as the
+    /// knobs are: the fill in the dial's trough tone (`fg_dim` at
+    /// [`TROUGH_ALPHA`]), the same on every track, with a pointer in `fg` at
+    /// the value ([`draw_mix_bar_pointer`]; `030-ui-design.md` § Arranger Track
+    /// Header). The track's colour stays out of the column: its clips beside
+    /// it carry it. Readout is
     /// right-aligned so no text measurement is needed.
-    fn draw_track_mix_bars(
-        &self,
-        painter: &Painter,
-        track_idx: usize,
-        accent: Color32,
-        bars: &TrackHeaderRects,
-    ) {
+    fn draw_track_mix_bars(&self, painter: &Painter, track_idx: usize, bars: &TrackHeaderRects) {
         let volume_db = self.track_volume_db(track_idx);
         let pan = self.track_pan(track_idx);
 
         // Trough: the header chips' fill (`chip_fill`), the same neutral on a
         // selected track's tinted header.
         let trough = chip_fill();
-        let fill = trough.lerp_to_gamma(accent, MIX_BAR_STRENGTH);
+        let fill = trough.lerp_to_gamma(theme::fg_dim(), TROUGH_ALPHA);
         let font = FontId::proportional(CHIP_FONT_SIZE);
 
         // --- Volume ---
@@ -612,6 +610,11 @@ impl Display {
                 fill,
             );
         }
+        draw_mix_bar_pointer(
+            painter,
+            bars.volume,
+            bars.volume.min.x + bars.volume.width() * frac,
+        );
         let vol_text = if volume_db <= mix::MIN_DB {
             "-inf".to_string()
         } else {
@@ -629,25 +632,29 @@ impl Display {
         painter.rect_filled(bars.pan, CornerRadius::ZERO, trough);
         draw_chip_groove(painter, bars.pan);
         let mid_x = bars.pan.center().x;
+        let half = bars.pan.width() * 0.5 * pan.abs().min(1.0);
+        let pan_x = if pan < 0.0 {
+            mid_x - half
+        } else {
+            mid_x + half
+        };
         if pan.abs() > f32::EPSILON {
-            let half = bars.pan.width() * 0.5 * pan.abs().min(1.0);
-            let (x0, x1) = if pan < 0.0 {
-                (mid_x - half, mid_x)
-            } else {
-                (mid_x, mid_x + half)
-            };
             painter.rect_filled(
-                Rect::from_min_max(pos2(x0, bars.pan.min.y), pos2(x1, bars.pan.max.y)),
+                Rect::from_min_max(
+                    pos2(pan_x.min(mid_x), bars.pan.min.y),
+                    pos2(pan_x.max(mid_x), bars.pan.max.y),
+                ),
                 CornerRadius::ZERO,
                 fill,
             );
         }
-        // Centre tick, always visible.
+        // Centre tick, always drawn; the pointer covers it at C.
         painter.vline(
             mid_x,
             bars.pan.min.y..=bars.pan.max.y,
             Stroke::new(1.0_f32, theme::separator()),
         );
+        draw_mix_bar_pointer(painter, bars.pan, pan_x);
         let amount = (pan * 50.0).round() as i32;
         let pan_text = if amount == 0 {
             "C".to_string()
@@ -825,6 +832,28 @@ impl Display {
     }
 }
 
+/// The pointer of a volume or pan bar: a [`MIX_BAR_POINTER_W`] line in `fg`
+/// across the bar at `x` ([`mix_bar_pointer_x`]). Drawn at every value, as a
+/// knob's pointer is, centre pan included.
+fn draw_mix_bar_pointer(painter: &Painter, bar: Rect, x: f32) {
+    let (left, right) = mix_bar_pointer_x(bar.x_range(), x, painter.pixels_per_point());
+    painter.rect_filled(
+        Rect::from_x_y_ranges(left..=right, bar.y_range()),
+        CornerRadius::ZERO,
+        theme::fg(),
+    );
+}
+
+/// The left and right edges of a bar's pointer centred on `x`: held inside
+/// `bar` so `-inf` and hard left/right still show it whole, and its left edge
+/// snapped to a physical pixel (1.5pt is three on Retina, so snapping the
+/// centre would leave both edges on half pixels and blur them).
+fn mix_bar_pointer_x(bar: Rangef, x: f32, pixels_per_point: f32) -> (f32, f32) {
+    let left = (x - MIX_BAR_POINTER_W * 0.5).clamp(bar.min, bar.max - MIX_BAR_POINTER_W);
+    let left = (left * pixels_per_point).round() / pixels_per_point;
+    (left, left + MIX_BAR_POINTER_W)
+}
+
 /// Grid-area background fill for one unselected track lane: `theme::bg()`
 /// nudged a few RGB steps *brighter* (luminance, not alpha, so it works the
 /// same across every palette) so the darker `grid_seam_color()` grooves
@@ -875,5 +904,26 @@ fn draw_meter_bar(painter: &Painter, bar: &MeterBar, rect: Rect, zero_db_mark: b
             CornerRadius::ZERO,
             color,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pointer_is_centred_on_the_value_with_its_left_edge_on_a_pixel() {
+        let bar = Rangef::new(10.0, 110.0);
+        let (left, right) = mix_bar_pointer_x(bar, 60.3, 2.0);
+        assert_eq!(left * 2.0, (left * 2.0).round());
+        assert!((right - left - MIX_BAR_POINTER_W).abs() < 1e-6);
+        assert!(((left + right) * 0.5 - 60.3).abs() < 0.5);
+    }
+
+    #[test]
+    fn the_pointer_stays_inside_the_bar_at_either_end() {
+        let bar = Rangef::new(10.0, 110.0);
+        assert_eq!(mix_bar_pointer_x(bar, 10.0, 2.0).0, 10.0);
+        assert_eq!(mix_bar_pointer_x(bar, 110.0, 2.0).1, 110.0);
     }
 }

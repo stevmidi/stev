@@ -23,6 +23,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Changed
+
+- The track header's volume and pan bars are drawn as the knobs are: a grey
+  fill, the same on every track, with a light pointer at the value, instead
+  of a fill in the track's colour.
+
 ## [0.22.0] - 2026-12-14
 
 ### Added
