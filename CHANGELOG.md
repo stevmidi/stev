@@ -29,6 +29,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
   fill, the same on every track, with a light pointer at the value, instead
   of a fill in the track's colour.
 
+### Fixed
+
+- A plugin editor that sizes its own view when zoomed (Omnisphere's VST3)
+  grows its window with it again, instead of being cut off at the old size.
+  Broken in 0.22.0.
+
 ## [0.22.0] - 2026-12-14
 
 ### Added

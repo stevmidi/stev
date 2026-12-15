@@ -1218,8 +1218,10 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
   main-thread list, `EDITOR_WINDOWS`, keyed by the shared handler's address
   (`attach_window`, which prunes closed editors' dead entries), which
   `request_resize` looks up. A size the window already has is a no-op
-  (`resize_content`). Any other request — from another thread (the
-  spec allows it), before the window exists, or from inside a resize under
+  (`resize_content`), read from the window's frame, never the content view's:
+  a plugin may size the view it was given before it asks (Omnisphere's VST3
+  zoom), and the window then stayed small and clipped it. Any other request —
+  from another thread (the spec allows it), before the window exists, or from inside a resize under
   way (`RESIZING`) — stashes the size (`resize_pending`/`resize_width`/
   `resize_height`, the atomics-plus-`wake_ui`-plus-drain-in-`pump` pattern of
   `gui_closed`) for `ClapEditor::pump` to apply on the next frame; a resize

@@ -207,11 +207,13 @@ fn top_left_of(window: &NSWindow) -> NSPoint {
 /// Sizes `window`'s content to `size`, its top-left corner held (see
 /// [`PluginWindow::set_content_size`]). A no-op when it is that size
 /// already, as a plugin following the mouse often asks for.
+///
+/// The size compared is the window's, read from its frame, never the content
+/// view's: a plugin may size the view it was parented into before it asks
+/// (Omnisphere's VST3 zoom), and the window, still at the old size, then
+/// clipped the zoomed editor.
 fn resize_content(window: &NSWindow, size: NSSize) {
-    if window
-        .contentView()
-        .is_some_and(|content| content.frame().size == size)
-    {
+    if window.contentRectForFrameRect(window.frame()).size == size {
         return;
     }
     let top_left = top_left_of(window);
