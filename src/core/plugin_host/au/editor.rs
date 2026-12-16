@@ -12,7 +12,7 @@
 //! `AUEventListener` on the main run loop: the value changes and the
 //! begin/end of each turn, and a preset change as a whole.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -28,8 +28,8 @@ use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::NSView;
 use objc2_audio_toolbox::{
     AUListenerDispose, AUParameterListenerRef, AudioUnit, AudioUnitParameter,
-    kAudioUnitProperty_ClassInfo, kAudioUnitProperty_CocoaUI, kAudioUnitProperty_ParameterInfo,
-    kAudioUnitProperty_ParameterList, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global,
+    kAudioUnitProperty_ClassInfo, kAudioUnitProperty_CocoaUI, kAudioUnitProperty_ParameterList,
+    kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global,
 };
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFString, CFURL, kCFRunLoopCommonModes};
 use objc2_foundation::{NSBundle, NSString, NSURL};
@@ -64,16 +64,13 @@ const NOTIFICATION_INTERVAL: f32 = 0.01;
 struct Params {
     /// The unit, to read a parameter's value.
     unit: AuUnit,
-    /// Every parameter's range, to normalize a value; replaced when the
-    /// editor reads the list again.
-    ranges: RefCell<HashMap<ParamId, ParamRange>>,
-    /// Set when the parameter list may have changed: the unit said so, or
-    /// a turn began (a plugin may rename a parameter without saying so, as
-    /// Omnisphere names its host-automation slots). The editor reads the
-    /// list again on its next take.
-    stale: Cell<bool>,
+    /// Every parameter's range, to normalize a value.
+    ranges: HashMap<ParamId, ParamRange>,
     /// The reports since the last take, oldest first.
     queue: Mutex<Vec<ParameterGesture>>,
+    /// Set when the unit says its parameter list changed: the editor reads
+    /// the names again on its next take.
+    list_changed: Cell<bool>,
     /// Wakes the reactive UI, so the knob panel follows at once.
     repaint: Arc<OnceLock<egui::Context>>,
 }
@@ -81,13 +78,8 @@ struct Params {
 impl Params {
     /// Parameter `id`'s value in force, normalized.
     fn value(&self, id: ParamId) -> Option<f64> {
-        let range = self.range(id)?;
+        let range = self.ranges.get(&id)?;
         read_parameter(self.unit, id).map(|plain| range.normalized(f64::from(plain)))
-    }
-
-    /// Parameter `id`'s range.
-    fn range(&self, id: ParamId) -> Option<ParamRange> {
-        self.ranges.borrow().get(&id).copied()
     }
 
     /// Records `gesture` and wakes the UI.
@@ -95,17 +87,6 @@ impl Params {
         if let Ok(mut queue) = self.queue.lock() {
             queue.push(gesture);
         }
-        self.wake();
-    }
-
-    /// Marks the parameter list to be read again and wakes the UI.
-    fn mark_stale(&self) {
-        self.stale.set(true);
-        self.wake();
-    }
-
-    /// Wakes the reactive UI.
-    fn wake(&self) {
         if let Some(ctx) = self.repaint.get() {
             ctx.request_repaint();
         }
@@ -122,8 +103,9 @@ struct Listener {
 
 impl Listener {
     /// A listener for every parameter in `params`, for preset changes and
-    /// for changes to the parameter list, on the main run loop. `None` when the unit's events can't be listened
-    /// to: the knobs then don't follow its editor.
+    /// for changes to the parameter list, on the main run loop. `None` when
+    /// the unit's events can't be listened to: the knobs then don't follow
+    /// its editor.
     fn new(params: &Rc<Params>) -> Option<Self> {
         let params = Rc::clone(params);
         let ref_con = Rc::as_ptr(&params);
@@ -149,38 +131,28 @@ impl Listener {
             );
             return None;
         }
-        let listener = Self { raw, params };
-        let ids: Vec<ParamId> = listener.params.ranges.borrow().keys().copied().collect();
-        for id in ids {
-            listener.listen_to(id);
+        let unit = params.unit.raw();
+        let add = |event_type, id| {
+            let event = AudioUnitEvent {
+                event_type,
+                argument: global(unit, id),
+            };
+            // SAFETY: the live listener; `event` is a local copied in.
+            unsafe { AUEventListenerAddEventType(raw, std::ptr::null_mut(), &event) };
+        };
+        for &id in params.ranges.keys() {
+            for event_type in [EVENT_VALUE_CHANGE, EVENT_BEGIN_GESTURE, EVENT_END_GESTURE] {
+                add(event_type, id);
+            }
         }
         for property in [
             kAudioUnitProperty_PresentPreset,
             kAudioUnitProperty_ClassInfo,
             kAudioUnitProperty_ParameterList,
-            kAudioUnitProperty_ParameterInfo,
         ] {
-            listener.add(EVENT_PROPERTY_CHANGE, property);
+            add(EVENT_PROPERTY_CHANGE, property);
         }
-        Some(listener)
-    }
-
-    /// Listens to parameter `id`'s moves and the begin and end of its turns.
-    fn listen_to(&self, id: ParamId) {
-        for event_type in [EVENT_VALUE_CHANGE, EVENT_BEGIN_GESTURE, EVENT_END_GESTURE] {
-            self.add(event_type, id);
-        }
-    }
-
-    /// Listens to events of `event_type` about `id`, a parameter or a
-    /// property.
-    fn add(&self, event_type: u32, id: u32) {
-        let event = AudioUnitEvent {
-            event_type,
-            argument: global(self.params.unit.raw(), id),
-        };
-        // SAFETY: the live listener; `event` is a local copied in.
-        unsafe { AUEventListenerAddEventType(self.raw, std::ptr::null_mut(), &event) };
+        Some(Self { raw, params })
     }
 
     /// Tells the unit's other listeners — its editor — that parameter `id`
@@ -217,41 +189,26 @@ unsafe extern "C-unwind" fn on_event(
     let id = event.argument.mParameterID;
     let gesture = match event.event_type {
         EVENT_VALUE_CHANGE => {
-            let Some(range) = params.range(id) else {
+            let Some(range) = params.ranges.get(&id) else {
                 return;
             };
             ParameterGesture::Move(id, range.normalized(f64::from(value)), monotonic_nanos())
         }
-        EVENT_BEGIN_GESTURE => {
-            params.stale.set(true);
-            ParameterGesture::Begin(id, params.value(id), monotonic_nanos())
-        }
+        EVENT_BEGIN_GESTURE => ParameterGesture::Begin(id, params.value(id), monotonic_nanos()),
         EVENT_END_GESTURE => ParameterGesture::End(id),
-        // The list changing is no change to the sound or the project: only
-        // read again.
-        EVENT_PROPERTY_CHANGE
-            if id == kAudioUnitProperty_ParameterList || id == kAudioUnitProperty_ParameterInfo =>
-        {
-            params.mark_stale();
+        // A new list is no change to the sound or the project: its names
+        // are only read again.
+        EVENT_PROPERTY_CHANGE if id == kAudioUnitProperty_ParameterList => {
+            params.list_changed.set(true);
+            if let Some(ctx) = params.repaint.get() {
+                ctx.request_repaint();
+            }
             return;
         }
         EVENT_PROPERTY_CHANGE => ParameterGesture::ValuesChanged,
         _ => return,
     };
     params.push(gesture);
-}
-
-/// `params` split into what the knob panel shows and the ranges.
-fn split(
-    params: HashMap<ParamId, AuParam>,
-) -> (
-    HashMap<ParamId, ParameterInfo>,
-    HashMap<ParamId, ParamRange>,
-) {
-    params
-        .into_iter()
-        .map(|(id, p)| ((id, p.info), (id, p.range)))
-        .unzip()
 }
 
 /// Parameter `id` in the global scope of `unit`.
@@ -286,7 +243,9 @@ pub(super) struct AuEditor {
     window: Option<PluginWindow>,
     /// Where the window's title bar was when it was last closed.
     window_top_left: Option<Pos2>,
-    /// Every parameter's name and default, by ID.
+    /// Every parameter's name and default, by ID: read at load, again when
+    /// the unit says its list changed, and one at a time at a turn's start
+    /// ([`refresh_parameter`](InstrumentEditor::refresh_parameter)).
     parameters: HashMap<ParamId, ParameterInfo>,
     /// Every parameter's range and the gestures reported, shared with the
     /// listener.
@@ -310,12 +269,15 @@ impl AuEditor {
         params: HashMap<ParamId, AuParam>,
         repaint: Arc<OnceLock<egui::Context>>,
     ) -> Self {
-        let (parameters, ranges) = split(params);
+        let (parameters, ranges) = params
+            .into_iter()
+            .map(|(id, p)| ((id, p.info), (id, p.range)))
+            .unzip();
         let params = Rc::new(Params {
             unit,
-            ranges: RefCell::new(ranges),
-            stale: Cell::new(false),
+            ranges,
             queue: Mutex::new(Vec::new()),
+            list_changed: Cell::new(false),
             repaint,
         });
         let listener = Listener::new(&params);
@@ -330,34 +292,6 @@ impl AuEditor {
             listener,
             finished: false,
         }
-    }
-
-    /// Reads the unit's parameters again: their names and ranges, and
-    /// listens to any new one. The voice keeps the ranges it was loaded
-    /// with, so a parameter new since then isn't played from a clip until
-    /// the plugin is loaded again.
-    pub(super) fn reread_parameters(&mut self) {
-        let (parameters, ranges) = split(params::read(self.unit));
-        if let Some(listener) = &self.listener {
-            let new: Vec<ParamId> = {
-                let known = self.params.ranges.borrow();
-                ranges
-                    .keys()
-                    .filter(|id| !known.contains_key(id))
-                    .copied()
-                    .collect()
-            };
-            for id in new {
-                listener.listen_to(id);
-            }
-        }
-        debug!(
-            "au: {}: read {} parameters again",
-            self.title,
-            parameters.len()
-        );
-        self.parameters = parameters;
-        *self.params.ranges.borrow_mut() = ranges;
     }
 
     /// Makes the plugin's view and puts it in a fresh window. Leaves the
@@ -488,7 +422,7 @@ impl InstrumentEditor for AuEditor {
     /// editor's model at once, then tells its editor, leaving the knobs'
     /// own listener out.
     fn set_parameter(&mut self, id: ParamId, value: f64) {
-        let Some(range) = self.params.range(id) else {
+        let Some(range) = self.params.ranges.get(&id) else {
             return;
         };
         // SAFETY: the live unit, on the main thread.
@@ -509,17 +443,33 @@ impl InstrumentEditor for AuEditor {
         }
     }
 
-    /// Reads the parameter list again first if it may have changed, so a
-    /// turn's start finds its parameter under its current name.
+    /// Names only, of the parameters the unit had at load: the ranges stay
+    /// as loaded, as the voice's do, so a parameter new since then isn't
+    /// listed until the plugin is loaded again, rather than taking a knob
+    /// that would never move.
     fn take_parameter_gestures(&mut self) -> Vec<ParameterGesture> {
-        if self.params.stale.take() {
-            self.reread_parameters();
+        if self.params.list_changed.take() {
+            let known = &self.params.ranges;
+            self.parameters = params::read(self.unit)
+                .into_iter()
+                .filter(|(id, _)| known.contains_key(id))
+                .map(|(id, param)| (id, param.info))
+                .collect();
         }
         self.params
             .queue
             .lock()
             .map(|mut queue| std::mem::take(&mut *queue))
             .unwrap_or_default()
+    }
+
+    fn refresh_parameter(&mut self, id: ParamId) {
+        if !self.params.ranges.contains_key(&id) {
+            return;
+        }
+        if let Some(param) = params::read_one(self.unit, id) {
+            self.parameters.insert(id, param.info);
+        }
     }
 }
 
@@ -587,9 +537,9 @@ fn cocoa_view(unit: AuUnit) -> Option<Retained<NSView>> {
         .ok()?;
     // SAFETY: the view is an autoreleased `NSView`; this retains it for as
     // long as the window shows it.
-    let view = unsafe { Retained::retain(view.cast::<NSView>()) };
-    if view.is_none() {
+    let Some(view) = (unsafe { Retained::retain(view.cast::<NSView>()) }) else {
         warn!("au: view factory {name} made no view");
-    }
-    view
+        return None;
+    };
+    Some(view)
 }

@@ -76,7 +76,7 @@ pub(super) fn load(
         loaded.midi_map.assignment_count(),
         loaded
             .midi_map
-            .describe(|id| parameters.get(&id).map(|info| info.name.clone()))
+            .describe(|id| parameters.get(&id).map(|(_, info)| info.name.clone()))
     );
     let voice = Vst3Voice::new(
         loaded.processor,

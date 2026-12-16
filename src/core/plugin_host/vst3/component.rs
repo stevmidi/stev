@@ -626,35 +626,45 @@ unsafe fn channel_counts(component: &ComPtr<IComponent>, dir: int32) -> Vec<u16>
     }
 }
 
-/// Every parameter's title and default, by id: the knob panel's labels and
-/// ⌘-click resets, and the names of what a MIDI controller drives in the
-/// log. Read once at load; a plugin that renames its parameters later keeps
-/// the old names until it is loaded again. Empty when the plugin has no edit
-/// controller.
+/// Every parameter's title and default, by id, with its index: the knob
+/// panel's labels and ⌘-click resets, and the names of what a MIDI
+/// controller drives in the log. Read at load, and again when the plugin
+/// says its titles changed. Empty when the plugin has no edit controller.
 pub(super) fn parameter_infos(
     controller: Option<&ComPtr<IEditController>>,
-) -> HashMap<ParamID, KnobParameter> {
+) -> HashMap<ParamID, (int32, KnobParameter)> {
     let Some(controller) = controller else {
         return HashMap::new();
     };
+    // SAFETY: a live, initialised edit controller on the main thread.
+    let count = unsafe { controller.getParameterCount() };
+    (0..count)
+        .filter_map(|index| {
+            let (id, info) = parameter_at(controller, index)?;
+            Some((id, (index, info)))
+        })
+        .collect()
+}
+
+/// The parameter at `index`: its id, title and default.
+pub(super) fn parameter_at(
+    controller: &ComPtr<IEditController>,
+    index: int32,
+) -> Option<(ParamID, KnobParameter)> {
     // SAFETY: a live, initialised edit controller on the main thread; `info`
     // is a local of the matching type, read only when the call succeeds.
     unsafe {
-        (0..controller.getParameterCount())
-            .filter_map(|index| {
-                let mut info: ParameterInfo = std::mem::zeroed();
-                (controller.getParameterInfo(index, &mut info) == kResultOk).then(|| {
-                    (
-                        info.id,
-                        KnobParameter {
-                            name: string128_text(&info.title),
-                            default_value: info.defaultNormalizedValue.clamp(0.0, 1.0),
-                            steps: u32::try_from(info.stepCount).unwrap_or(0),
-                        },
-                    )
-                })
-            })
-            .collect()
+        let mut info: ParameterInfo = std::mem::zeroed();
+        (controller.getParameterInfo(index, &mut info) == kResultOk).then(|| {
+            (
+                info.id,
+                KnobParameter {
+                    name: string128_text(&info.title),
+                    default_value: info.defaultNormalizedValue.clamp(0.0, 1.0),
+                    steps: u32::try_from(info.stepCount).unwrap_or(0),
+                },
+            )
+        })
     }
 }
 

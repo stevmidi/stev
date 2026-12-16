@@ -157,6 +157,14 @@ pub(crate) trait InstrumentEditor {
     fn follow_parameter(&mut self, id: ParamId, value: f64);
 
     /// The gestures the plugin's editor has reported since the last call,
-    /// oldest first.
+    /// oldest first. A format whose plugin said its parameter list changed
+    /// reads the list again here first.
     fn take_parameter_gestures(&mut self) -> Vec<ParameterGesture>;
+
+    /// Reads parameter `id`'s name and default again, at the start of a
+    /// turn of it: a plugin may rename a parameter without saying so
+    /// (Omnisphere names a host-automation slot once a control is given
+    /// one), and an armed knob takes it under the name it has now. Nothing
+    /// by default: CLAP reads names once at load.
+    fn refresh_parameter(&mut self, _id: ParamId) {}
 }

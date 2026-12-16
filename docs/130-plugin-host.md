@@ -228,10 +228,12 @@ methods take a track's position and look the slot up in its `tracks` mirror
   never through a ring of Stev's own: `has_parameters` (whether the knobs can
   drive it — VST3 yes, CLAP not until `400` phase 3, whose panel shows a hint),
   `parameter_info` (the name and default, read at load and never saved; VST3
-  and AU read them again when the plugin says its list or titles changed and
-  at every turn's start, since a plugin may rename a parameter without saying
-  so — Omnisphere names its host-automation slots only once a control is
-  given one; CLAP reads names once at load),
+  and AU read them all again when the plugin says its list or titles
+  changed, and one again at the start of every turn of it,
+  `refresh_parameter`, which the knob panel calls, since a plugin may
+  rename a parameter without saying so — Omnisphere names its
+  host-automation slots only once a control is given one; CLAP reads names
+  once at load and does nothing there),
   `parameter_value` (the value in force, normalized, read each frame the panel
   draws), `set_parameter` (a knob turned in Stev — the sound and the plugin's
   editor follow, and it is never reported back as the user's turn) and

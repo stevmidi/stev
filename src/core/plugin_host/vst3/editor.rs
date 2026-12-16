@@ -47,7 +47,9 @@ use crate::core::plugin_host::window::{
 };
 use crate::models::knobs::ParamId;
 
-use super::component::{MainThreadHalf, parameter_infos, reactivate, terminate_halves};
+use super::component::{
+    MainThreadHalf, parameter_at, parameter_infos, reactivate, terminate_halves,
+};
 use super::guard;
 use super::state;
 use super::voice::Vst3Voice;
@@ -132,10 +134,12 @@ pub(super) struct Vst3Editor {
     /// Set once the plugin has been terminated, so `deactivate` and `Drop`
     /// don't do it twice.
     finished: bool,
-    /// Every parameter's name and default, by id, read at load
-    /// (`component::parameter_infos`) and again whenever the handler says
-    /// the list may have changed — the knob panel's labels.
-    parameters: HashMap<ParamId, ParameterInfo>,
+    /// Every parameter's name and default, by id, with its index: read at
+    /// load (`component::parameter_infos`), again when the plugin says its
+    /// titles changed, and one at a time at a turn's start
+    /// ([`refresh_parameter`](InstrumentEditor::refresh_parameter)) — the
+    /// knob panel's labels.
+    parameters: HashMap<ParamId, (i32, ParameterInfo)>,
 }
 
 impl Vst3Editor {
@@ -147,7 +151,7 @@ impl Vst3Editor {
         plugin: MainThreadHalf,
         plugin_name: &str,
         track: usize,
-        parameters: HashMap<ParamId, ParameterInfo>,
+        parameters: HashMap<ParamId, (i32, ParameterInfo)>,
     ) -> Self {
         Self {
             plugin,
@@ -380,7 +384,7 @@ impl InstrumentEditor for Vst3Editor {
     }
 
     fn parameter_info(&self, id: ParamId) -> Option<&ParameterInfo> {
-        self.parameters.get(&id)
+        self.parameters.get(&id).map(|(_, info)| info)
     }
 
     fn parameter_value(&self, id: ParamId) -> Option<f64> {
@@ -414,19 +418,27 @@ impl InstrumentEditor for Vst3Editor {
         }
     }
 
-    /// Reads the parameter list again first if it may have changed, so a
-    /// turn's start finds its parameter under its current name.
     fn take_parameter_gestures(&mut self) -> Vec<ParameterGesture> {
         let handler = &self.plugin.host.handler;
         if handler.take_params_stale() {
             self.parameters = parameter_infos(self.plugin.controller.as_ref());
-            debug!(
-                "vst3: {}: read {} parameters again",
-                self.title,
-                self.parameters.len()
-            );
         }
         handler.take_gestures()
+    }
+
+    /// One `getParameterInfo` at the index the parameter had ([`refresh_for`]).
+    fn refresh_parameter(&mut self, id: ParamId) {
+        let Some(controller) = &self.plugin.controller else {
+            return;
+        };
+        let index = self.parameters.get(&id).map(|(index, _)| *index);
+        match refresh_for(id, index, |index| parameter_at(controller, index)) {
+            Refresh::One(index, info) => {
+                self.parameters.insert(id, (index, info));
+            }
+            Refresh::All => self.parameters = parameter_infos(Some(controller)),
+            Refresh::Keep => {}
+        }
     }
 }
 
@@ -437,6 +449,37 @@ impl Drop for Vst3Editor {
         // job — the global `HostShutdown` on exit, the voice-dropped ack on a
         // per-track remove — exactly as for CLAP.
         self.terminate();
+    }
+}
+
+/// What a turn's start does to the parameter list.
+#[derive(Debug, PartialEq)]
+enum Refresh {
+    /// The parameter, read again at its index.
+    One(i32, ParameterInfo),
+    /// Its index holds another parameter now: the whole list again.
+    All,
+    /// Nothing: a parameter not in the list (a plugin that adds one says so
+    /// with a restart, which reads the list again) or one that won't read.
+    Keep,
+}
+
+/// What to do for a turn of `id`, last read at `index`, with `read_at`
+/// reading the parameter at an index. Never the whole list for an ID not in
+/// it, so a plugin that reports turns of a hidden parameter doesn't cost a
+/// full read each time.
+fn refresh_for(
+    id: ParamId,
+    index: Option<i32>,
+    read_at: impl FnOnce(i32) -> Option<(ParamId, ParameterInfo)>,
+) -> Refresh {
+    let Some(index) = index else {
+        return Refresh::Keep;
+    };
+    match read_at(index) {
+        Some((found, info)) if found == id => Refresh::One(index, info),
+        Some(_) => Refresh::All,
+        None => Refresh::Keep,
     }
 }
 
@@ -495,6 +538,44 @@ mod tests {
             right,
             bottom,
         }
+    }
+
+    fn info(name: &str) -> ParameterInfo {
+        ParameterInfo {
+            name: name.to_owned(),
+            default_value: 0.0,
+            steps: 0,
+        }
+    }
+
+    #[test]
+    fn a_turn_reads_its_parameter_again_under_its_new_name() {
+        // Omnisphere's host-automation slot, renamed once a control is
+        // given one: the knob takes the name it has now.
+        assert_eq!(
+            refresh_for(8, Some(3), |index| {
+                assert_eq!(index, 3);
+                Some((8, info("Cutoff")))
+            }),
+            Refresh::One(3, info("Cutoff"))
+        );
+    }
+
+    #[test]
+    fn a_parameter_moved_off_its_index_reads_the_whole_list() {
+        assert_eq!(
+            refresh_for(8, Some(3), |_| Some((9, info("Other")))),
+            Refresh::All
+        );
+    }
+
+    #[test]
+    fn a_parameter_not_in_the_list_or_that_wont_read_changes_nothing() {
+        assert_eq!(
+            refresh_for(8, None, |_| panic!("nothing to read")),
+            Refresh::Keep
+        );
+        assert_eq!(refresh_for(8, Some(3), |_| None), Refresh::Keep);
     }
 
     #[test]

@@ -121,10 +121,11 @@ impl Display {
         }
     }
 
-    /// One gesture from the editor of the plugin in engine slot `slot`. A
-    /// turn's start assigns the armed knob, when that plugin is its track's
-    /// (`archive/400-parameter-knobs.md` decision 3). A turn of a parameter one of
-    /// that track's knobs holds is the hand's, as a drag is: its start and
+    /// One gesture from the editor of the plugin in engine slot `slot`. Every
+    /// turn's start reads its parameter's name again (a plugin may rename
+    /// one without saying so), then assigns the armed knob, when that
+    /// plugin is its track's (`archive/400-parameter-knobs.md` decision 3).
+    /// A turn of a parameter one of that track's knobs holds is the hand's, as a drag is: its start and
     /// end hold the knob against playback (decision 6), and its moves are
     /// counted by the unsaved prompt and captured (decisions 9 and 10). A
     /// turn of any other parameter is counted by the unsaved prompt alone,
@@ -139,6 +140,9 @@ impl Display {
         };
         match gesture {
             ParameterGesture::Begin(param, start, at_ns) => {
+                if let Some(loaded) = &mut self.instruments.track_instruments[slot] {
+                    loaded.editor.refresh_parameter(param);
+                }
                 if let Some(knob) = self.armed_knob()
                     && self.knobs_track() == Some(track_idx)
                 {

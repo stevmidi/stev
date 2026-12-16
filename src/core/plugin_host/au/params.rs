@@ -1,7 +1,8 @@
-//! An AU's parameters, read once at load: their names and plain ranges for
-//! the knob panel, and the ranges the voice maps a knob's normalized value
-//! through (`680-audio-units.md` decision 10). Only the global scope's: an
-//! instrument keeps its controls there.
+//! An AU's parameters, read at load: their names and plain ranges for the
+//! knob panel, and the ranges the voice maps a knob's normalized value
+//! through (`680-audio-units.md` decision 10). The editor reads the names
+//! again when the list changes and at a turn's start; the ranges stay as
+//! loaded. Only the global scope's: an instrument keeps its controls there.
 
 use std::collections::HashMap;
 use std::ffi::CStr;
@@ -46,36 +47,33 @@ pub(super) fn read(unit: AuUnit) -> HashMap<ParamId, AuParam> {
         )
     }
     .unwrap_or_default();
-    let mut params = HashMap::new();
-    for id in ids {
-        // SAFETY: an all-zero `AudioUnitParameterInfo` is valid (null
-        // strings, empty name).
-        let mut info: AudioUnitParameterInfo = unsafe { std::mem::zeroed() };
-        // SAFETY: as above; the value is the info struct, element = the ID.
-        if unsafe {
-            guard::get_property(
-                raw,
-                kAudioUnitProperty_ParameterInfo,
-                kAudioUnitScope_Global,
-                id,
-                &mut info,
-            )
-        }
-        .is_err()
-        {
-            continue;
-        }
-        // SAFETY: the info the unit just filled in.
-        let name = unsafe { take_name(&info) };
-        if !info
-            .flags
-            .contains(AudioUnitParameterOptions::Flag_IsWritable)
-        {
-            continue;
-        }
-        params.insert(id, param(name, &info));
+    ids.into_iter()
+        .filter_map(|id| Some((id, read_one(unit, id)?)))
+        .collect()
+}
+
+/// Parameter `id` of `unit`, if it is a writable global one.
+pub(super) fn read_one(unit: AuUnit, id: ParamId) -> Option<AuParam> {
+    // SAFETY: an all-zero `AudioUnitParameterInfo` is valid (null strings,
+    // empty name).
+    let mut info: AudioUnitParameterInfo = unsafe { std::mem::zeroed() };
+    // SAFETY: a live unit on the main thread; the value is the info struct,
+    // element = the ID.
+    unsafe {
+        guard::get_property(
+            unit.raw(),
+            kAudioUnitProperty_ParameterInfo,
+            kAudioUnitScope_Global,
+            id,
+            &mut info,
+        )
     }
-    params
+    .ok()?;
+    // SAFETY: the info the unit just filled in.
+    let name = unsafe { take_name(&info) };
+    info.flags
+        .contains(AudioUnitParameterOptions::Flag_IsWritable)
+        .then(|| param(name, &info))
 }
 
 /// The voice's lookup table for `params`.

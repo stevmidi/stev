@@ -194,22 +194,13 @@ fn every_parameter_has_a_name_and_a_default_in_range() {
 }
 
 #[test]
-fn reading_the_parameters_again_keeps_every_one_and_its_value() {
+fn reading_a_parameter_again_keeps_its_name_and_default() {
     let _synth = one_at_a_time();
     let (voice, mut editor) = load(Activation::realtime(48_000.0), None);
-    let ids = editor_parameter_ids(&editor);
-    assert!(!ids.is_empty());
-    let names = |editor: &AuEditor| -> Vec<String> {
-        ids.iter()
-            .map(|&id| editor.parameter_info(id).unwrap().name.clone())
-            .collect()
-    };
-    let before = names(&editor);
-    let value = editor.parameter_value(ids[0]);
-    editor.reread_parameters();
-    assert_eq!(editor_parameter_ids(&editor), ids);
-    assert_eq!(names(&editor), before);
-    assert_eq!(editor.parameter_value(ids[0]), value);
+    let id = editor_parameter_ids(&editor)[0];
+    let before = editor.parameter_info(id).unwrap().clone();
+    editor.refresh_parameter(id);
+    assert_eq!(editor.parameter_info(id), Some(&before));
     unload(voice, editor);
 }
 
