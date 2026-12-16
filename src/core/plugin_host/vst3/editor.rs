@@ -47,7 +47,7 @@ use crate::core::plugin_host::window::{
 };
 use crate::models::knobs::ParamId;
 
-use super::component::{MainThreadHalf, reactivate, terminate_halves};
+use super::component::{MainThreadHalf, parameter_infos, reactivate, terminate_halves};
 use super::guard;
 use super::state;
 use super::voice::Vst3Voice;
@@ -132,8 +132,9 @@ pub(super) struct Vst3Editor {
     /// Set once the plugin has been terminated, so `deactivate` and `Drop`
     /// don't do it twice.
     finished: bool,
-    /// Every parameter's name and default, by id, read once at load
-    /// (`component::parameter_infos`) — the knob panel's labels.
+    /// Every parameter's name and default, by id, read at load
+    /// (`component::parameter_infos`) and again whenever the handler says
+    /// the list may have changed — the knob panel's labels.
     parameters: HashMap<ParamId, ParameterInfo>,
 }
 
@@ -413,8 +414,19 @@ impl InstrumentEditor for Vst3Editor {
         }
     }
 
+    /// Reads the parameter list again first if it may have changed, so a
+    /// turn's start finds its parameter under its current name.
     fn take_parameter_gestures(&mut self) -> Vec<ParameterGesture> {
-        self.plugin.host.handler.take_gestures()
+        let handler = &self.plugin.host.handler;
+        if handler.take_params_stale() {
+            self.parameters = parameter_infos(self.plugin.controller.as_ref());
+            debug!(
+                "vst3: {}: read {} parameters again",
+                self.title,
+                self.parameters.len()
+            );
+        }
+        handler.take_gestures()
     }
 }
 

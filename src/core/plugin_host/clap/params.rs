@@ -73,8 +73,8 @@ impl ClapParam {
     }
 }
 
-/// Every parameter of a plugin, by ID. Read once at load, as VST3's are: a
-/// plugin that renames its parameters later keeps the old names until it is
+/// Every parameter of a plugin, by ID. Read once at load (VST3 and AU read
+/// theirs again; this table is shared with the audio thread): a plugin that renames its parameters later keeps the old names until it is
 /// loaded again. Shared with the audio thread, which only reads it.
 type ParamTable = HashMap<ParamId, ClapParam>;
 

@@ -34,6 +34,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - A plugin editor that sizes its own view when zoomed (Omnisphere's VST3)
   grows its window with it again, instead of being cut off at the old size.
   Broken in 0.22.0.
+- A knob assigned to a VST3 or AU parameter the plugin renamed after loading
+  shows its current name. Omnisphere names a control's host-automation slot
+  only once Enable Host Automation is chosen on it, and the knob showed the
+  slot's old name (`Spec 8`, or a bare number on the AU).
 
 ## [0.22.0] - 2026-12-14
 

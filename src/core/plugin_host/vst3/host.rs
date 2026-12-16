@@ -137,6 +137,12 @@ pub(super) struct ComponentHandler {
     /// Set by `setDirty(true)`, taken by [`take_gestures`](Self::take_gestures):
     /// a plugin may call it on every edit, and once a frame is enough.
     dirty: AtomicBool,
+    /// Set when the plugin's parameter list may have changed, taken by
+    /// [`take_params_stale`](Self::take_params_stale): the editor reads the
+    /// list again. A turn's start sets it too, since a plugin may rename a
+    /// parameter without saying so (Omnisphere's host-automation slots,
+    /// named only once a control is given one).
+    params_stale: AtomicBool,
     /// The plugin's edit controller while it lives
     /// ([`remember_controller`](Self::remember_controller)), not counted:
     /// the controller holds this handler, so a counted reference would be a
@@ -160,6 +166,7 @@ impl ComponentHandler {
             gestures: unbounded(),
             host_edit: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
+            params_stale: AtomicBool::new(false),
             controller: AtomicPtr::new(null_mut()),
             repaint,
         }
@@ -210,6 +217,12 @@ impl ComponentHandler {
         gestures
     }
 
+    /// Clears and returns whether the parameter list may have changed since
+    /// the last call.
+    pub(super) fn take_params_stale(&self) -> bool {
+        self.params_stale.swap(false, Ordering::Relaxed)
+    }
+
     /// Wakes the reactive UI, so the knob panel follows the plugin at once.
     fn wake(&self) {
         if let Some(ctx) = self.repaint.get() {
@@ -222,9 +235,12 @@ impl IComponentHandlerTrait for ComponentHandler {
     /// A UI gesture started: the knob panel's cue to assign an armed knob,
     /// or to hold a knob's parameter. Reads where the parameter stands now:
     /// its first `performEdit` moves it before the panel hears of this.
+    /// Marks the parameter list stale first, so the editor reads the
+    /// parameter's current name before an armed knob takes it.
     /// Deliberately *not* an error return either way: a plugin that gets
     /// `kNotImplemented` here may refuse to let its UI move at all.
     unsafe fn beginEdit(&self, id: ParamID) -> tresult {
+        self.params_stale.store(true, Ordering::Relaxed);
         let start = self.parameter_value(id);
         self.report(ParameterGesture::Begin(id, start, monotonic_nanos()));
         kResultOk
@@ -246,8 +262,12 @@ impl IComponentHandlerTrait for ComponentHandler {
     /// and otherwise ignored: acting on it would mean tearing the voice down
     /// and rebuilding it mid-playback. The UI is woken, so a knob whose
     /// parameter a preset moved follows at once, and new values are reported:
-    /// a preset is a change to the project.
+    /// a preset is a change to the project. Changed titles, or a component
+    /// to reload, mark the parameter list for the editor to read again.
     unsafe fn restartComponent(&self, flags: int32) -> tresult {
+        if flags & (RestartFlags_::kParamTitlesChanged | RestartFlags_::kReloadComponent) != 0 {
+            self.params_stale.store(true, Ordering::Relaxed);
+        }
         if flags & RestartFlags_::kParamValuesChanged != 0 {
             self.report(ParameterGesture::ValuesChanged);
         } else {
@@ -483,6 +503,25 @@ mod tests {
             vec![ParameterGesture::ValuesChanged]
         );
         assert!(handler.take_gestures().is_empty());
+    }
+
+    #[test]
+    fn changed_titles_or_a_turn_mark_the_parameter_list_stale() {
+        let (params, _receiver) = bridge();
+        let handler = ComponentHandler::new(params, Arc::new(OnceLock::new()));
+        // SAFETY: plain calls on a live handler, as a plugin makes them; no
+        // controller is remembered, so `beginEdit` reads no value.
+        unsafe {
+            handler.restartComponent(RestartFlags_::kLatencyChanged);
+            assert!(!handler.take_params_stale());
+            handler.restartComponent(RestartFlags_::kParamTitlesChanged);
+            assert!(handler.take_params_stale());
+            assert!(!handler.take_params_stale());
+            handler.restartComponent(RestartFlags_::kReloadComponent);
+            assert!(handler.take_params_stale());
+            handler.beginEdit(7);
+            assert!(handler.take_params_stale());
+        }
     }
 
     #[test]

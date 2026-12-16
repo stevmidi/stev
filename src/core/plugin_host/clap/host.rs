@@ -401,7 +401,7 @@ impl<'a> HostStateImpl for ClapHostMainThread<'a> {
 impl<'a> HostParamsImplMainThread for ClapHostMainThread<'a> {
     /// Marks the values to be read again, and wakes the UI so a knob whose
     /// parameter a preset moved follows at once. A changed name or text is
-    /// left: names are read once at load, as VST3's are.
+    /// left: names are read once at load (VST3 and AU read theirs again).
     fn rescan(&self, flags: ParamRescanFlags) {
         if flags.intersects(ParamRescanFlags::VALUES | ParamRescanFlags::ALL) {
             self.values_rescan.set(true);
