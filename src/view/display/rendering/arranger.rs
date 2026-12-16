@@ -5,6 +5,7 @@
 //! the marker strip above it `markers.rs`.
 //! See `030-ui-design.md`.
 
+use egui::emath::GuiRounding;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Align2, Color32, CornerRadius, FontId, Painter, Rangef, Rect, Shape, Stroke, pos2, vec2,
@@ -508,9 +509,18 @@ impl Display {
     /// ellipsis to the row — or, while unnamed, its number (its position,
     /// so it follows a remove above it). Both in one tone,
     /// [`TRACK_NAME_LIFT`] above the header's other text, so naming a track
-    /// never changes its weight. Nothing under an open rename field, which
-    /// draws over the row itself.
+    /// never changes its weight. A thin upright bar of the track's colour
+    /// before it ([`name_row_split`]), the column's one mark of which track
+    /// is which: full strength, as the clips beside it wear the colour. The
+    /// name itself not under an open rename field, which draws over its part
+    /// of the row; the swatch stays.
     fn draw_track_name(&self, painter: &Painter, track_idx: usize, row: Rect) {
+        let (swatch, row) = name_row_split(row);
+        painter.rect_filled(
+            swatch.round_to_pixels(painter.pixels_per_point()),
+            CornerRadius::same(1),
+            self.track_color(track_idx),
+        );
         if self.renaming_track() == Some(track_idx) {
             return;
         }

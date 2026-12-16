@@ -75,8 +75,10 @@ impl Display {
         if !self.is_pane_visible(Pane::Arranger) {
             return None;
         }
-        self.in_pane(Pane::Arranger, |display| display.track_name_rect(track_idx))
-            .map(|row| field_rect(row, TRACK_NAME_FONT_SIZE))
+        self.in_pane(Pane::Arranger, |display| {
+            display.track_name_text_rect(track_idx)
+        })
+        .map(|row| field_rect(row, TRACK_NAME_FONT_SIZE))
     }
 
     /// Once a frame, before input: closes the field, keeping the old name,

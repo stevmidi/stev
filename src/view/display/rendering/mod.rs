@@ -844,6 +844,32 @@ fn track_name_row(lane_top: f32, lane_h: f32, left: f32, right: f32) -> Option<R
         .map(|top| name_row_at(top, left, right))
 }
 
+/// Width of the track-colour swatch at the start of a header's name row: a
+/// thin upright bar. Thin so it reads as part of the name, never as a
+/// smaller copy of the selected track's 4px block at the column's edge (3pt
+/// was tried and began to).
+const TRACK_NAME_SWATCH_W: f32 = 2.0;
+/// Height of the swatch: a little over the name's cap height, so the two
+/// read as one line.
+const TRACK_NAME_SWATCH_H: f32 = 10.0;
+/// Gap from the swatch to the name.
+const TRACK_NAME_SWATCH_GAP: f32 = 6.0;
+
+/// Splits a header's name row into the track-colour swatch (a thin upright
+/// bar at the row's left, centred on it) and the room for the name right of
+/// it — what the name and its rename field are laid out in, so the swatch
+/// stays in sight while renaming. A row too narrow for both gives the
+/// swatch whatever there is and the name nothing.
+pub(super) fn name_row_split(row: Rect) -> (Rect, Rect) {
+    let size = vec2(TRACK_NAME_SWATCH_W, TRACK_NAME_SWATCH_H).min(row.size());
+    let swatch = Rect::from_center_size(pos2(row.min.x + size.x / 2.0, row.center().y), size);
+    let text_left = (swatch.max.x + TRACK_NAME_SWATCH_GAP).min(row.max.x);
+    (
+        swatch,
+        Rect::from_x_y_ranges(text_left..=row.max.x, row.y_range()),
+    )
+}
+
 /// Width of one channel of a track header's meter.
 const TRACK_METER_W: f32 = 4.0;
 /// Gap between a track meter's left and right channels.
@@ -1370,6 +1396,14 @@ impl Display {
     pub(super) fn track_name_rect(&self, track_idx: usize) -> Option<Rect> {
         let (lane_top, lane_h, left, right) = self.track_header_band(track_idx)?;
         track_name_row(lane_top, lane_h, left, right)
+    }
+
+    /// The part of `track_idx`'s name row the name itself takes, right of
+    /// the track-colour swatch ([`name_row_split`]): what the rename field
+    /// covers, so the swatch stays in sight.
+    pub(super) fn track_name_text_rect(&self, track_idx: usize) -> Option<Rect> {
+        self.track_name_rect(track_idx)
+            .map(|row| name_row_split(row).1)
     }
 
     /// `track_idx`'s lane top and height and the header controls' left and
@@ -2088,8 +2122,8 @@ mod tests {
         ADD_TRACK_ROW_H, ARRANGER_LANE_SEAM_W, ARRANGER_MIN_LANE_H, ArrangerLayout, CLIP_HEADER_H,
         TRACK_BTN_H, TRACK_BTN_W, TRACK_NAME_ROW_H, arranger_add_row_h, arranger_lane_h,
         arranger_max_scroll_y, arranger_scroll_y_to_show, clip_body_band, clip_resize_band,
-        gap_spans, nearest_snap_tick, seam_inset_band, seam_y, snap_edge_ticks, tick_overlap,
-        track_header_rects, track_name_row,
+        gap_spans, name_row_split, nearest_snap_tick, seam_inset_band, seam_y, snap_edge_ticks,
+        tick_overlap, track_header_rects, track_name_row,
     };
     use super::{
         CLIP_CORNER_R, clip_corners, rounded_body_part, thumbnail_note_h, thumbnail_note_y,
@@ -2517,6 +2551,26 @@ mod tests {
         // Gone only when not even it fits.
         assert!(track_name_row(0.0, 12.0, 12.0, 110.0).is_none());
         assert!(track_name_row(0.0, 120.0, 12.0, 15.0).is_none());
+    }
+
+    #[test]
+    fn the_swatch_leads_the_name_row_and_the_name_takes_the_rest() {
+        let row = track_header_rects(0.0, 120.0, 12.0, 110.0).unwrap().name;
+        let (swatch, text) = name_row_split(row);
+        // A thin upright bar at the row's left, centred on it, inside it.
+        assert!(swatch.height() > swatch.width());
+        assert!(row.contains_rect(swatch));
+        assert_eq!(swatch.min.x, row.min.x);
+        assert_eq!(swatch.center().y, row.center().y);
+        // The name right of it, a gap apart, to the row's end, full height.
+        assert!(text.min.x > swatch.max.x);
+        assert_eq!(text.max.x, row.max.x);
+        assert_eq!(text.y_range(), row.y_range());
+        // A row too narrow for both: the swatch shrinks, the name gets nothing.
+        let narrow = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, TRACK_NAME_ROW_H));
+        let (swatch, text) = name_row_split(narrow);
+        assert_eq!(swatch.width(), 1.0);
+        assert_eq!(text.width(), 0.0);
     }
 
     #[test]
