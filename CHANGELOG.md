@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-16
+
 ### Changed
 
 - The track header's volume and pan bars are drawn as the knobs are: a grey
