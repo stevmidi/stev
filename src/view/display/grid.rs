@@ -1427,4 +1427,24 @@ mod tests {
         assert_eq!(Subdivision::Straight.toggled(), Subdivision::Triplet);
         assert_eq!(Subdivision::Triplet.toggled(), Subdivision::Straight);
     }
+
+    #[test]
+    fn only_triplet_rungs_are_labelled_as_triplets() {
+        // `snap_label` reads a triplet from a factor of 3 in its fraction's
+        // denominator: every rung of the straight ladder, in every meter,
+        // must read straight, and every triplet rung below the beat triplet.
+        for n in 1..=16 {
+            for d in [4, 8] {
+                let m = meter(n, d);
+                for rung in ladder(m, Subdivision::Straight) {
+                    let label = snap_label(rung, m.bar_ticks());
+                    assert!(!label.ends_with('T'), "{m:?} {rung}: {label}");
+                }
+                for rung in ladder(m, Subdivision::Triplet).filter(|&t| t < m.beat_ticks()) {
+                    let label = snap_label(rung, m.bar_ticks());
+                    assert!(label.ends_with('T'), "{m:?} {rung}: {label}");
+                }
+            }
+        }
+    }
 }
