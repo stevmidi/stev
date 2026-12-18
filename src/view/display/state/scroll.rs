@@ -206,6 +206,21 @@ impl Display {
             rescaled_clip_scroll_x(self.render.clip_scroll_x, self.render.clip_last_ppt, ppt);
         self.render.clip_last_ppt = Some(ppt);
 
+        // A note drag moves the notes whose reach is part of the range: held
+        // to it, the clamp would pull the view as a dragged note's reach
+        // shrinks, moving the tick under a still pointer and the note on with
+        // it, a bar at a time (a note or a note's start carried far before
+        // the clip's start, then back). So while one is held, wherever the
+        // view is stays in range (`hold_clip_view_in_range`), as after it.
+        if self
+            .gesture
+            .note_drag
+            .as_ref()
+            .is_some_and(|drag| drag.dragging)
+        {
+            self.hold_clip_view_in_range();
+        }
+
         let (min_scroll_x, max_scroll_x) =
             self.clip_scroll_bounds(self.region_bounds_for_render(), ppt);
         self.render.clip_scroll_x = self.render.clip_scroll_x.clamp(min_scroll_x, max_scroll_x);

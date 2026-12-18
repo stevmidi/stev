@@ -334,15 +334,11 @@ fn edge_scroll_velocity(pos: f32, (lo, hi): (f32, f32), armed: AxisArming) -> f3
 }
 
 impl Display {
-    /// Holds the clip view where a note drag's press found it: the view is
-    /// taken into the kept drag span (`RenderState::clip_drag_span`), so the
-    /// scroll range can't shrink under it as the drag moves the notes.
-    /// Without it, a view at the range's left limit with the dragged note
-    /// the furthest left (after a long drag before the clip's start) was
-    /// pulled right by the clamp as the note's reach shrank, which moved the
-    /// tick under a still pointer and the note further right: jumps of a bar
-    /// at a time. Clip pane only.
-    pub(super) fn hold_clip_view_in_range(&mut self) {
+    /// Takes the clip view as it is into the kept drag span
+    /// (`RenderState::clip_drag_span`): `sync_clip_scroll` does, each frame a
+    /// note drag is held, so the scroll range never shrinks under the drag.
+    /// Clip pane only.
+    pub(in crate::view::display) fn hold_clip_view_in_range(&mut self) {
         self.widen_clip_drag_span(0);
     }
 

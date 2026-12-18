@@ -1706,7 +1706,7 @@ impl Display {
         &self,
     ) -> Option<(BrowserCategory, CategoryButton)> {
         self.hovered_browser_row()?;
-        let pointer = self.canvas_pointer()?;
+        let pointer = self.hover_pointer()?;
         self.browser_category_button_at(pointer.x, pointer.y)
     }
 
