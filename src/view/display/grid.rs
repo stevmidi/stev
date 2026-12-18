@@ -188,6 +188,83 @@ impl GridDensity {
         let at = (self as usize).saturating_add_signed(step);
         GridDensity::ALL[at.min(GridDensity::ALL.len() - 1)]
     }
+
+    /// The nearest level `step`'s way (+1 narrower, −1 wider) whose snap
+    /// (`snap_at`, the pane's `snap_ticks` at a level and the zoom now)
+    /// differs from this one's, else this one: a grid key never moves to a
+    /// level that looks the same, so no press is spent where it can't be
+    /// seen and none has to be pressed back before the grid moves again
+    /// (`710-grid-density-and-snap.md` § Changes while building).
+    pub(super) fn visible_step(
+        self,
+        step: isize,
+        snap_at: impl Fn(GridDensity) -> i32,
+    ) -> GridDensity {
+        let now = snap_at(self);
+        let mut level = self;
+        loop {
+            let next = level.stepped(step);
+            if next == level {
+                return self;
+            }
+            if snap_at(next) != now {
+                return next;
+            }
+            level = next;
+        }
+    }
+}
+
+/// A pane's own grid choices (`710-grid-density-and-snap.md` decisions 5,
+/// 7 and 14): its density and whether snap is on. One per pane, `Narrow`
+/// with snap on at each launch, never saved.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) struct PaneGrid {
+    /// How dense the adaptive grid gets below the beat (`⌘1`/`⌘2`).
+    pub(super) density: GridDensity,
+    /// Whether pointer gestures land on the grid (`⌘4`). The grid is drawn
+    /// and the arrow keys step by it either way (decision 12).
+    pub(super) snap: bool,
+}
+
+impl Default for PaneGrid {
+    fn default() -> Self {
+        PaneGrid {
+            density: GridDensity::default(),
+            snap: true,
+        }
+    }
+}
+
+/// Whether a pointer gesture snaps: the pane's `snap` switch, inverted
+/// while `⌘` is held during a drag (`710-grid-density-and-snap.md`
+/// decision 13, Ableton's rule).
+pub(super) fn snaps(snap: bool, command_in_drag: bool) -> bool {
+    snap != command_in_drag
+}
+
+/// The snap readout's text for a grid of `snap_ticks` in a meter with
+/// `bar_ticks` (`710-grid-density-and-snap.md` decision 15): whole bars
+/// as `1 Bar`, `2 Bars` …, anything finer as its fraction of a whole note
+/// in lowest terms (`1/16`, `1/4`, and `3/8` for 6/8's dotted-quarter half
+/// bar), as Ableton writes it.
+pub(super) fn snap_label(snap_ticks: i32, bar_ticks: i32) -> String {
+    if snap_ticks % bar_ticks == 0 {
+        let bars = snap_ticks / bar_ticks;
+        return if bars == 1 {
+            "1 Bar".to_owned()
+        } else {
+            format!("{bars} Bars")
+        };
+    }
+    let whole = 4 * PPQN;
+    let common = gcd(snap_ticks, whole);
+    format!("{}/{}", snap_ticks / common, whole / common)
+}
+
+/// Greatest common divisor of two positive numbers.
+fn gcd(a: i32, b: i32) -> i32 {
+    if b == 0 { a } else { gcd(b, a % b) }
 }
 
 /// Which tier a grid line at some tick belongs to — its *coarsest* one, since
@@ -331,7 +408,10 @@ pub(super) fn grid_tiers(
 
 #[cfg(test)]
 mod tests {
-    use super::{GridDensity, GridRole, GridSurface, GridTiers, MIN_LABEL_PX, grid_tiers, ladder};
+    use super::{
+        GridDensity, GridRole, GridSurface, GridTiers, MIN_LABEL_PX, PaneGrid, grid_tiers, ladder,
+        snap_label, snaps,
+    };
     use crate::core::config::{ARRANGER_MIN_PX_PER_BEAT, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT};
     use crate::core::time::{Meter, beats_to_ticks, px_per_beat_to_ppt, sixteenth_straight_ticks};
 
@@ -618,6 +698,76 @@ mod tests {
             )
             .has_tier_below_beat()
         );
+    }
+
+    /// The grid keys skip the levels that look the same at this zoom, and
+    /// stay put when no level further that way changes the grid.
+    #[test]
+    fn a_grid_key_skips_levels_that_change_nothing() {
+        // As in a zoomed-out arranger: Widest … Medium all stop at the beat.
+        let snap_at = |density: GridDensity| match density {
+            GridDensity::Widest | GridDensity::Wide | GridDensity::Medium => 960,
+            GridDensity::Narrow => 480,
+            GridDensity::Narrowest => 480,
+        };
+        assert_eq!(
+            GridDensity::Narrow.visible_step(-1, snap_at),
+            GridDensity::Medium
+        );
+        assert_eq!(
+            GridDensity::Medium.visible_step(-1, snap_at),
+            GridDensity::Medium,
+            "no wider level changes the grid"
+        );
+        assert_eq!(
+            GridDensity::Narrow.visible_step(1, snap_at),
+            GridDensity::Narrow,
+            "Narrowest looks the same"
+        );
+        assert_eq!(
+            GridDensity::Widest.visible_step(1, snap_at),
+            GridDensity::Narrow,
+            "the same-looking levels are skipped"
+        );
+    }
+
+    #[test]
+    fn snap_starts_on_at_narrow() {
+        assert_eq!(
+            PaneGrid::default(),
+            PaneGrid {
+                density: GridDensity::Narrow,
+                snap: true,
+            }
+        );
+    }
+
+    #[test]
+    fn command_in_a_drag_inverts_snap() {
+        assert!(snaps(true, false));
+        assert!(!snaps(true, true), "⌘ mid-drag takes the drag off the grid");
+        assert!(!snaps(false, false));
+        assert!(snaps(false, true), "with snap off, ⌘ mid-drag snaps");
+    }
+
+    #[test]
+    fn the_readout_names_every_rung_as_ableton_does() {
+        let four_four = FOUR_FOUR.bar_ticks();
+        let six_eight = Meter::new(6, 8).expect("6/8").bar_ticks();
+        let cases = [
+            (sixteenth_straight_ticks(), four_four, "1/16"),
+            (beats_to_ticks(1.0) / 8, four_four, "1/32"),
+            (15, four_four, "1/256"),
+            (beats_to_ticks(1.0), four_four, "1/4"),
+            (four_four / 2, four_four, "1/2"),
+            (six_eight / 2, six_eight, "3/8"),
+            (four_four, four_four, "1 Bar"),
+            (4 * four_four, four_four, "4 Bars"),
+            (six_eight, six_eight, "1 Bar"),
+        ];
+        for (snap, bar, label) in cases {
+            assert_eq!(snap_label(snap, bar), label, "{snap} in a bar of {bar}");
+        }
     }
 
     #[test]

@@ -700,6 +700,19 @@ pub(crate) enum InputEvent {
         /// Signed step: `±` one snap-grid unit, in ticks.
         step_ticks: i32,
     },
+    /// `←`/`→` (and `⇧←`/`⇧→` for the length) on selected notes in `Clip`:
+    /// move them one step of the clip view's *visible* grid, relative to
+    /// where they are, so played timing stays as played
+    /// (`710-grid-density-and-snap.md` decision 12). The view resolves the
+    /// step, as for `MoveCursorByGrid`; the handler sends
+    /// `SequencerCommand::NudgeSelectedEventsByGrid` or
+    /// `NudgeSelectedEventsLengthByGrid`.
+    NudgeNotesByGrid {
+        /// Signed step: `±` one snap-grid unit, in ticks.
+        step_ticks: i32,
+        /// The length (`⇧`), not the position.
+        length: bool,
+    },
     /// Arranger clip band drag released over a new position: move the clip
     /// there, carving out whatever it lands on (`MoveClipEdit`, undoable).
     /// The only mutation a whole-clip drag ever sends — the drag itself is a

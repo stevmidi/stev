@@ -1333,8 +1333,13 @@ impl Display {
     /// press (`ClipResizeDrag::ticks_at_press`), as in Ableton: the dragged
     /// edge snaps back to where it started and never catches on where it is
     /// now. Here rather than in the resize alone: the hover line is
-    /// re-derived on every move of that drag too (`refresh_hovers`).
+    /// re-derived on every move of that drag too (`refresh_hovers`). With
+    /// snap off the edges go too, and the pointer's raw tick is taken
+    /// (`710-grid-density-and-snap.md` decision 11).
     pub(super) fn track_snapped_tick_at(&self, x: f32, track_idx: usize) -> i32 {
+        if !self.pointer_snaps() {
+            return self.screen_x_to_tick(x);
+        }
         let clips = self.render.clip_shapes.iter().map(|shape| {
             let ticks = (shape.start_tick(), shape.end_tick());
             (shape.track_idx(), shape.clip_id(), ticks)
@@ -1692,6 +1697,9 @@ impl eframe::App for Display {
         let alt = ctx.input(|i| i.modifiers.alt);
         self.sync_clip_move_copy(alt);
         self.sync_note_drag_copy(alt);
+        // ⌘ inverts a held drag's snap, read the same way: a key alone sends
+        // no motion, so the drag takes it at its next move.
+        self.gesture.command_held = ctx.input(|i| i.modifiers.command);
         self.handle_input_events(ctx);
         // The menus' command shortcuts in step with the keymap, after the
         // input that may have rebound one: the same frame, with no repaint

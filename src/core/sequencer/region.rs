@@ -83,10 +83,10 @@ impl Sequencer {
     /// Target tick for a grid-snapped cursor step (Left/Right inside a clip):
     /// see [`clip_cursor_grid_step_target`](Self::clip_cursor_grid_step_target).
     /// `step_ticks` is resolved by the view in `Clip` — the zoom-adaptive
-    /// snap, the same resolution as `Display::cursor_grid_ticks()`'s mouse
-    /// snap. `None` when no clip is selected. The caller routes the result
-    /// through `set_clip_cursor_workflow` so the transport cursor stays in
-    /// sync.
+    /// snap, the grid the mouse snaps to while snapping
+    /// (`Display::cursor_grid_ticks`). `None` when no clip is selected. The
+    /// caller routes the result through `set_clip_cursor_workflow` so the
+    /// transport cursor stays in sync.
     pub(crate) fn grid_snapped_selected_clip_cursor_tick(&self, step_ticks: i32) -> Option<i32> {
         self.selected_clip_cursor_tick()
             .map(|current| Self::clip_cursor_grid_step_target(current, step_ticks))

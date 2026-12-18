@@ -13,7 +13,7 @@ use egui::Rect;
 use super::clip_lane::ClipLane;
 use super::clip_shape::ClipShape;
 use super::event_shape::EventShape;
-use super::grid::GridDensity;
+use super::grid::PaneGrid;
 use super::pane::{ClipPanel, Pane};
 use super::status_message::StatusMessage;
 use crate::metadata::clip_view::ControllerMoves;
@@ -86,12 +86,12 @@ pub(super) struct RenderState {
     /// (`reset_clip_zoom`: clip entry/exit, project load, zooming out to fit)
     /// and by any manual zoom.
     pub(super) clip_zoom_history: ZoomHistory,
-    /// The arranger's grid density (`⌘1`/`⌘2`). View-local and never saved:
-    /// `Narrow` at each launch, kept across project loads
-    /// (`710-grid-density-and-snap.md` decisions 5 and 7).
-    pub(super) arranger_grid_density: GridDensity,
-    /// The clip view's grid density, as `arranger_grid_density`.
-    pub(super) clip_grid_density: GridDensity,
+    /// The arranger's grid density (`⌘1`/`⌘2`) and snap (`⌘4`). View-local
+    /// and never saved: `Narrow` with snap on at each launch, kept across
+    /// project loads (`710-grid-density-and-snap.md` decisions 5, 7 and 14).
+    pub(super) arranger_grid: PaneGrid,
+    /// The clip view's grid choices, as `arranger_grid`.
+    pub(super) clip_grid: PaneGrid,
     /// The clip view's home framing, in event ticks: the lead clip's reach
     /// (window, notes kept outside it, headroom) when it was opened
     /// (`frame_clip_home`), held through edits so editing edges never moves
@@ -167,8 +167,8 @@ impl RenderState {
             arranger_zoom_history: ZoomHistory::default(),
             clip_px_per_beat: None,
             clip_zoom_history: ZoomHistory::default(),
-            arranger_grid_density: GridDensity::default(),
-            clip_grid_density: GridDensity::default(),
+            arranger_grid: PaneGrid::default(),
+            clip_grid: PaneGrid::default(),
             clip_home_span: None,
             clip_home_notes: None,
             clip_centre_row: None,

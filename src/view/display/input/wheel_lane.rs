@@ -139,8 +139,11 @@ impl Display {
             return;
         };
         let tick = self.snapped_tick_at(x);
-        self.gesture.wheel_span =
-            snapped_span(anchor.min(tick), anchor.max(tick), self.cursor_grid_ticks());
+        self.gesture.wheel_span = snapped_span(
+            anchor.min(tick),
+            anchor.max(tick),
+            self.pointer_grid_ticks(),
+        );
     }
 
     /// Drops the wheel span and any drag marking one.

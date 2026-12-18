@@ -61,20 +61,21 @@ pub const fn snap_to_grid(tick: i32, grid_resolution: i32) -> i32 {
     (tick + grid_resolution / 2).div_euclid(grid_resolution) * grid_resolution
 }
 
-/// Steps a non-negative tick position to the next/previous `grid_ticks`
-/// boundary: `direction > 0` jumps forward to the next boundary strictly
-/// ahead, `direction <= 0` jumps back to the previous one (a full step back
-/// when already sitting exactly on one). Used to give keyboard cursor
+/// Steps a tick position to the next/previous `grid_ticks` boundary:
+/// `direction > 0` jumps forward to the next boundary strictly ahead,
+/// `direction <= 0` jumps back to the previous one (a full step back when
+/// already sitting exactly on one). Negative ticks (a note moved before the
+/// clip's start) step on the same lines. Used to give keyboard cursor
 /// stepping the same grid resolution as mouse-driven placement
 /// (`Display::cursor_grid_ticks`) — the zoom-adaptive snap in the arranger,
 /// a sixteenth note in the clip view — instead of a coarser fixed step.
 pub const fn step_to_grid(tick: i32, grid_ticks: i32, direction: i32) -> i32 {
     if direction > 0 {
-        (tick / grid_ticks + 1) * grid_ticks
-    } else if tick % grid_ticks == 0 {
+        (tick.div_euclid(grid_ticks) + 1) * grid_ticks
+    } else if tick.rem_euclid(grid_ticks) == 0 {
         tick - grid_ticks
     } else {
-        (tick / grid_ticks) * grid_ticks
+        tick.div_euclid(grid_ticks) * grid_ticks
     }
 }
 
@@ -635,6 +636,18 @@ mod tests {
     fn step_to_grid_backward_mid_grid_rounds_down_to_current_boundary() {
         let beat = beats_to_ticks(1.0);
         assert_eq!(step_to_grid(beat + 10, beat, -1), beat);
+    }
+
+    /// Regression: below zero the steps truncated toward zero, so a note
+    /// moved before the clip's start stepped past a grid line or onto the
+    /// wrong one.
+    #[test]
+    fn step_to_grid_steps_on_the_same_lines_below_zero() {
+        let beat = beats_to_ticks(1.0);
+        assert_eq!(step_to_grid(-10, beat, 1), 0);
+        assert_eq!(step_to_grid(-10, beat, -1), -beat);
+        assert_eq!(step_to_grid(-beat, beat, -1), -2 * beat);
+        assert_eq!(step_to_grid(-beat, beat, 1), 0);
     }
 
     #[test]

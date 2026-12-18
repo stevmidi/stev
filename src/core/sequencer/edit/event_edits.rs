@@ -649,7 +649,7 @@ impl NudgeNotesEdit {
             _ => None,
         });
         let (origin, nudge) = match run {
-            Some(press) => (Arc::clone(&press.origin), press.nudge + nudge),
+            Some(press) => (Arc::clone(&press.origin), press.nudge.clone() + nudge),
             None => (Arc::clone(clip.shared_events()), nudge),
         };
         Some(Self {
@@ -673,11 +673,11 @@ impl NudgeNotesEdit {
     /// clip edit, snapshotting the events from before this press for undo.
     pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
         let origin = Arc::clone(&self.origin);
-        let nudge = self.nudge;
+        let nudge = self.nudge.clone();
         let selection = self.state.selected_event_ids.clone();
         self.state.edit_with(sequencer, |clip| {
             clip.restore_shared_events(origin);
-            clip.apply_note_nudge(&selection, nudge);
+            clip.apply_note_nudge(&selection, &nudge);
             selection
         })
     }

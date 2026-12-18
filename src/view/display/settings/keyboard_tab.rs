@@ -489,6 +489,7 @@ const FIXED: &[FixedGroup] = &[
             ("Ruler click", "Play from there, the marquee kept"),
             ("Loop band drag", "Move the loop, or an edge of it"),
             ("Overview drag", "Scroll sideways, zoom up / down"),
+            ("⌘ during a drag", "Off the grid (on, with snap off)"),
         ],
     ),
     (
@@ -498,6 +499,7 @@ const FIXED: &[FixedGroup] = &[
             ("Drag", "Move the notes, or resize by an edge"),
             ("⌥ drag", "Copy the notes"),
             ("⌘ drag", "Change the velocity"),
+            ("⌘ during a drag", "Off the grid (on, with snap off)"),
             ("Band drag", "Move the clip's start / end"),
             ("Legend drag", "Zoom / scroll the note rows"),
         ],

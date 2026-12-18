@@ -1005,6 +1005,12 @@ impl Display {
                 self.step_grid_density(if action == Action::NarrowGrid { 1 } else { -1 });
                 true
             }
+            // `⌘4` turns that pane's snap off or on, as view-local and
+            // unsaved as the density.
+            InputEvent::Action(Action::ToggleSnap) if self.timeline_pane_shown() => {
+                self.toggle_snap();
+                true
+            }
             // Hover and drags run in the pane the pointer is over — or, with
             // the button held, the one the press landed in, so a drag never
             // changes pane mid-gesture.
@@ -1266,6 +1272,25 @@ impl Display {
                 self.input_event_tx
                     .send(InputEvent::MoveCursorByGrid {
                         step_ticks: direction * self.cursor_grid_ticks(),
+                    })
+                    .is_ok()
+            }
+            // ←/→ on selected notes move them one visible grid step, ⇧ their
+            // length, relative to where they are (`710` decision 12); bound
+            // here for the step, as the cursor's is. ⌘←/→, the fine nudge,
+            // is the handler's.
+            InputEvent::KeyPressed {
+                key: key @ (Key::ArrowLeft | Key::ArrowRight),
+                modifiers,
+            } if !modifiers.command
+                && !modifiers.alt
+                && self.view_state().is_clip_view()
+                && self.has_event_selection() =>
+            {
+                self.input_event_tx
+                    .send(InputEvent::NudgeNotesByGrid {
+                        step_ticks: Self::horizontal_direction(key) * self.cursor_grid_ticks(),
+                        length: modifiers.shift,
                     })
                     .is_ok()
             }

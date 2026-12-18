@@ -291,9 +291,14 @@ const CASES: &[Case] = &[
         command: |_| SequencerCommand::NudgeSelectedEvents(24),
     },
     Case {
-        name: "NudgeSelectedEventsLength (clip)",
+        name: "NudgeSelectedEventsByGrid (clip)",
         setup: select_all,
-        command: |_| SequencerCommand::NudgeSelectedEventsLength(24),
+        command: |_| SequencerCommand::NudgeSelectedEventsByGrid(240),
+    },
+    Case {
+        name: "NudgeSelectedEventsLengthByGrid (clip)",
+        setup: select_all,
+        command: |_| SequencerCommand::NudgeSelectedEventsLengthByGrid(240),
     },
     Case {
         name: "TransposeSelectedEvents (clip)",

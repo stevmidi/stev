@@ -123,13 +123,13 @@ impl Display {
 
     /// Follows a held flag to the pointer at `(x, y)`: past the latch, the
     /// marker's preview moves on the zoom-adaptive arranger grid
-    /// (`cursor_grid_ticks`).
+    /// (`pointer_grid_ticks`).
     pub(super) fn extend_marker_drag(&mut self, x: f32, y: f32) {
         let Some(origin) = self.gesture.marker_drag.map(|drag| drag.origin) else {
             return;
         };
         let pointer_tick = self.screen_x_to_tick(x);
-        let grid = self.cursor_grid_ticks();
+        let grid = self.pointer_grid_ticks();
         let past_threshold = past_drag_threshold(origin, (x, y), Self::DRAG_THRESHOLD_PX);
         if let Some(drag) = self.gesture.marker_drag.as_mut() {
             drag.extend(pointer_tick, grid, past_threshold);

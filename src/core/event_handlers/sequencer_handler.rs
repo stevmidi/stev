@@ -330,8 +330,18 @@ impl EventHandlers {
                 self.nudge_notes_workflow(sequencer, undo_record, NoteNudge::time(*nudge));
             }
 
-            SequencerCommand::NudgeSelectedEventsLength(nudge) => {
-                self.nudge_notes_workflow(sequencer, undo_record, NoteNudge::length(*nudge));
+            SequencerCommand::NudgeSelectedEventsByGrid(step_ticks) => {
+                let nudge = sequencer
+                    .selected_clip()
+                    .map(|clip| clip.grid_time_nudge(&clip.selected_event_ids(), *step_ticks));
+                self.nudge_notes_workflow(sequencer, undo_record, nudge.unwrap_or_default());
+            }
+
+            SequencerCommand::NudgeSelectedEventsLengthByGrid(step_ticks) => {
+                let nudge = sequencer
+                    .selected_clip()
+                    .map(|clip| clip.grid_length_nudge(&clip.selected_event_ids(), *step_ticks));
+                self.nudge_notes_workflow(sequencer, undo_record, nudge.unwrap_or_default());
             }
 
             SequencerCommand::TransposeSelectedEvents(semitones) => {

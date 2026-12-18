@@ -104,7 +104,7 @@ use self::fields::meter_field::MeterChip;
 use self::fields::tempo_field::TempoChip;
 use self::fields::track_rename::TrackRename;
 use self::gesture_state::GestureState;
-use self::grid::{GridDensity, GridSurface, GridTiers, grid_tiers};
+use self::grid::{GridDensity, GridSurface, GridTiers, PaneGrid, grid_tiers, snaps};
 use self::input::DragPointer;
 use self::instrument::InstrumentHost;
 use self::knob_panel::KnobPanel;
@@ -990,9 +990,9 @@ impl Display {
     }
 
     /// Screen x → absolute tick snapped to the pointer grid
-    /// (`cursor_grid_ticks`).
+    /// (`pointer_grid_ticks`): the raw tick with snap off.
     fn snapped_tick_at(&self, screen_x: f32) -> i32 {
-        snap_to_grid(self.screen_x_to_tick(screen_x), self.cursor_grid_ticks())
+        snap_to_grid(self.screen_x_to_tick(screen_x), self.pointer_grid_ticks())
     }
 
     /// Inverse of `screen_x_to_tick`: maps an absolute tick to its rounded screen
@@ -1282,8 +1282,13 @@ impl Display {
     /// see `GridSurface`). Drives the grid lines, ruler labels, snap and
     /// cursor-follow paging alike — see `grid.rs`.
     fn grid_tiers(&self) -> GridTiers {
-        let pane = self.active_pane();
-        let surface = match pane {
+        self.grid_tiers_at(self.pane_grid(self.active_pane()).density)
+    }
+
+    /// [`grid_tiers`](Self::grid_tiers) at `density` in place of the
+    /// active pane's own.
+    fn grid_tiers_at(&self, density: GridDensity) -> GridTiers {
+        let surface = match self.active_pane() {
             Pane::Clip => GridSurface::PianoRoll,
             Pane::Arranger => GridSurface::Arranger,
         };
@@ -1291,51 +1296,99 @@ impl Display {
             self.pixels_per_tick(),
             surface.snap_floor_ticks(),
             surface,
-            self.grid_density(pane),
+            density,
             self.meter(),
         )
     }
 
-    /// `pane`'s grid density (`710-grid-density-and-snap.md` decision 5).
-    fn grid_density(&self, pane: Pane) -> GridDensity {
+    /// `pane`'s grid choices (`710-grid-density-and-snap.md` decision 5).
+    fn pane_grid(&self, pane: Pane) -> PaneGrid {
         match pane {
-            Pane::Clip => self.render.clip_grid_density,
-            Pane::Arranger => self.render.arranger_grid_density,
+            Pane::Clip => self.render.clip_grid,
+            Pane::Arranger => self.render.arranger_grid,
+        }
+    }
+
+    /// The grid choices of the pane with the keyboard, which the grid keys
+    /// act on as the zoom keys do.
+    fn focused_pane_grid_mut(&mut self) -> &mut PaneGrid {
+        match self.focused_pane() {
+            Pane::Clip => &mut self.render.clip_grid,
+            Pane::Arranger => &mut self.render.arranger_grid,
         }
     }
 
     /// `⌘1` (`step` +1, narrower) / `⌘2` (−1): steps the grid density of
-    /// the pane with the keyboard one level, as the zoom keys act on it;
-    /// past Narrowest or Widest the key does nothing
-    /// (`710-grid-density-and-snap.md` decision 6).
+    /// the pane with the keyboard to the nearest level that changes its grid
+    /// at the zoom now (`GridDensity::visible_step`); with none that way the
+    /// key does nothing (`710-grid-density-and-snap.md` decision 6 and
+    /// § Changes while building).
     fn step_grid_density(&mut self, step: isize) {
-        let density = match self.focused_pane() {
-            Pane::Clip => &mut self.render.clip_grid_density,
-            Pane::Arranger => &mut self.render.arranger_grid_density,
-        };
-        *density = density.stepped(step);
+        let pane = self.focused_pane();
+        let density = self.in_pane(pane, |display| {
+            let current = display.pane_grid(pane).density;
+            current.visible_step(step, |level| display.grid_tiers_at(level).snap_ticks)
+        });
+        self.focused_pane_grid_mut().density = density;
+    }
+
+    /// `⌘4`: turns snap off or on in the pane with the keyboard
+    /// (`710-grid-density-and-snap.md` decision 11).
+    fn toggle_snap(&mut self) {
+        let grid = self.focused_pane_grid_mut();
+        grid.snap = !grid.snap;
     }
 
     /// Whether a timeline pane is on screen for the view-only keys (the
-    /// zoom, zoom to fit / back, the grid density): the arranger view, or
-    /// the clip panel shown.
+    /// zoom, zoom to fit / back, the grid keys): the arranger view, or the
+    /// clip panel shown.
     fn timeline_pane_shown(&self) -> bool {
         self.view_state() == ViewState::Arranger || self.is_pane_visible(Pane::Clip)
     }
 
-    /// Grid resolution (in ticks) that every mouse gesture snaps to for the
-    /// current view — cursor-line hover, click placement, time-selection
-    /// drag edges, and clip-resize drag edges (`gestures.rs`); in the
-    /// arranger a nearer clip edge wins over it (`pointer_tick_at`). It is
-    /// the finest *visible* grid tier (`GridTiers::snap_ticks`), so it
-    /// follows the zoom. The keyboard's plain
-    /// Left/Right step matches this same resolution (`MoveCursorByGrid` →
+    /// The grid's finest visible tier in the active pane
+    /// (`GridTiers::snap_ticks`), which follows the zoom. The keyboard's
+    /// plain Left/Right step walks it (`MoveCursorByGrid` →
     /// `TransportCommand::MoveCursor` in the arranger,
-    /// `SequencerCommand::NudgeClipCursorByGrid` in `Clip`), just walking one
-    /// grid line per press instead of landing on whichever is nearest to the
-    /// pointer.
+    /// `SequencerCommand::NudgeClipCursorByGrid` in `Clip`), as do the other
+    /// arrow-key nudges, snap on or off: a key has no position to take a raw
+    /// tick from (`710-grid-density-and-snap.md` decision 12). Pointer
+    /// gestures go through [`pointer_grid_ticks`](Self::pointer_grid_ticks).
     fn cursor_grid_ticks(&self) -> i32 {
         self.grid_tiers().snap_ticks
+    }
+
+    /// Whether a pointer gesture in the active pane lands on the grid: the
+    /// pane's snap (`⌘4`), inverted while `⌘` is held during a drag that
+    /// snaps in this pane (`GestureState::snapping_drag`,
+    /// `710-grid-density-and-snap.md` decisions 11 and 13). The press
+    /// itself snaps: `⌘` takes over from the drag on, and a `⌘`-press on a
+    /// note, the velocity drag, leaves snap alone. The header's `GRID` cell
+    /// shows it for the focused pane, which a press makes the pane being
+    /// dragged in, so it flips with `⌘` mid-drag.
+    fn pointer_snaps(&self) -> bool {
+        let pane = self.active_pane();
+        let command_in_drag = self.gesture.command_held
+            && self.gesture.press_pane == Some(pane)
+            && self.gesture.snapping_drag();
+        snaps(self.pane_grid(pane).snap, command_in_drag)
+    }
+
+    /// Grid resolution (in ticks) that every mouse gesture snaps to —
+    /// cursor-line hover, click placement, time-selection drag edges,
+    /// clip moves and edges, note moves and resizes, the window band, the
+    /// loop band, marker drags, wheel-lane and duplicate spans: the
+    /// visible grid ([`cursor_grid_ticks`](Self::cursor_grid_ticks)) while
+    /// [`pointer_snaps`](Self::pointer_snaps), else a single tick, so
+    /// `snap_to_grid` leaves the raw tick under the pointer. In the arranger
+    /// a nearer clip edge wins over the grid while snapping
+    /// (`pointer_tick_at`).
+    fn pointer_grid_ticks(&self) -> i32 {
+        if self.pointer_snaps() {
+            self.cursor_grid_ticks()
+        } else {
+            1
+        }
     }
 
     /// The project's time signature.

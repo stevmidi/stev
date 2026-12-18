@@ -41,6 +41,12 @@ pub(super) struct GestureState {
     /// a drag stays with the pane it started in, wherever the pointer
     /// wanders.
     pub(super) press_pane: Option<Pane>,
+    /// Whether `⌘` is held, taken once a frame before the input is handled
+    /// (`Display::ui`): while a gesture that snaps is live
+    /// ([`snapping_drag`](Self::snapping_drag)) it inverts the pane's snap
+    /// (`710-grid-density-and-snap.md` decision 13). Read from the frame,
+    /// since pressing or releasing it sends no event.
+    pub(super) command_held: bool,
     /// A `.mid` dragged in from the file manager or the browser panel, `Some`
     /// from the drag's start to its drop or cancel. See [`MidiDrag`].
     pub(super) midi_drag: Option<MidiDrag>,
@@ -233,5 +239,62 @@ impl GestureState {
         let drag_id = self.next_drag_id;
         self.next_drag_id += 1;
         drag_id
+    }
+
+    /// Whether a pointer drag that lands on the grid is live, the drags
+    /// `⌘` takes off the grid (`710-grid-density-and-snap.md` decisions 11
+    /// and 13): the marquees, a wheel-lane span, a note, clip, window-edge,
+    /// loop-band or marker drag. Not the velocity drag, which `⌘` starts
+    /// and which snaps nothing, nor a `⌘`-click on a mix bar or the
+    /// keyboard's clip move (`⌘←`/`→`), which steps by the grid.
+    pub(super) fn snapping_drag(&self) -> bool {
+        self.time_selection_anchor.is_some()
+            || self.event_marquee_anchor.is_some()
+            || self.wheel_span_anchor.is_some()
+            || self.note_drag.is_some()
+            || self.clip_resize_drag.is_some()
+            || self.window_edge_drag.is_some()
+            || self.region_drag.is_some()
+            || self.marker_drag.is_some()
+            || self.clip_move_drag.is_some_and(|drag| !drag.via_keyboard)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GestureState;
+    use crate::view::display::pointer_state::VelocityDrag;
+
+    #[test]
+    fn no_drag_is_not_a_snapping_drag() {
+        assert!(!GestureState::default().snapping_drag());
+    }
+
+    #[test]
+    fn the_velocity_drag_never_counts_as_snapping() {
+        let gesture = GestureState {
+            velocity_drag: Some(VelocityDrag {
+                anchor_y: 0.0,
+                drag_id: 0,
+                target_event_ids: Vec::new(),
+                last_total_nudge: 0,
+            }),
+            ..GestureState::default()
+        };
+        assert!(!gesture.snapping_drag());
+    }
+
+    #[test]
+    fn a_marquee_or_span_drag_snaps() {
+        let marquee = GestureState {
+            time_selection_anchor: Some((0, 0)),
+            ..GestureState::default()
+        };
+        let span = GestureState {
+            wheel_span_anchor: Some(0),
+            ..GestureState::default()
+        };
+        assert!(marquee.snapping_drag());
+        assert!(span.snapping_drag());
     }
 }

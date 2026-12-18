@@ -242,7 +242,7 @@ pub(crate) enum SequencerCommand {
     NudgeClipCursor(i32),
     /// Move the selected clip's cursor to the next/previous grid boundary.
     /// In `Clip` the view resolves the grid — the zoom-adaptive snap,
-    /// `Display::cursor_grid_ticks`, the same resolution as the mouse — the
+    /// `Display::cursor_grid_ticks`, the mouse's grid while it snaps — the
     /// arranger's `MoveCursorByGrid` pattern; the input handler's own step
     /// is a 16th.
     NudgeClipCursorByGrid {
@@ -258,12 +258,18 @@ pub(crate) enum SequencerCommand {
     /// cursor where it is. A no-op with no lead clip.
     PlayFromClipCursor,
     // --- Event editing ---
-    /// Shift the selected events in time by a signed tick amount
-    /// (`NudgeNotesEdit`, undoable, a press of a run).
+    /// Shift the selected events in time by a signed tick amount, `⌘←`/`→`'s
+    /// fine nudge (`NudgeNotesEdit`, undoable, a press of a run).
     NudgeSelectedEvents(i32),
-    /// Grow/shrink the selected events' note lengths by a signed tick amount
-    /// (`NudgeNotesEdit`, undoable, a press of a run).
-    NudgeSelectedEventsLength(i32),
+    /// `←`/`→`: step the selected notes along the clip view's grid, whose
+    /// signed step the view resolves — the earliest note's start to the next
+    /// grid line, the rest moving with it (`Clip::grid_time_nudge`;
+    /// `NudgeNotesEdit`, undoable, a press of a run).
+    NudgeSelectedEventsByGrid(i32),
+    /// `⇧←`/`→`: step each selected note's end to its next grid line of the
+    /// signed step (`Clip::grid_length_nudge`; `NudgeNotesEdit`, undoable,
+    /// a press of a run).
+    NudgeSelectedEventsLengthByGrid(i32),
     /// Transpose the selected events by a signed number of semitones
     /// (`NudgeNotesEdit`, undoable, a press of a run); previews the resulting
     /// pitch.

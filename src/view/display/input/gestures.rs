@@ -194,7 +194,7 @@ impl Display {
             Some((tick_min, tick_max, anchor.row.min(row), anchor.row.max(row)));
         // The duplicate span follows the box from the drag's start, as the
         // arranger's time selection does, and stays after the release.
-        self.gesture.duplicate_span = snapped_span(tick_min, tick_max, self.cursor_grid_ticks());
+        self.gesture.duplicate_span = snapped_span(tick_min, tick_max, self.pointer_grid_ticks());
 
         let hit_test = (tick_min, tick_max, note_min, note_max);
         if anchor.last_sent == Some(hit_test) {
@@ -351,7 +351,7 @@ impl Display {
         let Some(drag) = self.gesture.note_drag.as_ref() else {
             return;
         };
-        let grid_ticks = self.cursor_grid_ticks();
+        let grid_ticks = self.pointer_grid_ticks();
         if !drag.dragging
             && !past_drag_threshold(
                 (drag.press_x, drag.press_y),
@@ -755,7 +755,7 @@ impl Display {
 
     /// Extends a loop band drag to the pointer at `(x, y)`: the grabbed bound,
     /// or the whole loop, on the zoom-adaptive arranger grid
-    /// (`cursor_grid_ticks`), sent at once whenever that lands on a new step
+    /// (`pointer_grid_ticks`), sent at once whenever that lands on a new step
     /// (`SetLoopRegion`) — live, so the band and the loop you hear follow
     /// the hand. A body press sends nothing until the pointer leaves the
     /// press point by `DRAG_THRESHOLD_PX`.
@@ -764,7 +764,7 @@ impl Display {
             return;
         };
         let pointer_tick = self.screen_x_to_tick(x);
-        let grid = self.cursor_grid_ticks();
+        let grid = self.pointer_grid_ticks();
         let past_threshold = past_drag_threshold(origin, (x, y), Self::DRAG_THRESHOLD_PX);
         let step = self
             .gesture
@@ -1055,7 +1055,7 @@ impl Display {
         if drag.via_keyboard {
             return;
         }
-        let grid_ticks = self.cursor_grid_ticks();
+        let grid_ticks = self.pointer_grid_ticks();
 
         if !drag.dragging
             && !past_drag_threshold(

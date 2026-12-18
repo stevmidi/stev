@@ -38,13 +38,10 @@ enum ClipContext {
 }
 
 /// Position-nudge step for Cmd+Left/Right on selected notes — much finer
-/// than [`GRID_NUDGE_TICKS`]. Kept as a standalone constant so it can be tuned
-/// by feel independent of any grid resolution.
+/// than the visible grid plain Left/Right steps by (`NudgeNotesByGrid`).
+/// Kept as a standalone constant so it can be tuned by feel independent of
+/// any grid resolution.
 const FINE_NUDGE_TICKS: i32 = 10;
-
-/// The grid step for Left/Right (position) and Shift+Left/Right (length) on
-/// selected notes: a 64th.
-const GRID_NUDGE_TICKS: i32 = sixteenth_straight_ticks() / 4;
 
 impl EventHandlers {
     // --- Event handlers ---
@@ -658,6 +655,14 @@ impl EventHandlers {
                 });
             }
 
+            InputEvent::NudgeNotesByGrid { step_ticks, length } => {
+                self.send_sequencer(if *length {
+                    SequencerCommand::NudgeSelectedEventsLengthByGrid(*step_ticks)
+                } else {
+                    SequencerCommand::NudgeSelectedEventsByGrid(*step_ticks)
+                });
+            }
+
             InputEvent::MoveCursorByGrid { step_ticks } => match self.view_state() {
                 ViewState::Arranger => {
                     self.send_transport(TransportCommand::MoveCursor { ticks: *step_ticks });
@@ -833,19 +838,14 @@ impl EventHandlers {
             // ⌥ clip-edge jump).
             ClipContext::Clip if modifiers.command || modifiers.alt => {}
             ClipContext::Clip => self.handle_clip_cursor_movement(direction, modifiers),
-            // Position: L/R nudges the selected events at the grid step;
-            // Cmd+L/R nudges by a much finer step. Shift+L/R nudges
-            // event length instead of position (moved off +/-, now the
-            // clip stretch's `⌥=`/`⌥-` and zoom).
-            ClipContext::ClipWithSelection if modifiers.shift => self.send_sequencer(
-                SequencerCommand::NudgeSelectedEventsLength(direction * GRID_NUDGE_TICKS),
-            ),
+            // Cmd+L/R nudges the selected events by a fixed fine step, for
+            // placing by ear. Plain and Shift+L/R (position and length) step
+            // by the visible grid, so the view resolves them
+            // (`NudgeNotesByGrid`); ⌥ is unbound.
             ClipContext::ClipWithSelection if modifiers.command => self.send_sequencer(
                 SequencerCommand::NudgeSelectedEvents(direction * FINE_NUDGE_TICKS),
             ),
-            ClipContext::ClipWithSelection => self.send_sequencer(
-                SequencerCommand::NudgeSelectedEvents(direction * GRID_NUDGE_TICKS),
-            ),
+            ClipContext::ClipWithSelection => {}
         }
     }
 
@@ -1014,6 +1014,31 @@ mod tests {
         assert!(matches!(
             h.sequencer_commands.try_recv(),
             Ok(SequencerCommand::Commit { frame: f }) if f == frame
+        ));
+    }
+
+    /// The note arrows' view-resolved grid step reaches the sequencer as
+    /// it was sent: the position nudge, or with `⇧` the length.
+    #[test]
+    fn the_note_arrows_nudge_by_the_step_the_view_sent() {
+        let h = harness();
+        h.handlers
+            .handle_input_event(&InputEvent::NudgeNotesByGrid {
+                step_ticks: -120,
+                length: false,
+            });
+        h.handlers
+            .handle_input_event(&InputEvent::NudgeNotesByGrid {
+                step_ticks: 240,
+                length: true,
+            });
+        assert!(matches!(
+            h.sequencer_commands.try_recv(),
+            Ok(SequencerCommand::NudgeSelectedEventsByGrid(-120))
+        ));
+        assert!(matches!(
+            h.sequencer_commands.try_recv(),
+            Ok(SequencerCommand::NudgeSelectedEventsLengthByGrid(240))
         ));
     }
 

@@ -16,6 +16,7 @@ use crate::core::audio::AudioLoad;
 use crate::core::time::{Meter, format_bpm, sixteenth_straight_ticks, ticks_to_millis_f64};
 use crate::view::display::browser::browser_toggle_rect;
 use crate::view::display::fields::header_chip::HeaderChipRects;
+use crate::view::display::grid::snap_label;
 use crate::view::display::status_message::export_progress_text;
 
 use super::*;
@@ -90,6 +91,8 @@ struct Readout {
     template: &'static str,
     /// Room kept before the value on its line: the DSP meter's bar, else 0.
     lead: f32,
+    /// Whether the value is struck through: the grid's with snap off.
+    struck: bool,
 }
 
 /// A readout laid out for painting: the galleys and the cell's width.
@@ -100,6 +103,8 @@ struct ReadoutCell {
     value: Arc<Galley>,
     /// Room kept before the value on its line.
     lead: f32,
+    /// The colour of a line struck through the value, if it is struck.
+    strike: Option<Color32>,
     /// The whole cell, padding and all, in whole points.
     width: f32,
 }
@@ -238,7 +243,7 @@ impl Display {
     /// The display well's readouts laid out, each with the header control it
     /// is, if any: BPM and the meter are controls (`fields/tempo_field.rs`,
     /// `fields/meter_field.rs`).
-    fn well_cells(&self, painter: &Painter) -> ([Option<HeaderControl>; 4], [ReadoutCell; 4]) {
+    fn well_cells(&self, painter: &Painter) -> ([Option<HeaderControl>; 5], [ReadoutCell; 5]) {
         let tick = self.playback_tick();
         let (bar, beat, sixteenth) = song_position(tick, self.meter());
         let caption_color = theme::fg_dim().gamma_multiply(CAPTION_ALPHA);
@@ -249,6 +254,7 @@ impl Display {
             color,
             template,
             lead: 0.0,
+            struck: false,
         };
         let readouts = [
             (
@@ -259,6 +265,7 @@ impl Display {
                 Some(HeaderControl::Meter),
                 readout("METER", self.meter().to_string(), theme::fg(), "16/8"),
             ),
+            (None, self.grid_readout(caption_color)),
             (
                 None,
                 // Accent: the "accent = position in time" convention.
@@ -286,6 +293,35 @@ impl Display {
         (controls, cells)
     }
 
+    /// The well's `GRID` cell (`710-grid-density-and-snap.md` decision 15):
+    /// the snap value of the pane with the keyboard (`snap_label`), where
+    /// `⌘1`–`⌘4` act and every press lands (a press in the other pane moves
+    /// the keyboard there first). The value the zoom and density chose, as
+    /// Ableton's adaptive readout shows. Struck through and dimmed while
+    /// that pane's pointer gestures don't snap (`pointer_snaps`: `⌘4`, or
+    /// `⌘` mid-drag), so snap off is never invisible state. Drawn with no
+    /// pane override, so the active pane is the focused one.
+    fn grid_readout(&self, caption_color: Color32) -> Readout {
+        /// How much of `fg` the value keeps with snap off.
+        const OFF_STRENGTH: f32 = 0.45;
+        let snapping = self.pointer_snaps();
+        Readout {
+            caption: "GRID",
+            caption_color,
+            value: snap_label(self.grid_tiers().snap_ticks, self.meter().bar_ticks()),
+            color: if snapping {
+                theme::fg()
+            } else {
+                theme::fg().gamma_multiply(OFF_STRENGTH)
+            },
+            // The finest rung (the piano roll's floor): every fraction fits;
+            // whole bars, zoomed far out, widen the cell a little.
+            template: "1/256",
+            lead: 0.0,
+            struck: !snapping,
+        }
+    }
+
     /// The display well from `left`: one recessed rounded panel holding the
     /// musical readouts, each a cell with a small tracked caption over its
     /// value, thin dividers between. Notes where the control cells went, and
@@ -295,8 +331,8 @@ impl Display {
     fn paint_display_well(
         &mut self,
         painter: &Painter,
-        controls: [Option<HeaderControl>; 4],
-        cells: [ReadoutCell; 4],
+        controls: [Option<HeaderControl>; 5],
+        cells: [ReadoutCell; 5],
         left: f32,
         top: f32,
         lines: RowLines,
@@ -381,6 +417,7 @@ impl Display {
             color: alert_color(alert, theme::fg_dim()),
             template,
             lead,
+            struck: false,
         };
         let readouts = [
             readout(
@@ -450,6 +487,7 @@ impl Display {
             caption,
             value,
             lead: readout.lead,
+            strike: readout.struck.then_some(readout.color),
             width,
         }
     }
@@ -494,6 +532,10 @@ impl Display {
                 cell.caption,
                 Color32::PLACEHOLDER,
             );
+            if let Some(color) = cell.strike {
+                let y = painter.round_to_pixel_center(value.center().y);
+                painter.hline(value.x_range(), y, Stroke::new(1.0, color));
+            }
             painter.galley(value.min, cell.value, Color32::PLACEHOLDER);
             PaintedCell {
                 cell: rect,

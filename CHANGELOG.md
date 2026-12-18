@@ -29,10 +29,24 @@ Breaking entries are marked **Breaking** and say what to do about them.
   with the keyboard, across Ableton's five levels (Widest … Narrowest). Each
   pane starts at Narrow; the clip view's default is one step wider than
   before, so a 2-bar clip at home snaps to 32nds rather than 64ths
-  (`docs/710-grid-density-and-snap.md`).
+  (`docs/710-grid-density-and-snap.md`). A press skips the levels that look
+  the same at the current zoom, so every press changes the grid or does
+  nothing.
+- Snap off: `⌘4` turns snap off or on in the pane with the keyboard, so clicks
+  and drags land on the tick under the pointer (the arrow keys still step by
+  the grid). Holding `⌘` during a drag inverts it for that drag, as in
+  Ableton; `⌘` held on a note at the press is still the velocity drag. Snap
+  starts on at each launch.
+- A `GRID` readout in the header shows the snap value (`1/16`, `1 Bar` …) of the
+  pane with the keyboard, struck through while snap is off.
 
 ### Changed
 
+- `←`/`→` on selected notes in the clip view step them along the visible grid
+  (the `GRID` value) instead of a fixed 64th: the first note's start lands on
+  the next grid line and the rest keep their timing to it. `⇧←`/`→` step each
+  note's end to its next grid line. `⌘←`/`→` is still the fine nudge, and a
+  mouse drag still keeps a played offset.
 - Setting a marker moves to `⌘⌥1`–`⌘⌥9` (plain `1`–`9` still recall). A marker
   you rebound yourself keeps your chord.
 
