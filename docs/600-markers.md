@@ -8,7 +8,7 @@ Getting around a song today means the arrows, a click in the lanes (the cursor),
 
 What the design leans on:
 
-- **The digits are free.** `010` lists numpad `1`–`9` as spare; egui-winit merges the numpad and the main row into the same `Key::Num1`…`Key::Num9`, so both work. `⌘1`–`⌘9` are unbound (`⌘0` is the UI scale). The computer keyboard's piano uses letters only.
+- **The digits are free.** `010` lists numpad `1`–`9` as spare; egui-winit merges the numpad and the main row into the same `Key::Num1`…`Key::Num9`, so both work. `⌘1`–`⌘9` were unbound then (`⌘0` is the UI scale); since `710` the set chords are `⌘⌥1`–`⌘⌥9`, `⌘1`/`⌘2` stepping the grid density. The computer keyboard's piano uses letters only.
 - **The ruler has no free band** (`030` § Strip band budget: range markers on top, bar numbers, the loop band at the bottom), so markers need a strip of their own.
 - **A running jump already has a rule**: the performance lane's phase jump (`550`), which keeps the beat. A marker recall is the same kind of jump and should feel the same.
 - **A focus area with its own `Delete` has precedents**: the track headers (`Delete` deletes the track, `⌘R` renames it) and the piano roll's wheel lane (`KeyFocus::WheelLane`).
@@ -83,5 +83,5 @@ What the design leans on:
 
 ## Phases
 
-1. **Markers you can set and recall.** The model, `SetMarkerEdit`, persistence and templates, the time-edit shifts, `⌘1`–`⌘9` and `1`–`9` (stopped and running), the strip drawn with its flags and numbers, a click on a flag recalling it.
+1. **Markers you can set and recall.** The model, `SetMarkerEdit`, persistence and templates, the time-edit shifts, `⌘1`–`⌘9` (now `⌘⌥1`–`⌘⌥9`) and `1`–`9` (stopped and running), the strip drawn with its flags and numbers, a click on a flag recalling it.
 2. **Editing them in the strip.** `KeyFocus::Markers` with the selected marker, `Delete`, `←`/`→`, the drag to move, names (`⌘R`, double-click, drawn on the flag).
