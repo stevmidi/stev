@@ -288,22 +288,28 @@ const CASES: &[Case] = &[
     Case {
         name: "NudgeSelectedEvents (clip)",
         setup: select_all,
-        command: |_| SequencerCommand::NudgeSelectedEvents(24),
-    },
-    Case {
-        name: "NudgeSelectedEventsByGrid (clip)",
-        setup: select_all,
-        command: |_| SequencerCommand::NudgeSelectedEventsByGrid {
-            step_ticks: 240,
+        command: |_| SequencerCommand::NudgeSelectedEvents {
+            step_ticks: 24,
             length: false,
+            onto_grid: false,
         },
     },
     Case {
-        name: "NudgeSelectedEventsByGrid length (clip)",
+        name: "NudgeSelectedEvents onto the grid (clip)",
         setup: select_all,
-        command: |_| SequencerCommand::NudgeSelectedEventsByGrid {
+        command: |_| SequencerCommand::NudgeSelectedEvents {
+            step_ticks: 240,
+            length: false,
+            onto_grid: true,
+        },
+    },
+    Case {
+        name: "NudgeSelectedEvents length onto the grid (clip)",
+        setup: select_all,
+        command: |_| SequencerCommand::NudgeSelectedEvents {
             step_ticks: 240,
             length: true,
+            onto_grid: true,
         },
     },
     Case {
@@ -358,7 +364,10 @@ const CASES: &[Case] = &[
     Case {
         name: "SelectClipEvent",
         setup: none,
-        command: |h| SequencerCommand::SelectClipEvent(lead_notes(h).first().copied()),
+        command: |h| SequencerCommand::SelectClipEvent {
+            event_id: lead_notes(h).first().copied(),
+            audition: true,
+        },
     },
     Case {
         name: "SelectEventsInRect (clip)",

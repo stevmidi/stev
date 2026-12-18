@@ -452,7 +452,7 @@ const FIXED: &[FixedGroup] = &[
         "Clip navigation",
         &[
             ("←  →", "Move the cursor, or nudge the selected notes"),
-            ("⌘←  →", "Nudge the selected notes finely"),
+            ("⌘←  →", "Nudge the notes off the grid (on it, snap off)"),
             ("⇧←  →", "Shorten / lengthen the selected notes"),
             ("↑  ↓", "Transpose the selected notes (Shift: an octave)"),
             ("Esc", "Deselect notes"),

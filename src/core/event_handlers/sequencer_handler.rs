@@ -326,17 +326,17 @@ impl EventHandlers {
                 }
             }
 
-            SequencerCommand::NudgeSelectedEvents(nudge) => {
-                self.nudge_notes_workflow(sequencer, undo_record, NoteNudge::time(*nudge));
-            }
-
-            SequencerCommand::NudgeSelectedEventsByGrid { step_ticks, length } => {
+            SequencerCommand::NudgeSelectedEvents {
+                step_ticks,
+                length,
+                onto_grid,
+            } => {
                 let nudge = sequencer.selected_clip().map(|clip| {
                     let ids = clip.selected_event_ids();
-                    if *length {
-                        clip.grid_length_nudge(&ids, *step_ticks)
-                    } else {
-                        clip.grid_time_nudge(&ids, *step_ticks)
+                    match (*length, *onto_grid) {
+                        (true, _) => clip.length_nudge(&ids, *step_ticks, *onto_grid),
+                        (false, true) => clip.grid_time_nudge(&ids, *step_ticks),
+                        (false, false) => NoteNudge::time(*step_ticks),
                     }
                 });
                 self.nudge_notes_workflow(sequencer, undo_record, nudge.unwrap_or_default());
@@ -469,9 +469,11 @@ impl EventHandlers {
                 );
             }
 
-            SequencerCommand::SelectClipEvent(event_id) => {
+            SequencerCommand::SelectClipEvent { event_id, audition } => {
                 self.select_clip_event_workflow(sequencer, *event_id);
-                sequencer.preview_note(sequencer.selected_note_on());
+                if *audition {
+                    sequencer.preview_note(sequencer.selected_note_on());
+                }
             }
 
             SequencerCommand::SelectEventsInRect {
@@ -1543,12 +1545,18 @@ mod tests {
         run_command(
             &mut h,
             &mut record,
-            SequencerCommand::SelectClipEvent(Some(first)),
+            SequencerCommand::SelectClipEvent {
+                event_id: Some(first),
+                audition: true,
+            },
         );
         run_command(
             &mut h,
             &mut record,
-            SequencerCommand::SelectClipEvent(Some(moved)),
+            SequencerCommand::SelectClipEvent {
+                event_id: Some(moved),
+                audition: true,
+            },
         );
         run_command(&mut h, &mut record, down());
         assert_eq!(

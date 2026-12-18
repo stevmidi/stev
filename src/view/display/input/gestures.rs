@@ -282,10 +282,19 @@ impl Display {
         let (pressed_velocity, press_note) = (pressed.velocity(), pressed.note_number());
 
         let (pressed_is_selected, target_ids) = self.drag_targets(pressed_id);
+        // A press on a selected note holds its click back to the release (a
+        // drag moves the whole selection), but sounds the note now, as a
+        // press on any other note does through its click.
         let deferred_click_tick = if pressed_is_selected {
+            self.input_event_tx
+                .send(InputEvent::PreviewNote {
+                    note: press_note,
+                    velocity: pressed_velocity,
+                })
+                .ok();
             Some(tick_x)
         } else {
-            self.send_note_click(pressed_id, tick_x);
+            self.send_note_click(pressed_id, tick_x, true);
             None
         };
 
@@ -321,8 +330,9 @@ impl Display {
     }
 
     /// The ordinary click on note `event_id` in the clip pane: cursor to
-    /// `tick_x`, select the note alone and audition it.
-    fn send_note_click(&mut self, event_id: Uuid, tick_x: i32) {
+    /// `tick_x`, select the note alone and, when `audition`, sound it (a
+    /// held-back click's note sounded at the press).
+    fn send_note_click(&mut self, event_id: Uuid, tick_x: i32, audition: bool) {
         self.gesture.hover_cursor = Some((tick_x, Pane::Clip));
         self.input_event_tx
             .send(InputEvent::MouseClickedTicks {
@@ -331,6 +341,7 @@ impl Display {
                 event_id: Some(event_id),
                 track_idx: None,
                 performance_lane_hit: false,
+                audition,
             })
             .ok();
     }
@@ -488,7 +499,7 @@ impl Display {
         };
         if !drag.dragging {
             if let Some(tick_x) = drag.deferred_click_tick {
-                self.send_note_click(drag.pressed_id, tick_x);
+                self.send_note_click(drag.pressed_id, tick_x, false);
             }
             return;
         }
@@ -620,6 +631,7 @@ impl Display {
                     event_id: None,
                     track_idx: Some(hit.track_idx),
                     performance_lane_hit: false,
+                    audition: false,
                 })
                 .ok();
         }

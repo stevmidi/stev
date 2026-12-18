@@ -1381,7 +1381,9 @@ impl Display {
     /// loop band, marker drags, wheel-lane and duplicate spans: the
     /// visible grid ([`cursor_grid_ticks`](Self::cursor_grid_ticks)) while
     /// [`pointer_snaps`](Self::pointer_snaps), else a single tick, so
-    /// `snap_to_grid` leaves the raw tick under the pointer. In the arranger
+    /// `snap_to_grid` leaves the raw tick under the pointer: off the grid the
+    /// pointer is its own resolution, finer zoomed in, where the note keys
+    /// need a fixed step (`FINE_NUDGE_TICKS`). In the arranger
     /// a nearer clip edge wins over the grid while snapping
     /// (`pointer_tick_at`).
     fn pointer_grid_ticks(&self) -> i32 {

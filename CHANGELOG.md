@@ -45,10 +45,21 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - `←`/`→` on selected notes in the clip view step them along the visible grid
   (the `GRID` value) instead of a fixed 64th: the first note's start lands on
   the next grid line and the rest keep their timing to it. `⇧←`/`→` step each
-  note's end to its next grid line. `⌘←`/`→` is still the fine nudge, and a
-  mouse drag still keeps a played offset.
+  note's end to its next grid line. With snap off (`⌘4`) the same keys are the
+  fine 10-tick nudge, off the grid; `⌘` inverts snap for them as for a drag,
+  so `⌘←`/`→` is the fine nudge with snap on and the grid step with it off
+  (`⌘⇧←`/`→` likewise for the length). A mouse drag still keeps a played
+  offset.
 - Setting a marker moves to `⌘⌥1`–`⌘⌥9` (plain `1`–`9` still recall). A marker
   you rebound yourself keeps your chord.
+
+### Fixed
+
+- The arrow keys no longer act on notes held by the mouse: during a note drag
+  or the velocity drag, from the press on, they do nothing, as in Ableton.
+  They used to move the velocity bars while the note stayed put.
+- A press on a note that is already selected sounds it at once, as a press on
+  any other note does. It used to sound only on release.
 
 ## [0.22.1] - 2026-12-16
 

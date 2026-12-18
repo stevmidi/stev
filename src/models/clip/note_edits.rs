@@ -160,7 +160,7 @@ pub(crate) struct NoteNudge {
     /// Pitch shift, in semitones.
     pub(crate) semitones: i32,
     /// Each note's length, by its `NoteOn` id, where `⇧←`/`⇧→` set one
-    /// ([`grid_length_nudge`](Clip::grid_length_nudge)): a length, not a
+    /// ([`length_nudge`](Clip::length_nudge)): a length, not a
     /// shift, since each end steps to its own grid line. `None` leaves
     /// every length as it is.
     pub(crate) lengths: Option<Arc<HashMap<Uuid, i32>>>,
@@ -192,16 +192,26 @@ impl NoteNudge {
     }
 }
 
-/// Both nudges together: the shifts add up, and the later lengths replace
-/// the earlier ones (each press sets them from where the notes are).
+/// Both nudges together: the shifts add up, and the lengths merge, a
+/// note's later length replacing its earlier one (each press sets them from
+/// where the notes are). A note the later press left out keeps its earlier
+/// length: a press only lists the notes it changes.
 impl Add for NoteNudge {
     type Output = Self;
 
     fn add(self, next: Self) -> Self {
+        let lengths = match (self.lengths, next.lengths) {
+            (Some(earlier), Some(later)) => {
+                let mut merged = (*earlier).clone();
+                merged.extend(later.iter().map(|(&id, &length)| (id, length)));
+                Some(Arc::new(merged))
+            }
+            (earlier, later) => later.or(earlier),
+        };
         Self {
             ticks: self.ticks + next.ticks,
             semitones: self.semitones + next.semitones,
-            lengths: next.lengths.or(self.lengths),
+            lengths,
         }
     }
 }
@@ -210,12 +220,12 @@ impl Clip {
     /// `nudge` cut to what still moves one of the notes in `event_ids` (their
     /// `NoteOn` ids) from where they are now: no further up than the lowest
     /// note can go, no further down than the highest. Time is unclamped, and
-    /// lengths are already held to a tick ([`grid_length_nudge`]). A run
+    /// lengths are already held to a tick ([`length_nudge`]). A run
     /// adds the presses up, so without this a press past a limit would be
     /// held in the run's total, and the presses back would do nothing until
     /// they had undone it.
     ///
-    /// [`grid_length_nudge`]: Self::grid_length_nudge
+    /// [`length_nudge`]: Self::length_nudge
     pub(crate) fn reachable_nudge(&self, event_ids: &[Uuid], nudge: NoteNudge) -> NoteNudge {
         let targets = self.note_on_indices(event_ids);
         let pitches = min_max(
@@ -249,12 +259,18 @@ impl Clip {
         }))
     }
 
-    /// `⇧←`/`⇧→` on the notes in `event_ids` (`NoteOn` ids) with the clip
-    /// view's grid at `step_ticks` (signed by direction): each note's end
-    /// stepped to its own next grid line that way (onto the line first when
-    /// it sits off it), held a tick after its start. Only the notes that
-    /// change are set; nothing at all when none would.
-    pub(crate) fn grid_length_nudge(&self, event_ids: &[Uuid], step_ticks: i32) -> NoteNudge {
+    /// `⇧←`/`⇧→` on the notes in `event_ids` (`NoteOn` ids), `step_ticks`
+    /// signed by direction: `onto_grid`, each note's end stepped to its own
+    /// next grid line of `step_ticks` that way (onto the line first when it
+    /// sits off it); else moved by `step_ticks`, the fine nudge. Held a tick
+    /// after its start. Only the notes that change are set; nothing at all
+    /// when none would.
+    pub(crate) fn length_nudge(
+        &self,
+        event_ids: &[Uuid],
+        step_ticks: i32,
+        onto_grid: bool,
+    ) -> NoteNudge {
         let pairing = self.pair_note_events();
         let grid = step_ticks.abs().max(1);
         let lengths: HashMap<Uuid, i32> = self
@@ -263,7 +279,12 @@ impl Clip {
             .filter_map(|on_idx| {
                 let start = self.events[on_idx].tick();
                 let end = pairing.note_end_tick(&self.events, on_idx);
-                let stepped = step_to_grid(end, grid, step_ticks.signum()).max(start + 1);
+                let stepped = if onto_grid {
+                    step_to_grid(end, grid, step_ticks.signum())
+                } else {
+                    end + step_ticks
+                }
+                .max(start + 1);
                 (stepped != end).then(|| (self.events[on_idx].id(), stepped - start))
             })
             .collect();
@@ -706,7 +727,7 @@ mod tests {
     fn a_grid_length_step_lands_each_end_on_the_grid() {
         let (mut clip, ids) = clip_with(&[(0, 200, 60), (100, 480, 64), (500, 510, 67)]);
 
-        let longer = clip.grid_length_nudge(&ids, 240);
+        let longer = clip.length_nudge(&ids, 240, true);
         let mut lengthened = clip.clone();
         lengthened.apply_note_nudge(&ids, &longer);
         assert_eq!(
@@ -714,7 +735,7 @@ mod tests {
             vec![(0, 240, 60), (100, 720, 64), (500, 720, 67)]
         );
 
-        let shorter = clip.grid_length_nudge(&ids, -240);
+        let shorter = clip.length_nudge(&ids, -240, true);
         clip.apply_note_nudge(&ids, &shorter);
         assert_eq!(
             clip.checked_notes(),
@@ -724,10 +745,40 @@ mod tests {
 
         let (tiny, ids) = clip_with(&[(0, 1, 60)]);
         assert_eq!(
-            tiny.grid_length_nudge(&ids, -240),
+            tiny.length_nudge(&ids, -240, true),
             NoteNudge::default(),
             "nothing to shorten: no press"
         );
+    }
+
+    /// Off the grid (snap off, or `⌘` with it on) `⇧←`/`⇧→` move each end
+    /// by the fine step, held a tick after its start.
+    #[test]
+    fn an_off_grid_length_step_moves_each_end_by_the_step() {
+        let (mut clip, ids) = clip_with(&[(0, 205, 60), (100, 107, 64)]);
+        let longer = clip.length_nudge(&ids, 10, false);
+        clip.apply_note_nudge(&ids, &longer);
+        assert_eq!(clip.checked_notes(), vec![(0, 215, 60), (100, 117, 64)]);
+
+        let shorter = clip.length_nudge(&ids, -20, false);
+        clip.apply_note_nudge(&ids, &shorter);
+        assert_eq!(clip.checked_notes(), vec![(0, 195, 60), (100, 101, 64)]);
+    }
+
+    /// Regression: the run's lengths were replaced by each press's, and a
+    /// press lists only the notes it changes, so a note already at its
+    /// shortest got its old length back while the others shrank on.
+    #[test]
+    fn a_run_of_length_presses_keeps_the_notes_a_press_left_alone() {
+        let (origin, ids) = clip_with(&[(0, 100, 60), (0, 480, 64)]);
+        let mut clip = origin.clone();
+        let first = clip.length_nudge(&ids, -240, true);
+        clip.apply_note_nudge(&ids, &first);
+        let second = clip.length_nudge(&ids, -240, true);
+
+        let mut replayed = origin;
+        replayed.apply_note_nudge(&ids, &(first + second));
+        assert_eq!(replayed.checked_notes(), vec![(0, 1, 60), (0, 1, 64)]);
     }
 
     /// Regression: a note nudged onto the end of a same-pitch note used to

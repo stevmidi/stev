@@ -329,6 +329,10 @@ pub(crate) enum InputEvent {
         /// (reserved above track 1) rather than a track lane. Always
         /// `false` outside `Arranger`.
         performance_lane_hit: bool,
+        /// Audition `event_id`'s note on selecting it. `false` for the click
+        /// a press on a selected note holds back until its release: the view
+        /// auditioned the note at the press (`Display::begin_note_drag`).
+        audition: bool,
     },
     /// Select track `track_idx`, leaving the cursor where it is — a plugin
     /// dropped on a track from the browser panel.
@@ -700,17 +704,19 @@ pub(crate) enum InputEvent {
         /// Signed step: `±` one snap-grid unit, in ticks.
         step_ticks: i32,
     },
-    /// `←`/`→` (and `⇧←`/`⇧→` for the length) on selected notes in `Clip`:
-    /// move them one step of the clip view's *visible* grid, relative to
-    /// where they are, so played timing stays as played
-    /// (`710-grid-density-and-snap.md` decision 12). The view resolves the
-    /// step, as for `MoveCursorByGrid`; the handler sends
-    /// `SequencerCommand::NudgeSelectedEventsByGrid`.
-    NudgeNotesByGrid {
-        /// Signed step: `±` one snap-grid unit, in ticks.
+    /// `←`/`→` (`⇧` for the length) on selected notes in `Clip`. The view
+    /// resolves it, since the grid and the snap switch are view-local: onto
+    /// the grid while the clip view snaps (its `⌘4` switch, inverted by `⌘`),
+    /// `step_ticks` its visible grid step; else the fine nudge, `step_ticks`
+    /// a fixed few ticks (`710-grid-density-and-snap.md` § Changes while
+    /// building). The handler sends `SequencerCommand::NudgeSelectedEvents`.
+    NudgeNotes {
+        /// Signed step, in ticks: one grid step, or the fine nudge.
         step_ticks: i32,
         /// The length (`⇧`), not the position.
         length: bool,
+        /// Land on the grid lines of `step_ticks`, rather than move by it.
+        onto_grid: bool,
     },
     /// Arranger clip band drag released over a new position: move the clip
     /// there, carving out whatever it lands on (`MoveClipEdit`, undoable).

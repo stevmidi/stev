@@ -51,6 +51,13 @@ enum TrackHeaderKey {
     },
 }
 
+/// The note keys' step off the grid: snap off (`⌘4`), or `⌘` with it on
+/// (`710-grid-density-and-snap.md` § Changes while building). Fixed, as a
+/// key has no pointer to take a position from; about the smallest nudge
+/// you hear, where a single tick is too fine to use. A drag off the grid
+/// takes the pointer's raw tick instead (`Display::pointer_grid_ticks`).
+const FINE_NUDGE_TICKS: i32 = 10;
+
 /// The arranger's marquee transpose chord (`archive/500-marquee-transpose.md`
 /// decision 1): `⌥↑`/`⌥↓` a semitone up or down, `⇧⌥↑`/`⇧⌥↓` an octave.
 /// `None` for every other key or chord, `⌘` held included.
@@ -475,6 +482,7 @@ impl Display {
                 event_id,
                 track_idx,
                 performance_lane_hit,
+                audition: true,
             })
             .is_ok()
     }
@@ -788,10 +796,23 @@ impl Display {
     }
 
     /// Whether a key press is taken before the keymap sees it, acting on it
-    /// if so: every key but the nudge itself during a keyboard marquee nudge,
+    /// if so: the arrows while the mouse holds notes, every key but the
+    /// nudge itself during a keyboard marquee nudge,
     /// the fixed `⌘+,` and `?`, the ways into Settings and its Keyboard
     /// tab, and the fixed `⌘P`, the selected track's plugin editor.
     fn key_taken_before_keymap(&mut self, key: Key, modifiers: KeyModifiers) -> bool {
+        // While the mouse holds notes, from the press on, the arrows do
+        // nothing, any modifier, as in Ableton: a nudge or transpose under
+        // the drag edited the notes beneath its press-time origin, so the
+        // velocity bars moved and the note stayed put.
+        if self.gesture.holds_notes()
+            && matches!(
+                key,
+                Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+            )
+        {
+            return true;
+        }
         // A keyboard-armed marquee nudge (`⌘+←`/`→`, ⌘ held)
         // owns the keyboard the way it owns the pointer: every other key
         // is consumed as a no-op until `MoveModifierReleased` commits it
@@ -1275,22 +1296,29 @@ impl Display {
                     })
                     .is_ok()
             }
-            // ←/→ on selected notes move them one visible grid step, ⇧ their
-            // length, relative to where they are (`710` decision 12); bound
-            // here for the step, as the cursor's is. ⌘←/→, the fine nudge,
-            // is the handler's.
+            // ←/→ on selected notes, ⇧ their length: onto the visible grid
+            // while the clip view snaps, else the fine nudge; ⌘ inverts it,
+            // as it does for a drag (`710` § Changes while building). Bound
+            // here for the grid and the switch, view-local as the cursor's
+            // step is.
             InputEvent::KeyPressed {
                 key: key @ (Key::ArrowLeft | Key::ArrowRight),
                 modifiers,
-            } if !modifiers.command
-                && !modifiers.alt
+            } if !modifiers.alt
                 && self.view_state().is_clip_view()
                 && self.has_event_selection() =>
             {
+                let onto_grid = self.pane_grid(self.active_pane()).snap != modifiers.command;
+                let step = if onto_grid {
+                    self.cursor_grid_ticks()
+                } else {
+                    FINE_NUDGE_TICKS
+                };
                 self.input_event_tx
-                    .send(InputEvent::NudgeNotesByGrid {
-                        step_ticks: Self::horizontal_direction(key) * self.cursor_grid_ticks(),
+                    .send(InputEvent::NudgeNotes {
+                        step_ticks: Self::horizontal_direction(key) * step,
                         length: modifiers.shift,
+                        onto_grid,
                     })
                     .is_ok()
             }

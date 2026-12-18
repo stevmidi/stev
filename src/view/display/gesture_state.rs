@@ -241,6 +241,16 @@ impl GestureState {
         drag_id
     }
 
+    /// Whether the mouse holds notes: a press on a note, dragged yet or not
+    /// (a move or resize, `note_drag`, latched at the press), or the
+    /// velocity drag. The arrow keys are ignored while it does, as in
+    /// Ableton: a key nudging the notes under a live drag changed the model
+    /// beneath the drag's press-time origin, so the velocity bars moved and
+    /// the note stayed put.
+    pub(super) fn holds_notes(&self) -> bool {
+        self.note_drag.is_some() || self.velocity_drag.is_some()
+    }
+
     /// Whether a pointer drag that lands on the grid is live, the drags
     /// `⌘` takes off the grid (`710-grid-density-and-snap.md` decisions 11
     /// and 13): the marquees, a wheel-lane span, a note, clip, window-edge,
@@ -268,6 +278,26 @@ mod tests {
     #[test]
     fn no_drag_is_not_a_snapping_drag() {
         assert!(!GestureState::default().snapping_drag());
+    }
+
+    #[test]
+    fn the_velocity_drag_holds_notes_and_a_marquee_does_not() {
+        let velocity = GestureState {
+            velocity_drag: Some(VelocityDrag {
+                anchor_y: 0.0,
+                drag_id: 0,
+                target_event_ids: Vec::new(),
+                last_total_nudge: 0,
+            }),
+            ..GestureState::default()
+        };
+        let marquee = GestureState {
+            time_selection_anchor: Some((0, 0)),
+            ..GestureState::default()
+        };
+        assert!(velocity.holds_notes());
+        assert!(!marquee.holds_notes());
+        assert!(!GestureState::default().holds_notes());
     }
 
     #[test]

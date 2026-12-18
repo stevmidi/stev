@@ -37,12 +37,6 @@ enum ClipContext {
     ClipWithSelection,
 }
 
-/// Position-nudge step for Cmd+Left/Right on selected notes — much finer
-/// than the visible grid plain Left/Right steps by (`NudgeNotesByGrid`).
-/// Kept as a standalone constant so it can be tuned by feel independent of
-/// any grid resolution.
-const FINE_NUDGE_TICKS: i32 = 10;
-
 impl EventHandlers {
     // --- Event handlers ---
     /// Dispatches every `InputEvent` the view forwards. Most arms match an
@@ -440,6 +434,7 @@ impl EventHandlers {
                 event_id,
                 track_idx,
                 performance_lane_hit,
+                audition,
             } => match pane {
                 Pane::Arranger => {
                     self.select_arranger_row(*track_idx, *performance_lane_hit);
@@ -447,7 +442,10 @@ impl EventHandlers {
                 }
                 Pane::Clip => {
                     self.place_cursor(Pane::Clip, *tick_x);
-                    self.send_sequencer(SequencerCommand::SelectClipEvent(*event_id));
+                    self.send_sequencer(SequencerCommand::SelectClipEvent {
+                        event_id: *event_id,
+                        audition: *audition,
+                    });
                 }
             },
 
@@ -655,10 +653,15 @@ impl EventHandlers {
                 });
             }
 
-            InputEvent::NudgeNotesByGrid { step_ticks, length } => {
-                self.send_sequencer(SequencerCommand::NudgeSelectedEventsByGrid {
+            InputEvent::NudgeNotes {
+                step_ticks,
+                length,
+                onto_grid,
+            } => {
+                self.send_sequencer(SequencerCommand::NudgeSelectedEvents {
                     step_ticks: *step_ticks,
                     length: *length,
+                    onto_grid: *onto_grid,
                 });
             }
 
@@ -832,18 +835,14 @@ impl EventHandlers {
             // ⌘ and ⌥ with nothing selected: unbound. They used to fall
             // through to the cursor step below with the modifier ignored — a
             // leftover duplicate of plain ←/→ at a different (fixed 16th)
-            // step. ⌘ is the fine nudge once notes are selected, and ⌥←/→ is
-            // kept free for a future jump between note edges (the arranger's
-            // ⌥ clip-edge jump).
+            // step. ⌘ inverts the note keys' snap once notes are selected,
+            // and ⌥←/→ is kept free for a future jump between note edges
+            // (the arranger's ⌥ clip-edge jump).
             ClipContext::Clip if modifiers.command || modifiers.alt => {}
             ClipContext::Clip => self.handle_clip_cursor_movement(direction, modifiers),
-            // Cmd+L/R nudges the selected events by a fixed fine step, for
-            // placing by ear. Plain and Shift+L/R (position and length) step
-            // by the visible grid, so the view resolves them
-            // (`NudgeNotesByGrid`); ⌥ is unbound.
-            ClipContext::ClipWithSelection if modifiers.command => self.send_sequencer(
-                SequencerCommand::NudgeSelectedEvents(direction * FINE_NUDGE_TICKS),
-            ),
+            // The note keys follow the clip view's grid and snap switch,
+            // both view-local, so the view resolves every one of them
+            // (`InputEvent::NudgeNotes`); ⌥ is unbound.
             ClipContext::ClipWithSelection => {}
         }
     }
@@ -967,11 +966,13 @@ impl EventHandlers {
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use crate::core::event_handlers::test_harness::harness;
     use crate::core::input_event::{CaptureFrame, InputEvent, TimeSelectionRect};
     use crate::core::sequencer::SequencerCommand;
     use crate::core::transport::TransportCommand;
-    use crate::core::view_state::ViewState;
+    use crate::core::view_state::{Pane, ViewState};
 
     /// `⇧⌘V` is Paste Time in the arranger and `⌘V` the plain paste; the
     /// clip view ignores the ⇧ and pastes notes either way.
@@ -1016,35 +1017,57 @@ mod tests {
         ));
     }
 
-    /// The note arrows' view-resolved grid step reaches the sequencer as
-    /// it was sent: the position nudge, or with `⇧` the length.
+    /// Regression: a press on a selected note holds its click back to the
+    /// release, so the note sounded only then. The view now sounds it at
+    /// the press and the held-back click says not to again; the clip
+    /// pane's click passes that on to the selection.
     #[test]
-    fn the_note_arrows_nudge_by_the_step_the_view_sent() {
+    fn a_clip_click_passes_on_whether_to_audition() {
         let h = harness();
-        h.handlers
-            .handle_input_event(&InputEvent::NudgeNotesByGrid {
-                step_ticks: -120,
-                length: false,
+        let id = Uuid::new_v4();
+        for audition in [true, false] {
+            h.handlers
+                .handle_input_event(&InputEvent::MouseClickedTicks {
+                    pane: Pane::Clip,
+                    tick_x: 0,
+                    event_id: Some(id),
+                    track_idx: None,
+                    performance_lane_hit: false,
+                    audition,
+                });
+            let selected =
+                std::iter::from_fn(|| h.sequencer_commands.try_recv().ok()).find_map(|command| {
+                    match command {
+                        SequencerCommand::SelectClipEvent { event_id, audition } => {
+                            Some((event_id, audition))
+                        }
+                        _ => None,
+                    }
+                });
+            assert_eq!(selected, Some((Some(id), audition)));
+        }
+    }
+
+    /// The note arrows' view-resolved press reaches the sequencer as it
+    /// was sent: the step, position or length, onto the grid or not.
+    #[test]
+    fn the_note_arrows_nudge_as_the_view_resolved_them() {
+        let h = harness();
+        for (step_ticks, length, onto_grid) in [(-120, false, true), (10, true, false)] {
+            h.handlers.handle_input_event(&InputEvent::NudgeNotes {
+                step_ticks,
+                length,
+                onto_grid,
             });
-        h.handlers
-            .handle_input_event(&InputEvent::NudgeNotesByGrid {
-                step_ticks: 240,
-                length: true,
-            });
-        assert!(matches!(
-            h.sequencer_commands.try_recv(),
-            Ok(SequencerCommand::NudgeSelectedEventsByGrid {
-                step_ticks: -120,
-                length: false
-            })
-        ));
-        assert!(matches!(
-            h.sequencer_commands.try_recv(),
-            Ok(SequencerCommand::NudgeSelectedEventsByGrid {
-                step_ticks: 240,
-                length: true
-            })
-        ));
+            assert!(matches!(
+                h.sequencer_commands.try_recv(),
+                Ok(SequencerCommand::NudgeSelectedEvents {
+                    step_ticks: s,
+                    length: l,
+                    onto_grid: g,
+                }) if (s, l, g) == (step_ticks, length, onto_grid)
+            ));
+        }
     }
 
     /// A knob click's deselect reaches the sequencer as Esc's does.

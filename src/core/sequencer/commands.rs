@@ -258,20 +258,19 @@ pub(crate) enum SequencerCommand {
     /// cursor where it is. A no-op with no lead clip.
     PlayFromClipCursor,
     // --- Event editing ---
-    /// Shift the selected events in time by a signed tick amount, `⌘←`/`→`'s
-    /// fine nudge (`NudgeNotesEdit`, undoable, a press of a run).
-    NudgeSelectedEvents(i32),
-    /// `←`/`→` (`⇧` for `length`): step the selected notes along the clip
-    /// view's grid, whose signed step the view resolves — the earliest
-    /// note's start to the next grid line, the rest moving with it
-    /// (`Clip::grid_time_nudge`), or each note's end to its own
-    /// (`Clip::grid_length_nudge`). `NudgeNotesEdit`, undoable, a press of
-    /// a run.
-    NudgeSelectedEventsByGrid {
-        /// Signed step: `±` one grid unit, in ticks.
+    /// `←`/`→` (`⇧` for `length`) on the selected notes, as the view
+    /// resolved it (`InputEvent::NudgeNotes`): `onto_grid`, the earliest
+    /// note's start to the next grid line of `step_ticks`, the rest moving
+    /// with it (`Clip::grid_time_nudge`), or each note's end to its own
+    /// (`Clip::length_nudge`); else moved by `step_ticks`, the fine nudge.
+    /// `NudgeNotesEdit`, undoable, a press of a run.
+    NudgeSelectedEvents {
+        /// Signed step, in ticks.
         step_ticks: i32,
         /// The ends, not the starts.
         length: bool,
+        /// Onto the grid lines of `step_ticks`, rather than by it.
+        onto_grid: bool,
     },
     /// Transpose the selected events by a signed number of semitones
     /// (`NudgeNotesEdit`, undoable, a press of a run); previews the resulting
@@ -324,9 +323,15 @@ pub(crate) enum SequencerCommand {
         end: i32,
     },
     /// Click-to-select in `Clip`: `Some(id)` replaces the whole
-    /// selection with that one event; `None` (empty-grid click) deselects
-    /// everything.
-    SelectClipEvent(Option<Uuid>),
+    /// selection with that one event, auditioning it when `audition`;
+    /// `None` (empty-grid click) deselects everything.
+    SelectClipEvent {
+        /// The event clicked, `None` for empty grid.
+        event_id: Option<Uuid>,
+        /// Audition the selected note: `false` when the view already did,
+        /// at the press (`InputEvent::MouseClickedTicks::audition`).
+        audition: bool,
+    },
     /// Marquee (rubber-band) select: replaces the selection with every
     /// `NoteOn` event overlapping the given tick/note rectangle. Sent
     /// continuously while a drag is in progress (see `Display::forward_input_event`).
