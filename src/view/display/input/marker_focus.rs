@@ -44,7 +44,7 @@ enum MarkerStripKey {
 /// `Esc` cancels the drag, else leaves; Delete (`Delete`/`⌫`, whatever it is
 /// bound to) removes, `⌘R` (Rename track) names; plain `←`/`→` select; Tab
 /// and every pane command ([`Action::leaves_marker_strip`]) hand the
-/// keyboard back and act. `None` — the digits, `⌘1`–`⌘9`, the transport, the
+/// keyboard back and act. `None` — the digits, `⌘⌥1`–`⌘⌥9`, the transport, the
 /// zoom — falls through to the pane as usual.
 fn marker_strip_key(
     key: Key,

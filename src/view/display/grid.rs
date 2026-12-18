@@ -13,6 +13,10 @@
 //! reads as half the lines appearing or vanishing; only the step from the
 //! beat to the (half) bar can be wider (3× in 3/4, 7× in 7/8). No hysteresis
 //! needed either way.
+//!
+//! How far below the beat the snap goes is the pane's [`GridDensity`]
+//! (`⌘1`/`⌘2`, `710-grid-density-and-snap.md`): it scales the spacing a
+//! sub-beat rung needs, and nothing else.
 
 use crate::core::time::{Meter, PPQN, sixteenth_straight_ticks};
 
@@ -31,20 +35,21 @@ const FINEST_RUNG_TICKS: i32 = PPQN / 64;
 /// 8 keeps the default 32-bar view's beat (≈ 9.95 px) as the snap and stops
 /// the grid ever drawing lines tighter than it.
 const MIN_SNAP_PX: f32 = 8.0;
-/// The piano roll's spacing for the rungs finer than a beat — Ableton's
-/// "Adaptive: Narrowest" density: a 2-bar clip fitted to a ~1300 pt clip
-/// view snaps to 64ths, 16 steps a beat, and zooming in keeps halving the
-/// step down to `FINEST_RUNG_TICKS`. Denser than `MIN_SNAP_PX` because the
-/// piano roll is where notes and clip ends are placed precisely.
-const PIANO_ROLL_MIN_SUB_BEAT_PX: f32 = 6.0;
-/// The arranger's stricter spacing for the rungs *finer than a beat* (8ths,
-/// 16ths): they appear only once the arranger is zoomed in well past the
-/// default, so beats are the finest step at full zoom-out on any window
-/// width. With the shared 8 px threshold a wide window's default 32-bar view
-/// (≈ 2100pt+ content, ≥ 16 px/beat) already showed 8ths before any zooming.
-/// At 16, 8ths arrive at 32 px/beat and 16ths at 64. Eye-tuned. The piano
-/// roll doesn't use it — see [`GridSurface`].
-const ARRANGER_MIN_SUB_BEAT_PX: f32 = 16.0;
+/// The piano roll's spacing for the rungs finer than a beat at
+/// [`GridDensity::Narrowest`] — Ableton's "Adaptive: Narrowest": a 2-bar clip
+/// fitted to a ~1300 pt clip view snaps to 64ths, 16 steps a beat, and
+/// zooming in keeps halving the step down to `FINEST_RUNG_TICKS`. Each wider
+/// density doubles it (`710-grid-density-and-snap.md` decision 1), so the
+/// default [`GridDensity::Narrow`] is 12 px.
+const PIANO_ROLL_NARROWEST_SUB_BEAT_PX: f32 = 6.0;
+/// The arranger's spacing for the rungs *finer than a beat* (8ths, 16ths) at
+/// [`GridDensity::Narrowest`], doubled per wider density. Its default
+/// [`GridDensity::Narrow`] is 16 px, the arranger's long-standing spacing:
+/// 8ths arrive at 32 px/beat and 16ths at 64, so beats are the finest step
+/// at full zoom-out on any window width. (With the 8 px snap threshold a
+/// wide window's default 32-bar view, ≥ 16 px/beat, already showed 8ths
+/// before any zooming.) Eye-tuned.
+const ARRANGER_NARROWEST_SUB_BEAT_PX: f32 = 8.0;
 /// Beat tier: drawn only when beats are at least this far apart, px.
 const MIN_BEAT_PX: f32 = 8.0;
 /// Bar tier: a bar line at least this far apart, px — below it the
@@ -52,7 +57,7 @@ const MIN_BEAT_PX: f32 = 8.0;
 const MIN_BAR_PX: f32 = 16.0;
 /// Ruler graduations for the rungs finer than a beat: at least this far
 /// apart, px. The ruler is a readout, not the snap grid — the piano roll's
-/// 6 px snap lines are fine as faint in-lane grooves, but a crisp
+/// narrowest 6 px snap lines are fine as faint in-lane grooves, but a crisp
 /// `grid_major` tick every 6 px turns the strip between the bars into a comb.
 /// Eye-tuned.
 const MIN_RULER_SUB_BEAT_PX: f32 = 16.0;
@@ -105,12 +110,11 @@ pub(super) struct GridTiers {
 }
 
 /// Which timeline a grid is for. The ladder and every threshold are shared
-/// except the spacing a sub-beat rung (8th, 16th) needs before it is drawn:
-/// the arranger holds it back (`ARRANGER_MIN_SUB_BEAT_PX`) to keep its
-/// default view calm, while the piano roll — where notes are placed — gives
-/// it the ordinary `MIN_SNAP_PX`, so a clip fitted to the width keeps its
-/// 16ths up to `content_w / 128` bars (≈ 10 bars at 1300pt, 16 at 2100pt)
-/// instead of losing them at half that.
+/// except the spacing a sub-beat rung (8th, 16th) needs before it is drawn,
+/// and the snap floor: the arranger holds sub-beats back
+/// (`ARRANGER_NARROWEST_SUB_BEAT_PX`) to keep its default view calm and stops
+/// at a 16th, while the piano roll — where notes are placed — starts them
+/// sooner (`PIANO_ROLL_NARROWEST_SUB_BEAT_PX`) and goes down to a 256th.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) enum GridSurface {
     /// The arranger: tracks of clips.
@@ -120,12 +124,14 @@ pub(super) enum GridSurface {
 }
 
 impl GridSurface {
-    /// Minimum spacing, px, of a rung finer than a beat on this surface.
-    const fn min_sub_beat_px(self) -> f32 {
-        match self {
-            GridSurface::Arranger => ARRANGER_MIN_SUB_BEAT_PX,
-            GridSurface::PianoRoll => PIANO_ROLL_MIN_SUB_BEAT_PX,
-        }
+    /// Minimum spacing, px, of a rung finer than a beat on this surface at
+    /// `density`.
+    fn min_sub_beat_px(self, density: GridDensity) -> f32 {
+        let narrowest = match self {
+            GridSurface::Arranger => ARRANGER_NARROWEST_SUB_BEAT_PX,
+            GridSurface::PianoRoll => PIANO_ROLL_NARROWEST_SUB_BEAT_PX,
+        };
+        narrowest * density.spacing_factor()
     }
 
     /// The finest snap this surface ever uses (Logic's "division" floor): a
@@ -135,6 +141,60 @@ impl GridSurface {
             GridSurface::Arranger => sixteenth_straight_ticks(),
             GridSurface::PianoRoll => FINEST_RUNG_TICKS,
         }
+    }
+}
+
+/// How dense the adaptive grid gets below the beat, Ableton's five levels
+/// (`710-grid-density-and-snap.md` decisions 1–7). Each is twice the
+/// spacing of the next narrower one; the level only moves the sub-beat
+/// threshold, so the beat and bar tiers and the snap floor are the same at
+/// every level. One per pane, `Narrow` at each launch, never saved.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum GridDensity {
+    /// The sparsest: sub-beat lines 16× the narrowest spacing.
+    Widest,
+    /// 8× the narrowest spacing.
+    Wide,
+    /// 4× the narrowest spacing.
+    Medium,
+    /// 2× the narrowest spacing: the default in both panes.
+    #[default]
+    Narrow,
+    /// The densest: the surface's narrowest sub-beat spacing.
+    Narrowest,
+}
+
+impl GridDensity {
+    /// Every level, widest → narrowest.
+    const ALL: [GridDensity; 5] = [
+        GridDensity::Widest,
+        GridDensity::Wide,
+        GridDensity::Medium,
+        GridDensity::Narrow,
+        GridDensity::Narrowest,
+    ];
+
+    /// How many times the narrowest sub-beat spacing this level asks for.
+    fn spacing_factor(self) -> f32 {
+        match self {
+            GridDensity::Widest => 16.0,
+            GridDensity::Wide => 8.0,
+            GridDensity::Medium => 4.0,
+            GridDensity::Narrow => 2.0,
+            GridDensity::Narrowest => 1.0,
+        }
+    }
+
+    /// The next denser level (`⌘1`), or `None` at `Narrowest`.
+    pub(super) fn narrower(self) -> Option<GridDensity> {
+        let i = Self::ALL.iter().position(|&d| d == self)?;
+        Self::ALL.get(i + 1).copied()
+    }
+
+    /// The next sparser level (`⌘2`), or `None` at `Widest`.
+    pub(super) fn wider(self) -> Option<GridDensity> {
+        let i = Self::ALL.iter().position(|&d| d == self)?;
+        i.checked_sub(1).map(|i| Self::ALL[i])
     }
 }
 
@@ -218,14 +278,16 @@ fn ladder(meter: Meter) -> impl Iterator<Item = i32> {
     to_beat.chain(half_bar.into_iter().chain(bars).filter(move |&t| t > beat))
 }
 
-/// Picks the grid tiers for `px_per_tick` on `surface` in `meter`, never
-/// subdividing the snap below `snap_floor_ticks` (Logic's "division" floor).
+/// Picks the grid tiers for `px_per_tick` on `surface` at `density` in
+/// `meter`, never subdividing the snap below `snap_floor_ticks` (Logic's
+/// "division" floor).
 /// See the module docs and `archive/190-arranger-zoom.md` § The grid ladder
 /// for the per-tier rules.
 pub(super) fn grid_tiers(
     px_per_tick: f32,
     snap_floor_ticks: i32,
     surface: GridSurface,
+    density: GridDensity,
     meter: Meter,
 ) -> GridTiers {
     let bar = meter.bar_ticks();
@@ -242,12 +304,12 @@ pub(super) fn grid_tiers(
     let bar_ticks = finest_rung(bar, MIN_BAR_PX);
     let beat_ticks = (bar_ticks == bar && spacing(beat) >= MIN_BEAT_PX).then_some(beat);
     // Snap: the finest rung clearing its spacing threshold — the surface's
-    // own one below the beat. Thresholds are fixed per rung, so the tiers
-    // stay monotonic in zoom.
+    // own one at the pane's density below the beat. Thresholds are fixed per
+    // rung, so the tiers stay monotonic in zoom.
     let snap_ticks = ladder(meter)
         .find(|&ticks| {
             let min_px = if ticks < beat {
-                surface.min_sub_beat_px()
+                surface.min_sub_beat_px(density)
             } else {
                 MIN_SNAP_PX
             };
@@ -276,7 +338,7 @@ pub(super) fn grid_tiers(
 
 #[cfg(test)]
 mod tests {
-    use super::{GridRole, GridSurface, GridTiers, MIN_LABEL_PX, grid_tiers, ladder};
+    use super::{GridDensity, GridRole, GridSurface, GridTiers, MIN_LABEL_PX, grid_tiers, ladder};
     use crate::core::config::{ARRANGER_MIN_PX_PER_BEAT, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT};
     use crate::core::time::{Meter, beats_to_ticks, px_per_beat_to_ppt, sixteenth_straight_ticks};
 
@@ -293,6 +355,13 @@ mod tests {
             snap_ticks: FLOOR,
             ruler_ticks: FLOOR,
         }
+    }
+
+    /// Both surfaces at every density.
+    fn every_surface_and_density() -> impl Iterator<Item = (GridSurface, GridDensity)> {
+        [GridSurface::Arranger, GridSurface::PianoRoll]
+            .into_iter()
+            .flat_map(|surface| GridDensity::ALL.map(|density| (surface, density)))
     }
 
     /// A dense sweep of the whole zoom range, coarse → fine.
@@ -317,7 +386,13 @@ mod tests {
         let ppt = 1274.0 / BARS_IN_VIEWPORT as f32 / FOUR_FOUR.bar_ticks() as f32;
         let beat = beats_to_ticks(1.0);
         assert_eq!(
-            grid_tiers(ppt, FLOOR, GridSurface::Arranger, FOUR_FOUR),
+            grid_tiers(
+                ppt,
+                FLOOR,
+                GridSurface::Arranger,
+                GridDensity::Narrow,
+                FOUR_FOUR
+            ),
             GridTiers {
                 label_ticks: FOUR_FOUR.bar_ticks(),
                 bar_ticks: FOUR_FOUR.bar_ticks(),
@@ -336,6 +411,7 @@ mod tests {
                 px_per_beat_to_ppt(px_per_beat),
                 FLOOR,
                 GridSurface::Arranger,
+                GridDensity::Narrow,
                 FOUR_FOUR,
             );
             if let Some(prev) = previous {
@@ -359,6 +435,7 @@ mod tests {
                 px_per_beat_to_ppt(px_per_beat),
                 FLOOR,
                 GridSurface::Arranger,
+                GridDensity::Narrow,
                 FOUR_FOUR,
             );
             assert_eq!(t.label_ticks % t.bar_ticks, 0, "{px_per_beat}: {t:?}");
@@ -383,16 +460,18 @@ mod tests {
                 px_per_beat_to_ppt(px_per_beat),
                 FLOOR,
                 GridSurface::Arranger,
+                GridDensity::Narrow,
                 FOUR_FOUR,
             );
             assert!(t.snap_ticks >= FLOOR, "{px_per_beat}: {t:?}");
         }
         // Fully zoomed in the snap is the floor itself, even though a 32nd
-        // (480 px at 3840 px/beat) would clear `ARRANGER_MIN_SUB_BEAT_PX`.
+        // (480 px at 3840 px/beat) would clear the sub-beat spacing.
         let max = grid_tiers(
             px_per_beat_to_ppt(MAX_PX_PER_BEAT),
             FLOOR,
             GridSurface::Arranger,
+            GridDensity::Narrow,
             FOUR_FOUR,
         );
         assert_eq!(max.snap_ticks, FLOOR);
@@ -401,7 +480,13 @@ mod tests {
     #[test]
     fn fully_zoomed_out_coarsens_bars_and_keeps_labels_apart() {
         let ppt = px_per_beat_to_ppt(ARRANGER_MIN_PX_PER_BEAT);
-        let t = grid_tiers(ppt, FLOOR, GridSurface::Arranger, FOUR_FOUR);
+        let t = grid_tiers(
+            ppt,
+            FLOOR,
+            GridSurface::Arranger,
+            GridDensity::Narrow,
+            FOUR_FOUR,
+        );
         assert!(t.bar_ticks >= FOUR_FOUR.bars_to_ticks(2), "{t:?}");
         assert_eq!(t.beat_ticks, None);
         assert!(t.label_ticks as f32 * ppt >= MIN_LABEL_PX, "{t:?}");
@@ -415,6 +500,7 @@ mod tests {
             px_per_beat_to_ppt(5.0),
             FLOOR,
             GridSurface::Arranger,
+            GridDensity::Narrow,
             FOUR_FOUR,
         );
         assert_eq!(t.bar_ticks, FOUR_FOUR.bar_ticks());
@@ -429,7 +515,13 @@ mod tests {
         // (a narrow one may go coarser — half-bars below 8 px/beat).
         for content_w in [900.0, 1274.0, 1800.0, 2400.0, 3400.0] {
             let ppt = content_w / BARS_IN_VIEWPORT as f32 / FOUR_FOUR.bar_ticks() as f32;
-            let t = grid_tiers(ppt, FLOOR, GridSurface::Arranger, FOUR_FOUR);
+            let t = grid_tiers(
+                ppt,
+                FLOOR,
+                GridSurface::Arranger,
+                GridDensity::Narrow,
+                FOUR_FOUR,
+            );
             assert!(
                 t.snap_ticks >= beats_to_ticks(1.0),
                 "content_w {content_w}: {t:?}"
@@ -440,7 +532,14 @@ mod tests {
         for content_w in [1274.0, 2400.0, 3400.0] {
             let ppt = content_w / BARS_IN_VIEWPORT as f32 / FOUR_FOUR.bar_ticks() as f32;
             assert_eq!(
-                grid_tiers(ppt, FLOOR, GridSurface::Arranger, FOUR_FOUR).snap_ticks,
+                grid_tiers(
+                    ppt,
+                    FLOOR,
+                    GridSurface::Arranger,
+                    GridDensity::Narrow,
+                    FOUR_FOUR
+                )
+                .snap_ticks,
                 beats_to_ticks(1.0)
             );
         }
@@ -454,6 +553,7 @@ mod tests {
             px_per_beat_to_ppt(31.8),
             FLOOR,
             GridSurface::Arranger,
+            GridDensity::Narrow,
             FOUR_FOUR,
         );
         assert_eq!(beats_only.snap_ticks, beat);
@@ -461,6 +561,7 @@ mod tests {
             px_per_beat_to_ppt(32.0),
             FLOOR,
             GridSurface::Arranger,
+            GridDensity::Narrow,
             FOUR_FOUR,
         );
         assert_eq!(
@@ -471,6 +572,7 @@ mod tests {
             px_per_beat_to_ppt(64.0),
             FLOOR,
             GridSurface::Arranger,
+            GridDensity::Narrow,
             FOUR_FOUR,
         );
         assert_eq!(
@@ -513,7 +615,16 @@ mod tests {
     #[test]
     fn default_arranger_beats_are_the_finest_tier() {
         let ppt = 1274.0 / BARS_IN_VIEWPORT as f32 / FOUR_FOUR.bar_ticks() as f32;
-        assert!(!grid_tiers(ppt, FLOOR, GridSurface::Arranger, FOUR_FOUR).has_tier_below_beat());
+        assert!(
+            !grid_tiers(
+                ppt,
+                FLOOR,
+                GridSurface::Arranger,
+                GridDensity::Narrow,
+                FOUR_FOUR
+            )
+            .has_tier_below_beat()
+        );
     }
 
     #[test]
@@ -549,7 +660,13 @@ mod tests {
     #[test]
     fn beats_that_are_the_finest_tier_draw_at_snap_strength() {
         let ppt = 1274.0 / BARS_IN_VIEWPORT as f32 / FOUR_FOUR.bar_ticks() as f32;
-        let tiers = grid_tiers(ppt, FLOOR, GridSurface::Arranger, FOUR_FOUR);
+        let tiers = grid_tiers(
+            ppt,
+            FLOOR,
+            GridSurface::Arranger,
+            GridDensity::Narrow,
+            FOUR_FOUR,
+        );
         assert_eq!(
             tiers.line_strength(GridRole::Beat, true),
             tiers.line_strength(GridRole::Snap, true)
@@ -563,12 +680,25 @@ mod tests {
         let ppt = px_per_beat_to_ppt(40.0);
         let beat = beats_to_ticks(1.0);
         assert_eq!(
-            grid_tiers(ppt, FLOOR, GridSurface::Arranger, FOUR_FOUR).snap_ticks,
+            grid_tiers(
+                ppt,
+                FLOOR,
+                GridSurface::Arranger,
+                GridDensity::Narrow,
+                FOUR_FOUR
+            )
+            .snap_ticks,
             beat / 2
         );
         // Its ruler thins the 10 px 16ths to 8ths (`MIN_RULER_SUB_BEAT_PX`).
         assert_eq!(
-            grid_tiers(ppt, FLOOR, GridSurface::PianoRoll, FOUR_FOUR),
+            grid_tiers(
+                ppt,
+                FLOOR,
+                GridSurface::PianoRoll,
+                GridDensity::Narrowest,
+                FOUR_FOUR
+            ),
             GridTiers {
                 ruler_ticks: beat / 2,
                 ..bar_beat_sixteenth()
@@ -587,6 +717,7 @@ mod tests {
             1274.0 / FOUR_FOUR.bars_to_ticks(2) as f32,
             floor,
             GridSurface::PianoRoll,
+            GridDensity::Narrowest,
             FOUR_FOUR,
         );
         assert_eq!(fitted.snap_ticks, beat / 16);
@@ -595,6 +726,7 @@ mod tests {
             px_per_beat_to_ppt(MAX_PX_PER_BEAT),
             floor,
             GridSurface::PianoRoll,
+            GridDensity::Narrowest,
             FOUR_FOUR,
         );
         assert_eq!(max.ruler_ticks, FLOOR);
@@ -603,6 +735,7 @@ mod tests {
             px_per_beat_to_ppt(24.0),
             floor,
             GridSurface::PianoRoll,
+            GridDensity::Narrowest,
             FOUR_FOUR,
         );
         assert_eq!(tight.ruler_ticks, beat);
@@ -610,10 +743,10 @@ mod tests {
 
     #[test]
     fn ruler_ticks_nest_and_never_thin_beats_or_bars() {
-        for surface in [GridSurface::Arranger, GridSurface::PianoRoll] {
+        for (surface, density) in every_surface_and_density() {
             for px_per_beat in zoom_sweep() {
                 let ppt = px_per_beat_to_ppt(px_per_beat);
-                let t = grid_tiers(ppt, surface.snap_floor_ticks(), surface, FOUR_FOUR);
+                let t = grid_tiers(ppt, surface.snap_floor_ticks(), surface, density, FOUR_FOUR);
                 assert_eq!(t.ruler_ticks % t.snap_ticks, 0, "{px_per_beat}: {t:?}");
                 let beat = beats_to_ticks(1.0);
                 if t.snap_ticks < beat {
@@ -656,7 +789,13 @@ mod tests {
             (700.0, beat / 8),
         ] {
             let ppt = content_w / FOUR_FOUR.bars_to_ticks(2) as f32;
-            let t = grid_tiers(ppt, floor, GridSurface::PianoRoll, FOUR_FOUR);
+            let t = grid_tiers(
+                ppt,
+                floor,
+                GridSurface::PianoRoll,
+                GridDensity::Narrowest,
+                FOUR_FOUR,
+            );
             assert_eq!(t.snap_ticks, snap, "content_w {content_w}: {t:?}");
         }
     }
@@ -668,6 +807,7 @@ mod tests {
             px_per_beat_to_ppt(MAX_PX_PER_BEAT),
             floor,
             GridSurface::PianoRoll,
+            GridDensity::Narrowest,
             FOUR_FOUR,
         );
         assert_eq!(t.snap_ticks, FOUR_FOUR.bar_ticks() / 256);
@@ -687,6 +827,7 @@ mod tests {
                 px_per_beat_to_ppt(px_per_beat),
                 floor,
                 GridSurface::PianoRoll,
+                GridDensity::Narrowest,
                 FOUR_FOUR,
             );
             assert!(t.snap_ticks >= floor, "{px_per_beat}: {t:?}");
@@ -700,6 +841,151 @@ mod tests {
                 assert!(t.label_ticks <= prev.label_ticks, "{px_per_beat}");
             }
             previous = Some(t);
+        }
+    }
+
+    #[test]
+    fn each_density_doubles_the_sub_beat_threshold() {
+        // `710-grid-density-and-snap.md` decision 1: the piano roll's 6, 12,
+        // 24, 48, 96 px and the arranger's 8 … 128, narrowest → widest.
+        for (surface, narrowest) in [(GridSurface::PianoRoll, 6.0), (GridSurface::Arranger, 8.0)] {
+            let thresholds: Vec<f32> = GridDensity::ALL
+                .iter()
+                .rev()
+                .map(|&d| surface.min_sub_beat_px(d))
+                .collect();
+            let expected: Vec<f32> = (0..5).map(|i| narrowest * (1 << i) as f32).collect();
+            assert_eq!(thresholds, expected, "{surface:?}");
+        }
+    }
+
+    #[test]
+    fn each_density_is_where_its_threshold_says_the_snap_halves() {
+        // At each level an 8th appears exactly at the level's threshold.
+        let beat = beats_to_ticks(1.0);
+        for (surface, density) in every_surface_and_density() {
+            let min_px = surface.min_sub_beat_px(density);
+            let floor = surface.snap_floor_ticks();
+            // 8ths exactly `min_px` apart: 2 × `min_px` a beat.
+            let at = grid_tiers(
+                px_per_beat_to_ppt(2.0 * min_px),
+                floor,
+                surface,
+                density,
+                FOUR_FOUR,
+            );
+            assert_eq!(at.snap_ticks, beat / 2, "{surface:?} {density:?}");
+            let below = grid_tiers(
+                px_per_beat_to_ppt(2.0 * min_px - 0.1),
+                floor,
+                surface,
+                density,
+                FOUR_FOUR,
+            );
+            assert_eq!(below.snap_ticks, beat, "{surface:?} {density:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_density_is_narrow_and_keeps_todays_arranger() {
+        assert_eq!(GridDensity::default(), GridDensity::Narrow);
+        // The arranger's long-standing 16 px sub-beat spacing.
+        assert_eq!(
+            GridSurface::Arranger.min_sub_beat_px(GridDensity::default()),
+            16.0
+        );
+    }
+
+    #[test]
+    fn the_default_piano_roll_home_snaps_one_step_wider_than_narrowest() {
+        // Decision 2: a 1-, 2- and 4-bar clip fitted to ~1300 pt snaps to a
+        // 64th, a 32nd and a 16th at Narrow.
+        let beat = beats_to_ticks(1.0);
+        let floor = GridSurface::PianoRoll.snap_floor_ticks();
+        for (bars, snap) in [(1, beat / 16), (2, beat / 8), (4, beat / 4)] {
+            let ppt = 1274.0 / FOUR_FOUR.bars_to_ticks(bars) as f32;
+            let t = grid_tiers(
+                ppt,
+                floor,
+                GridSurface::PianoRoll,
+                GridDensity::Narrow,
+                FOUR_FOUR,
+            );
+            assert_eq!(t.snap_ticks, snap, "{bars} bars: {t:?}");
+        }
+    }
+
+    #[test]
+    fn density_never_moves_the_beat_bar_or_label_tiers() {
+        // Decision 3: only the snap below the beat (and so its ruler) changes.
+        for surface in [GridSurface::Arranger, GridSurface::PianoRoll] {
+            for px_per_beat in zoom_sweep() {
+                let ppt = px_per_beat_to_ppt(px_per_beat);
+                let floor = surface.snap_floor_ticks();
+                let narrowest = grid_tiers(ppt, floor, surface, GridDensity::Narrowest, FOUR_FOUR);
+                for density in GridDensity::ALL {
+                    let t = grid_tiers(ppt, floor, surface, density, FOUR_FOUR);
+                    let at = format!("{surface:?} {density:?} {px_per_beat}: {t:?}");
+                    assert_eq!(t.bar_ticks, narrowest.bar_ticks, "{at}");
+                    assert_eq!(t.beat_ticks, narrowest.beat_ticks, "{at}");
+                    assert_eq!(t.label_ticks, narrowest.label_ticks, "{at}");
+                    assert!(t.snap_ticks >= narrowest.snap_ticks, "{at}");
+                    if narrowest.snap_ticks >= beats_to_ticks(1.0) {
+                        assert_eq!(t.snap_ticks, narrowest.snap_ticks, "{at}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_density_is_monotonic_in_zoom_and_reaches_the_floor() {
+        // Decision 4: zoomed all the way in, every level reaches the floor —
+        // but the piano roll's Widest, whose 96 px a 256th (60 px at
+        // `MAX_PX_PER_BEAT`) never clears: it stops at a 128th.
+        for (surface, density) in every_surface_and_density() {
+            let floor = surface.snap_floor_ticks();
+            let mut previous: Option<GridTiers> = None;
+            for px_per_beat in zoom_sweep() {
+                let t = grid_tiers(
+                    px_per_beat_to_ppt(px_per_beat),
+                    floor,
+                    surface,
+                    density,
+                    FOUR_FOUR,
+                );
+                if let Some(prev) = previous {
+                    let at = format!("{surface:?} {density:?} {px_per_beat}");
+                    assert!(t.snap_ticks <= prev.snap_ticks, "{at}");
+                    assert!(t.bar_ticks <= prev.bar_ticks, "{at}");
+                    assert!(t.label_ticks <= prev.label_ticks, "{at}");
+                    assert!(t.ruler_ticks <= prev.ruler_ticks, "{at}");
+                }
+                previous = Some(t);
+            }
+            let finest = if (surface, density) == (GridSurface::PianoRoll, GridDensity::Widest) {
+                floor * 2
+            } else {
+                floor
+            };
+            assert_eq!(
+                previous.map(|t| t.snap_ticks),
+                Some(finest),
+                "{surface:?} {density:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn narrowing_and_widening_step_one_level_and_stop_at_the_ends() {
+        assert_eq!(GridDensity::Narrow.narrower(), Some(GridDensity::Narrowest));
+        assert_eq!(GridDensity::Narrowest.narrower(), None);
+        assert_eq!(GridDensity::Narrow.wider(), Some(GridDensity::Medium));
+        assert_eq!(GridDensity::Widest.wider(), None);
+        for density in GridDensity::ALL {
+            if let Some(narrower) = density.narrower() {
+                assert_eq!(narrower.wider(), Some(density));
+            }
         }
     }
 
@@ -749,11 +1035,11 @@ mod tests {
     #[test]
     fn tiers_nest_and_bars_are_whole_bars_in_other_meters() {
         for m in [meter(3, 4), meter(6, 8), meter(7, 8), meter(5, 4)] {
-            for surface in [GridSurface::Arranger, GridSurface::PianoRoll] {
+            for (surface, density) in every_surface_and_density() {
                 for px_per_beat in zoom_sweep() {
                     let ppt = px_per_beat_to_ppt(px_per_beat);
-                    let t = grid_tiers(ppt, surface.snap_floor_ticks(), surface, m);
-                    let at = format!("{m:?} {surface:?} {px_per_beat}: {t:?}");
+                    let t = grid_tiers(ppt, surface.snap_floor_ticks(), surface, density, m);
+                    let at = format!("{m:?} {surface:?} {density:?} {px_per_beat}: {t:?}");
                     assert_eq!(t.label_ticks % t.bar_ticks, 0, "{at}");
                     assert_eq!(t.bar_ticks % m.bar_ticks(), 0, "{at}");
                     assert_eq!(t.bar_ticks % t.snap_ticks, 0, "{at}");
@@ -773,7 +1059,7 @@ mod tests {
         let m = meter(7, 8);
         for px_per_beat in zoom_sweep() {
             let ppt = px_per_beat_to_ppt(px_per_beat);
-            let t = grid_tiers(ppt, FLOOR, GridSurface::Arranger, m);
+            let t = grid_tiers(ppt, FLOOR, GridSurface::Arranger, GridDensity::Narrow, m);
             assert_ne!(t.snap_ticks, m.bar_ticks() / 2, "{px_per_beat}: {t:?}");
         }
     }
@@ -785,6 +1071,7 @@ mod tests {
             px_per_beat_to_ppt(40.0),
             FLOOR,
             GridSurface::Arranger,
+            GridDensity::Narrow,
             meter(6, 8),
         );
         let eighth = beats_to_ticks(1.0) / 2;
@@ -798,10 +1085,22 @@ mod tests {
         // 5 px a quarter: beats too tight, and with no half bar in 3/4 the
         // snap goes straight to the bar.
         let m = meter(3, 4);
-        let t = grid_tiers(px_per_beat_to_ppt(5.0), FLOOR, GridSurface::Arranger, m);
+        let t = grid_tiers(
+            px_per_beat_to_ppt(5.0),
+            FLOOR,
+            GridSurface::Arranger,
+            GridDensity::Narrow,
+            m,
+        );
         assert_eq!(t.beat_ticks, None);
         assert_eq!(t.snap_ticks, m.bar_ticks());
-        let t = grid_tiers(px_per_beat_to_ppt(10.0), FLOOR, GridSurface::Arranger, m);
+        let t = grid_tiers(
+            px_per_beat_to_ppt(10.0),
+            FLOOR,
+            GridSurface::Arranger,
+            GridDensity::Narrow,
+            m,
+        );
         assert_eq!(t.beat_ticks, Some(m.beat_ticks()));
         assert_eq!(t.snap_ticks, m.beat_ticks());
     }

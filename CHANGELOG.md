@@ -23,6 +23,19 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Added
+
+- Grid density: `⌘1` narrows and `⌘2` widens the adaptive grid of the pane
+  with the keyboard, across Ableton's five levels (Widest … Narrowest). Each
+  pane starts at Narrow; the clip view's default is one step wider than
+  before, so a 2-bar clip at home snaps to 32nds rather than 64ths
+  (`docs/710-grid-density-and-snap.md`).
+
+### Changed
+
+- Setting a marker moves to `⌘⌥1`–`⌘⌥9` (plain `1`–`9` still recall). A marker
+  you rebound yourself keeps your chord.
+
 ## [0.22.1] - 2026-12-16
 
 ### Changed

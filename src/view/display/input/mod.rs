@@ -996,6 +996,15 @@ impl Display {
                 self.zoom_timeline_by(factor, None);
                 true
             }
+            // `⌘1` narrows and `⌘2` widens the grid of the pane with the
+            // keyboard, as the zoom keys act on it. View-local (the density
+            // is `Display` state, never saved): `710-grid-density-and-snap.md`.
+            InputEvent::Action(action @ (Action::NarrowGrid | Action::WidenGrid))
+                if self.view_state() == ViewState::Arranger || self.is_pane_visible(Pane::Clip) =>
+            {
+                self.step_grid_density(action == Action::NarrowGrid);
+                true
+            }
             // Hover and drags run in the pane the pointer is over — or, with
             // the button held, the one the press landed in, so a drag never
             // changes pane mid-gesture.

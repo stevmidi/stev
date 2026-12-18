@@ -84,6 +84,11 @@ pub(crate) enum Action {
     ZoomOut,
     /// Zoom to the time selection (arranger) or the selected notes (clip).
     ZoomToFit,
+    /// Make the focused pane's adaptive grid one level denser
+    /// (`710-grid-density-and-snap.md` decision 6).
+    NarrowGrid,
+    /// Make the focused pane's adaptive grid one level sparser.
+    WidenGrid,
     /// Step back to the framing the last [`ZoomToFit`](Self::ZoomToFit) replaced.
     ZoomBack,
     /// Export the lead clip as a Standard MIDI File.
@@ -689,6 +694,22 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         Scope::Global,
         &[Chord::plain(Key::X)],
     ),
+    row(
+        Action::NarrowGrid,
+        "view.narrow_grid",
+        "Narrow the grid",
+        VIEW,
+        Scope::Global,
+        &[Chord::cmd(Key::Num1)],
+    ),
+    row(
+        Action::WidenGrid,
+        "view.widen_grid",
+        "Widen the grid",
+        VIEW,
+        Scope::Global,
+        &[Chord::cmd(Key::Num2)],
+    ),
     // --- Arranger ---
     row(
         Action::SelectAllClips,
@@ -863,7 +884,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 1 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num1)],
+        &[Chord::cmd(Key::Num1).alt()],
     ),
     row(
         Action::SetMarker(2),
@@ -871,7 +892,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 2 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num2)],
+        &[Chord::cmd(Key::Num2).alt()],
     ),
     row(
         Action::SetMarker(3),
@@ -879,7 +900,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 3 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num3)],
+        &[Chord::cmd(Key::Num3).alt()],
     ),
     row(
         Action::SetMarker(4),
@@ -887,7 +908,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 4 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num4)],
+        &[Chord::cmd(Key::Num4).alt()],
     ),
     row(
         Action::SetMarker(5),
@@ -895,7 +916,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 5 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num5)],
+        &[Chord::cmd(Key::Num5).alt()],
     ),
     row(
         Action::SetMarker(6),
@@ -903,7 +924,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 6 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num6)],
+        &[Chord::cmd(Key::Num6).alt()],
     ),
     row(
         Action::SetMarker(7),
@@ -911,7 +932,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 7 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num7)],
+        &[Chord::cmd(Key::Num7).alt()],
     ),
     row(
         Action::SetMarker(8),
@@ -919,7 +940,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 8 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num8)],
+        &[Chord::cmd(Key::Num8).alt()],
     ),
     row(
         Action::SetMarker(9),
@@ -927,7 +948,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         "Set marker 9 at the cursor",
         MARKERS,
         Scope::Global,
-        &[Chord::cmd(Key::Num9)],
+        &[Chord::cmd(Key::Num9).alt()],
     ),
     row(
         Action::RecallMarker(1),
@@ -1065,6 +1086,8 @@ impl Action {
                     | Action::ZoomOut
                     | Action::ZoomToFit
                     | Action::ZoomBack
+                    | Action::NarrowGrid
+                    | Action::WidenGrid
                     | Action::Undo
                     | Action::Redo
             )
@@ -1436,6 +1459,35 @@ mod tests {
         assert_eq!(keymap.resolve(cmd_l, Pane::Clip), Some(Action::SetLoop));
     }
 
+    /// `⌘1`/`⌘2` step the grid density in either pane, and the markers are
+    /// set with `⌘⌥` and their digit (`710-grid-density-and-snap.md`
+    /// decisions 6 and 16).
+    #[test]
+    fn the_grid_density_and_marker_chords() {
+        let keymap = Keymap::default();
+        for pane in [Pane::Arranger, Pane::Clip] {
+            assert_eq!(
+                keymap.resolve(Chord::cmd(Key::Num1), pane),
+                Some(Action::NarrowGrid)
+            );
+            assert_eq!(
+                keymap.resolve(Chord::cmd(Key::Num2), pane),
+                Some(Action::WidenGrid)
+            );
+            assert_eq!(
+                keymap.resolve(Chord::cmd(Key::Num1).alt(), pane),
+                Some(Action::SetMarker(1))
+            );
+            assert_eq!(
+                keymap.resolve(Chord::cmd(Key::Num9).alt(), pane),
+                Some(Action::SetMarker(9))
+            );
+            for key in [Key::Num5, Key::Num9] {
+                assert_eq!(keymap.resolve(Chord::cmd(key), pane), None, "{key:?}");
+            }
+        }
+    }
+
     #[test]
     fn matching_is_exact() {
         let keymap = Keymap::default();
@@ -1598,6 +1650,8 @@ mod tests {
             Action::RenameTrack,
             Action::ZoomIn,
             Action::ZoomToFit,
+            Action::NarrowGrid,
+            Action::WidenGrid,
             Action::Undo,
             Action::Redo,
             Action::TogglePlayback,

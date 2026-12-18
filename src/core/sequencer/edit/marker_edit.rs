@@ -15,7 +15,7 @@ pub(crate) struct SetMarkerEdit {
 }
 
 impl SetMarkerEdit {
-    /// Marker `number` set at the arranger cursor (`⌘1`–`⌘9`, decision 3):
+    /// Marker `number` set at the arranger cursor (`⌘⌥1`–`⌘⌥9`, decision 3):
     /// moved there if it is set elsewhere, replacing any marker already on
     /// that tick. `None` when that changes nothing (it is already there, or
     /// `number` names no slot): no undo step for it.

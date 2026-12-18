@@ -104,7 +104,7 @@ use self::fields::meter_field::MeterChip;
 use self::fields::tempo_field::TempoChip;
 use self::fields::track_rename::TrackRename;
 use self::gesture_state::GestureState;
-use self::grid::{GridSurface, GridTiers, grid_tiers};
+use self::grid::{GridDensity, GridSurface, GridTiers, grid_tiers};
 use self::input::DragPointer;
 use self::instrument::InstrumentHost;
 use self::knob_panel::KnobPanel;
@@ -1276,14 +1276,14 @@ impl Display {
     }
 
     /// The grid visible in the active pane: zoom-adaptive everywhere
-    /// (`grid_tiers` at the pane's scale, in the project's meter) — the arranger's surface in the
-    /// arranger (never finer than a 16th), the piano roll's in the clip view
-    /// (Ableton-Narrowest density, down to a 256th zoomed in; see
-    /// `GridSurface`). Drives the grid
-    /// lines, ruler labels, snap and cursor-follow paging alike — see
-    /// `grid.rs`.
+    /// (`grid_tiers` at the pane's scale and grid density, in the project's
+    /// meter) — the arranger's surface in the arranger (never finer than a
+    /// 16th), the piano roll's in the clip view (down to a 256th zoomed in;
+    /// see `GridSurface`). Drives the grid lines, ruler labels, snap and
+    /// cursor-follow paging alike — see `grid.rs`.
     fn grid_tiers(&self) -> GridTiers {
-        let surface = match self.active_pane() {
+        let pane = self.active_pane();
+        let surface = match pane {
             Pane::Clip => GridSurface::PianoRoll,
             Pane::Arranger => GridSurface::Arranger,
         };
@@ -1291,8 +1291,36 @@ impl Display {
             self.pixels_per_tick(),
             surface.snap_floor_ticks(),
             surface,
+            self.grid_density(pane),
             self.meter(),
         )
+    }
+
+    /// `pane`'s grid density (`710-grid-density-and-snap.md` decision 5).
+    fn grid_density(&self, pane: Pane) -> GridDensity {
+        match pane {
+            Pane::Clip => self.render.clip_grid_density,
+            Pane::Arranger => self.render.arranger_grid_density,
+        }
+    }
+
+    /// `⌘1` (`narrower`) / `⌘2`: steps the grid density of the pane with the
+    /// keyboard one level, as the zoom keys act on it; past Narrowest or
+    /// Widest the key does nothing (`710-grid-density-and-snap.md`
+    /// decision 6).
+    fn step_grid_density(&mut self, narrower: bool) {
+        let density = match self.focused_pane() {
+            Pane::Clip => &mut self.render.clip_grid_density,
+            Pane::Arranger => &mut self.render.arranger_grid_density,
+        };
+        let next = if narrower {
+            density.narrower()
+        } else {
+            density.wider()
+        };
+        if let Some(next) = next {
+            *density = next;
+        }
     }
 
     /// Grid resolution (in ticks) that every mouse gesture snaps to for the

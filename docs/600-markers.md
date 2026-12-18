@@ -1,6 +1,6 @@
 # Markers
 
-**Status: agreed 2026-11-26; both phases built 2026-11-27; revised 2026-11-27 (the ruler and the strip one place to click, decision 6). Issue: #49.** Up to nine numbered markers in the arrangement, each recalled by its digit: `⌘1`–`⌘9` sets marker *n* at the cursor, `1`–`9` recalls it. Stopped, a recall moves the cursor there; running, it moves the playhead and leaves the cursor where it is. The markers sit as flags in a strip of their own under the arranger's ruler, where a click recalls one, a drag moves it, a click away from the flags plays from there as the ruler does, and with the strip focused `Delete` removes it and `⌘R` names it. They are arrangement data: saved in the project, undoable, carried along by the edits that insert or delete time.
+**Status: agreed 2026-11-26; both phases built 2026-11-27; revised 2026-11-27 (the ruler and the strip one place to click, decision 6). Issue: #49.** Up to nine numbered markers in the arrangement, each recalled by its digit: `⌘⌥1`–`⌘⌥9` (`⌘1`–`⌘9` until `710` took `⌘1`/`⌘2` for the grid density) sets marker *n* at the cursor, `1`–`9` recalls it. Stopped, a recall moves the cursor there; running, it moves the playhead and leaves the cursor where it is. The markers sit as flags in a strip of their own under the arranger's ruler, where a click recalls one, a drag moves it, a click away from the flags plays from there as the ruler does, and with the strip focused `Delete` removes it and `⌘R` names it. They are arrangement data: saved in the project, undoable, carried along by the edits that insert or delete time.
 
 ## Background
 
@@ -19,7 +19,7 @@ What the design leans on:
 
 2. **The marker strip sits right under the arranger's ruler.** About 14–16px (tuned when built), arranger only, between the timeline strip and the performance lane, the `bg_timeline` family so it reads as part of the ruler group, closed off by the same groove seam. Each marker is a small flag at its tick, its edge on the tick like the cursor triangle's, showing its number and its name if it has one (`2 Chorus`). Nothing is drawn down through the lanes. The left gutter beside the strip shows a quiet `Marker` label in `fg_dim`. (Changed after use, 2026-11-27: the lanes' grid lines run through the strip and the seam between it and the ruler is gone, so the two read as one header block; `030` § Marker strip.) The overview (`590`) shows no markers for now.
 
-3. **`⌘1`–`⌘9` sets marker *n* at the arranger cursor.** If marker *n* exists elsewhere, it moves to the cursor, keeping its name. If another marker already sits on that tick, it is replaced (one marker per tick). Running or stopped, it is always the cursor, never the playhead: edits act at the cursor. Commands (`Action::SetMarker1`…`9`), rebindable, rows in the keymap table.
+3. **`⌘⌥1`–`⌘⌥9` sets marker *n* at the arranger cursor** (built as `⌘1`–`⌘9`; moved by `710-grid-density-and-snap.md` decision 16, the action ids unchanged). If marker *n* exists elsewhere, it moves to the cursor, keeping its name. If another marker already sits on that tick, it is replaced (one marker per tick). Running or stopped, it is always the cursor, never the playhead: edits act at the cursor. Commands (`Action::SetMarker1`…`9`), rebindable, rows in the keymap table.
 
 4. **`1`–`9` recalls marker *n*.** A slot with no marker does nothing, with a footer hint (`No marker 4`).
    - **Stopped**: the arranger cursor moves to the marker, like any cursor move: the view follows it, and the marquee collapses as it does for any cursor move.
@@ -35,7 +35,7 @@ What the design leans on:
    - `Delete`/`Backspace` removes the selected marker (one undo step), and the selection moves to the nearest marker left (else right), so presses chain. Nothing left: the keyboard goes back to the pane.
    - `⌘R` renames the selected marker with an inline field over its flag, the same kind of field as the track's: `Enter` commits, `Esc` cancels. A double-click on a flag does the same. An empty name clears it, leaving the number.
    - `←`/`→` select the previous/next marker (selecting only; recall stays on the digits and the click).
-   - The digits and `⌘1`–`⌘9` work as everywhere.
+   - The digits and `⌘⌥1`–`⌘⌥9` work as everywhere.
    - `Esc`, `Tab` or a click elsewhere gives the keyboard back to the pane, as from the track headers.
 
 8. **A drag on a flag moves the marker.** Snapped to the arranger grid (`snap_to_grid` + `cursor_grid_ticks()`), held to `>= 0`, previewed while dragging and committed on release as one undo step. Past the `DRAG_THRESHOLD_PX` latch only, so a click stays a recall. A marker dropped on another one's tick replaces it. `Esc` cancels mid-drag.

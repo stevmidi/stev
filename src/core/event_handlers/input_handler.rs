@@ -139,7 +139,7 @@ impl EventHandlers {
                 self.send_sequencer(SequencerCommand::SelectAllEvents);
             }
 
-            // `⌘1`–`⌘9` set a marker at the arranger cursor, `1`–`9` recall
+            // `⌘⌥1`–`⌘⌥9` set a marker at the arranger cursor, `1`–`9` recall
             // it, from either pane (`600-markers.md` decisions 3 and 4).
             InputEvent::Action(Action::SetMarker(number)) => {
                 self.send_sequencer(SequencerCommand::SetMarker { number: *number });

@@ -752,7 +752,7 @@ pub(crate) enum SequencerCommand {
         /// The new meter.
         meter: Meter,
     },
-    /// `⌘1`–`⌘9`: set marker `number` at the arranger cursor, moving it
+    /// `⌘⌥1`–`⌘⌥9`: set marker `number` at the arranger cursor, moving it
     /// there if it is set elsewhere (`SetMarkerEdit`, undoable;
     /// `600-markers.md` decision 3). Nothing when it is there already.
     SetMarker {

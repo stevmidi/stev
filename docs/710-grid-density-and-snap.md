@@ -1,6 +1,6 @@
 # Grid Density, Triplets and Snap
 
-**Status: agreed 2026-12-17. Three phases.** The grid stays adaptive to the zoom (`grid.rs`), but how dense it gets becomes the user's choice: `⌘1` narrows it and `⌘2` widens it across five levels, as in Ableton. `⌘3` turns on a triplet grid, `⌘4` turns snap off, and `⌘` pressed during a drag lets that drag go off the grid. The markers' set chords move from `⌘1`–`⌘9` to `⌘⌥1`–`⌘⌥9` to make room. Fixed grids (1/16 regardless of the zoom) are left for later.
+**Status: agreed 2026-12-17. Three phases; phase 1 built 2026-12-18.** The grid stays adaptive to the zoom (`grid.rs`), but how dense it gets becomes the user's choice: `⌘1` narrows it and `⌘2` widens it across five levels, as in Ableton. `⌘3` turns on a triplet grid, `⌘4` turns snap off, and `⌘` pressed during a drag lets that drag go off the grid. The markers' set chords move from `⌘1`–`⌘9` to `⌘⌥1`–`⌘⌥9` to make room. Fixed grids (1/16 regardless of the zoom) are left for later.
 
 ## Why
 
@@ -51,6 +51,10 @@
 3. **Phase 3, triplets** (decisions 8–10): a triplet ladder below the beat in `ladder`, the ruler's "no finer than a 16th" rule (`sixteenth_straight_ticks`) given its triplet twin, tests that every rung still divides the next.
 4. **Hand test**, each phase: home on 1-, 2- and 4-bar clips at every level; `⌘⌥1` sets marker 1 on the author's Norwegian layout; `⌘` pressed mid-drag on notes, the window band, a clip edge, the loop band and a marker; `⌘` held at the press still the velocity drag.
 5. **Docs and changelog**: `030` (the grid), `010` (the four keys, the markers' chords), `020` (§ Velocity Drag, the `⌘` rule), `600` (the set chords), `grid.rs`'s module doc and the stale `GridSurface` comment (it still says the piano roll uses 8 px). `CHANGELOG.md`: grid density, triplets and snap under `Added`; the marker chords under `Changed`.
+
+## Changes while building
+
+- **Phase 1: the piano roll's Widest doesn't reach the floor.** At `MAX_PX_PER_BEAT` (3840 px a beat) a 256th is 60 px apart, short of Widest's 96, so at Widest the piano roll's finest snap is a 128th; every other level, and the arranger at every level, reaches its floor (decision 4). Left as it is: raising the maximum zoom for one level wasn't worth it.
 
 ## Not taken (for now)
 
