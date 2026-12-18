@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-18
+
 ### Added
 
 - Autoscroll while dragging: hold a drag near the left or right edge of the
