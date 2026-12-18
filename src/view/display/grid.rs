@@ -16,11 +16,15 @@
 //!
 //! How far below the beat the snap goes is the pane's [`GridDensity`]
 //! (`⌘1`/`⌘2`, `710-grid-density-and-snap.md`): it scales the spacing a
-//! sub-beat rung needs, and nothing else.
+//! sub-beat rung needs, and nothing else. What the rungs below the beat are
+//! is the pane's [`Subdivision`] (`⌘3`): halves of the beat, or with
+//! triplets on its thirds and their halves. The rungs from the beat up are
+//! the same either way, so the triplet ladder keeps the invariant too (the
+//! step from a third of the beat to the beat is 3×).
 
 use std::iter::successors;
 
-use crate::core::time::{Meter, PPQN, sixteenth_straight_ticks};
+use crate::core::time::{Meter, PPQN, sixteenth_straight_ticks, sixteenth_triplet_ticks};
 
 /// Coarsest structural spacing, in bars. Past this the bar tier stops
 /// coarsening; the zoom-out floor (`ARRANGER_MIN_PX_PER_BEAT`) keeps it out
@@ -211,13 +215,58 @@ impl GridDensity {
     }
 }
 
+/// What the ladder's rungs below the beat are (`710-grid-density-and-snap.md`
+/// decisions 8–10): halves of the beat, or its thirds and their halves.
+/// One per pane, `Straight` at each launch, never saved.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum Subdivision {
+    /// The beat's halves, quarters … down to a 256th: the default.
+    #[default]
+    Straight,
+    /// The beat's thirds, sixths … (in 4/4: 1/8T, 1/16T, 1/32T …), `⌘3`.
+    Triplet,
+}
+
+impl Subdivision {
+    /// The other one: what `⌘3` switches to.
+    pub(super) fn toggled(self) -> Subdivision {
+        match self {
+            Subdivision::Straight => Subdivision::Triplet,
+            Subdivision::Triplet => Subdivision::Straight,
+        }
+    }
+
+    /// The finest snap below the beat for a surface whose straight floor is
+    /// `straight_floor` (`GridSurface::snap_floor_ticks`): the floor itself,
+    /// or with triplets its triplet twin, two-thirds of it (a 16th's is a
+    /// 1/16T, the arranger's; a 256th's a 1/256T, the piano roll's). The
+    /// floor doesn't move (decision 4); triplets keep to its neighbourhood.
+    fn floor_ticks(self, straight_floor: i32) -> i32 {
+        match self {
+            Subdivision::Straight => straight_floor,
+            Subdivision::Triplet => straight_floor * 2 / 3,
+        }
+    }
+
+    /// The finest rung the ruler graduates below the beat: a 16th, or its
+    /// triplet twin, so a triplet ruler thins as a straight one does.
+    fn finest_ruler_ticks(self) -> i32 {
+        match self {
+            Subdivision::Straight => sixteenth_straight_ticks(),
+            Subdivision::Triplet => sixteenth_triplet_ticks(),
+        }
+    }
+}
+
 /// A pane's own grid choices (`710-grid-density-and-snap.md` decisions 5,
-/// 7 and 14): its density and whether snap is on. One per pane, `Narrow`
-/// with snap on at each launch, never saved.
+/// 7, 10 and 14): its density, its subdivision and whether snap is on. One
+/// per pane, `Narrow` and straight with snap on at each launch, never saved.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) struct PaneGrid {
     /// How dense the adaptive grid gets below the beat (`⌘1`/`⌘2`).
     pub(super) density: GridDensity,
+    /// Straight or triplet rungs below the beat (`⌘3`).
+    pub(super) subdivision: Subdivision,
     /// Whether pointer gestures land on the grid (`⌘4`). The grid is drawn
     /// and the arrow keys step by it either way (decision 12).
     pub(super) snap: bool,
@@ -227,6 +276,7 @@ impl Default for PaneGrid {
     fn default() -> Self {
         PaneGrid {
             density: GridDensity::default(),
+            subdivision: Subdivision::default(),
             snap: true,
         }
     }
@@ -236,7 +286,11 @@ impl Default for PaneGrid {
 /// `bar_ticks` (`710-grid-density-and-snap.md` decision 15): whole bars
 /// as `1 Bar`, `2 Bars` …, anything finer as its fraction of a whole note
 /// in lowest terms (`1/16`, `1/4`, and `3/8` for 6/8's dotted-quarter half
-/// bar), as Ableton writes it.
+/// bar), as Ableton writes it. A triplet rung, whose fraction's denominator
+/// has a factor of 3 (a 1/8T is a twelfth of a whole note), is named after
+/// the straight value it is two-thirds of, with a `T`: `1/8T`, `1/16T`.
+/// No straight rung has one: they are powers of two of the whole note, or
+/// whole beats (the half bar).
 pub(super) fn snap_label(snap_ticks: i32, bar_ticks: i32) -> String {
     if snap_ticks % bar_ticks == 0 {
         let bars = snap_ticks / bar_ticks;
@@ -248,7 +302,12 @@ pub(super) fn snap_label(snap_ticks: i32, bar_ticks: i32) -> String {
     }
     let whole = 4 * PPQN;
     let common = gcd(snap_ticks, whole);
-    format!("{}/{}", snap_ticks / common, whole / common)
+    let (numerator, denominator) = (snap_ticks / common, whole / common);
+    if denominator % 3 == 0 {
+        format!("{numerator}/{}T", denominator / 3 * 2)
+    } else {
+        format!("{numerator}/{denominator}")
+    }
 }
 
 /// Greatest common divisor of two positive numbers.
@@ -319,26 +378,43 @@ impl GridTiers {
     }
 }
 
-/// The ladder's rungs in `meter`, in ticks, fine → coarse: a 256th, 128th …
-/// doubling up to the counted beat (a quarter in x/4, an eighth in x/8), the
-/// half bar when the numerator is even (half a 7/8 bar is off the beat
-/// grid), then 1, 2, 4 … `MAX_BAR_TIER_BARS` bars. A rung that isn't above
-/// the beat (half a 2/4 bar, a whole 1/4 bar) is the beat, listed once.
-fn ladder(meter: Meter) -> impl Iterator<Item = i32> {
+/// The ladder's rungs in `meter` with `subdivision` below the beat, in ticks,
+/// fine → coarse: a 256th, 128th … doubling up to the counted beat (a quarter
+/// in x/4, an eighth in x/8), the half bar when the numerator is even (half
+/// a 7/8 bar is off the beat grid), then 1, 2, 4 … `MAX_BAR_TIER_BARS` bars.
+/// A rung that isn't above the beat (half a 2/4 bar, a whole 1/4 bar) is the
+/// beat, listed once. With triplets the rungs below the beat are its third
+/// and that halved while it stays a whole tick (5 ticks, a 1/768, at the
+/// fine end in every meter); the floor (`Subdivision::floor_ticks`) stops
+/// the snap well above it.
+fn ladder(meter: Meter, subdivision: Subdivision) -> impl Iterator<Item = i32> {
     let beat = meter.beat_ticks();
     let bar = meter.bar_ticks();
-    let to_beat = std::iter::successors(Some(FINEST_RUNG_TICKS), move |&t| {
-        (t < beat).then_some(t * 2)
-    });
+    let (finest, below_beat) = match subdivision {
+        Subdivision::Straight => (FINEST_RUNG_TICKS, beat / 2),
+        Subdivision::Triplet => {
+            let third = beat / 3;
+            let finest = successors(Some(third), |&t| (t % 2 == 0).then_some(t / 2))
+                .last()
+                .unwrap_or(third);
+            (finest, third)
+        }
+    };
+    let sub_beat = successors(Some(finest), move |&t| (t < below_beat).then_some(t * 2));
     let half_bar = meter.half_bar_ticks();
-    let bars = std::iter::successors(Some(1), |&n| (n < MAX_BAR_TIER_BARS).then_some(n * 2))
-        .map(move |n| bar * n);
-    to_beat.chain(half_bar.into_iter().chain(bars).filter(move |&t| t > beat))
+    let bars =
+        successors(Some(1), |&n| (n < MAX_BAR_TIER_BARS).then_some(n * 2)).map(move |n| bar * n);
+    sub_beat.chain(
+        [beat]
+            .into_iter()
+            .chain(half_bar.into_iter().chain(bars).filter(move |&t| t > beat)),
+    )
 }
 
-/// Picks the grid tiers for `px_per_tick` on `surface` at `density` in
-/// `meter`, never subdividing the snap below `snap_floor_ticks` (Logic's
-/// "division" floor).
+/// Picks the grid tiers for `px_per_tick` on `surface` at `density` with
+/// `subdivision` in `meter`, never subdividing the snap below
+/// `snap_floor_ticks` (Logic's "division" floor), or with triplets its
+/// triplet twin.
 /// See the module docs and `archive/190-arranger-zoom.md` § The grid ladder
 /// for the per-tier rules.
 pub(super) fn grid_tiers(
@@ -346,16 +422,18 @@ pub(super) fn grid_tiers(
     snap_floor_ticks: i32,
     surface: GridSurface,
     density: GridDensity,
+    subdivision: Subdivision,
     meter: Meter,
 ) -> GridTiers {
     let bar = meter.bar_ticks();
     let beat = meter.beat_ticks();
     let spacing = |ticks: i32| ticks as f32 * px_per_tick;
     let min_sub_beat_px = surface.min_sub_beat_px(density);
+    let snap_floor_ticks = subdivision.floor_ticks(snap_floor_ticks);
 
     // Finest rung at or above `min_ticks` whose lines are ≥ `min_px` apart.
     let finest_rung = |min_ticks: i32, min_px: f32| {
-        ladder(meter)
+        ladder(meter, subdivision)
             .find(|&ticks| ticks >= min_ticks && spacing(ticks) >= min_px)
             .unwrap_or(bar * MAX_BAR_TIER_BARS)
     };
@@ -365,7 +443,7 @@ pub(super) fn grid_tiers(
     // Snap: the finest rung clearing its spacing threshold — the surface's
     // own one at the pane's density below the beat. Thresholds are fixed per
     // rung, so the tiers stay monotonic in zoom.
-    let snap_ticks = ladder(meter)
+    let snap_ticks = ladder(meter, subdivision)
         .find(|&ticks| {
             let min_px = if ticks < beat {
                 min_sub_beat_px
@@ -378,9 +456,10 @@ pub(super) fn grid_tiers(
         .min(bar_ticks);
     let label_ticks = finest_rung(bar_ticks, MIN_LABEL_PX);
     // Ruler: below the beat, the finest rung both wide enough and no finer
-    // than a 16th, capped at the beat; at or above it, the snap itself.
+    // than a 16th (or a 1/16T), capped at the beat; at or above it, the snap
+    // itself.
     let ruler_ticks = finest_rung(
-        snap_ticks.max(sixteenth_straight_ticks()),
+        snap_ticks.max(subdivision.finest_ruler_ticks()),
         MIN_RULER_SUB_BEAT_PX,
     )
     .min(beat)
@@ -398,14 +477,18 @@ pub(super) fn grid_tiers(
 #[cfg(test)]
 mod tests {
     use super::{
-        GridDensity, GridRole, GridSurface, GridTiers, MIN_LABEL_PX, PaneGrid, grid_tiers, ladder,
-        snap_label,
+        GridDensity, GridRole, GridSurface, GridTiers, MIN_LABEL_PX, PaneGrid, Subdivision,
+        grid_tiers, ladder, snap_label,
     };
     use crate::core::config::{ARRANGER_MIN_PX_PER_BEAT, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT};
-    use crate::core::time::{Meter, beats_to_ticks, px_per_beat_to_ppt, sixteenth_straight_ticks};
+    use crate::core::time::{
+        Meter, beats_to_ticks, px_per_beat_to_ppt, sixteenth_straight_ticks,
+        sixteenth_triplet_ticks,
+    };
 
     const FLOOR: i32 = sixteenth_straight_ticks();
     const FOUR_FOUR: Meter = Meter::FOUR_FOUR;
+    const BOTH_SUBDIVISIONS: [Subdivision; 2] = [Subdivision::Straight, Subdivision::Triplet];
 
     /// Bar, beat, 16th, a label on every bar — the clip views' old fixed
     /// grid, and what the piano roll shows for a short clip.
@@ -436,7 +519,7 @@ mod tests {
     #[test]
     fn ladder_runs_a_256th_to_64_bars_doubling() {
         let bar = FOUR_FOUR.bar_ticks();
-        let rungs: Vec<i32> = ladder(FOUR_FOUR).collect();
+        let rungs: Vec<i32> = ladder(FOUR_FOUR, Subdivision::Straight).collect();
         assert_eq!(rungs.first(), Some(&(bar / 256)));
         assert_eq!(bar % 256, 0, "the finest rung is a whole tick count");
         assert_eq!(rungs.last(), Some(&(bar * 64)));
@@ -453,6 +536,7 @@ mod tests {
                 FLOOR,
                 GridSurface::Arranger,
                 GridDensity::Narrow,
+                Subdivision::Straight,
                 FOUR_FOUR
             ),
             GridTiers {
@@ -474,6 +558,7 @@ mod tests {
                 FLOOR,
                 GridSurface::Arranger,
                 GridDensity::Narrow,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             if let Some(prev) = previous {
@@ -498,6 +583,7 @@ mod tests {
                 FLOOR,
                 GridSurface::Arranger,
                 GridDensity::Narrow,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             assert_eq!(t.label_ticks % t.bar_ticks, 0, "{px_per_beat}: {t:?}");
@@ -523,6 +609,7 @@ mod tests {
                 FLOOR,
                 GridSurface::Arranger,
                 GridDensity::Narrow,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             assert!(t.snap_ticks >= FLOOR, "{px_per_beat}: {t:?}");
@@ -534,6 +621,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(max.snap_ticks, FLOOR);
@@ -547,6 +635,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert!(t.bar_ticks >= FOUR_FOUR.bars_to_ticks(2), "{t:?}");
@@ -563,6 +652,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(t.bar_ticks, FOUR_FOUR.bar_ticks());
@@ -582,6 +672,7 @@ mod tests {
                 FLOOR,
                 GridSurface::Arranger,
                 GridDensity::Narrow,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             assert!(
@@ -599,6 +690,7 @@ mod tests {
                     FLOOR,
                     GridSurface::Arranger,
                     GridDensity::Narrow,
+                    Subdivision::Straight,
                     FOUR_FOUR
                 )
                 .snap_ticks,
@@ -616,6 +708,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(beats_only.snap_ticks, beat);
@@ -624,6 +717,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(
@@ -635,6 +729,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(
@@ -683,6 +778,7 @@ mod tests {
                 FLOOR,
                 GridSurface::Arranger,
                 GridDensity::Narrow,
+                Subdivision::Straight,
                 FOUR_FOUR
             )
             .has_tier_below_beat()
@@ -726,6 +822,7 @@ mod tests {
             PaneGrid::default(),
             PaneGrid {
                 density: GridDensity::Narrow,
+                subdivision: Subdivision::Straight,
                 snap: true,
             }
         );
@@ -745,6 +842,12 @@ mod tests {
             (four_four, four_four, "1 Bar"),
             (4 * four_four, four_four, "4 Bars"),
             (six_eight, six_eight, "1 Bar"),
+            // Triplets: named after the straight value they are 2/3 of.
+            (beats_to_ticks(1.0) / 3, four_four, "1/8T"),
+            (sixteenth_triplet_ticks(), four_four, "1/16T"),
+            (beats_to_ticks(1.0) / 12, four_four, "1/32T"),
+            (10, four_four, "1/256T"),
+            (sixteenth_triplet_ticks(), six_eight, "1/16T"),
         ];
         for (snap, bar, label) in cases {
             assert_eq!(snap_label(snap, bar), label, "{snap} in a bar of {bar}");
@@ -789,6 +892,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(
@@ -809,6 +913,7 @@ mod tests {
                 FLOOR,
                 GridSurface::Arranger,
                 GridDensity::Narrow,
+                Subdivision::Straight,
                 FOUR_FOUR
             )
             .snap_ticks,
@@ -821,6 +926,7 @@ mod tests {
                 FLOOR,
                 GridSurface::PianoRoll,
                 GridDensity::Narrowest,
+                Subdivision::Straight,
                 FOUR_FOUR
             ),
             GridTiers {
@@ -842,6 +948,7 @@ mod tests {
             floor,
             GridSurface::PianoRoll,
             GridDensity::Narrowest,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(fitted.snap_ticks, beat / 16);
@@ -851,6 +958,7 @@ mod tests {
             floor,
             GridSurface::PianoRoll,
             GridDensity::Narrowest,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(max.ruler_ticks, FLOOR);
@@ -860,6 +968,7 @@ mod tests {
             floor,
             GridSurface::PianoRoll,
             GridDensity::Narrowest,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(tight.ruler_ticks, beat);
@@ -870,7 +979,14 @@ mod tests {
         for (surface, density) in every_surface_and_density() {
             for px_per_beat in zoom_sweep() {
                 let ppt = px_per_beat_to_ppt(px_per_beat);
-                let t = grid_tiers(ppt, surface.snap_floor_ticks(), surface, density, FOUR_FOUR);
+                let t = grid_tiers(
+                    ppt,
+                    surface.snap_floor_ticks(),
+                    surface,
+                    density,
+                    Subdivision::Straight,
+                    FOUR_FOUR,
+                );
                 assert_eq!(t.ruler_ticks % t.snap_ticks, 0, "{px_per_beat}: {t:?}");
                 let beat = beats_to_ticks(1.0);
                 if t.snap_ticks < beat {
@@ -918,6 +1034,7 @@ mod tests {
                 floor,
                 GridSurface::PianoRoll,
                 GridDensity::Narrowest,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             assert_eq!(t.snap_ticks, snap, "content_w {content_w}: {t:?}");
@@ -932,6 +1049,7 @@ mod tests {
             floor,
             GridSurface::PianoRoll,
             GridDensity::Narrowest,
+            Subdivision::Straight,
             FOUR_FOUR,
         );
         assert_eq!(t.snap_ticks, FOUR_FOUR.bar_ticks() / 256);
@@ -952,6 +1070,7 @@ mod tests {
                 floor,
                 GridSurface::PianoRoll,
                 GridDensity::Narrowest,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             assert!(t.snap_ticks >= floor, "{px_per_beat}: {t:?}");
@@ -999,6 +1118,7 @@ mod tests {
                 floor,
                 surface,
                 density,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             assert_eq!(at.snap_ticks, beat / 2, "{surface:?} {density:?}");
@@ -1007,6 +1127,7 @@ mod tests {
                 floor,
                 surface,
                 density,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             assert_eq!(below.snap_ticks, beat, "{surface:?} {density:?}");
@@ -1026,6 +1147,7 @@ mod tests {
                 floor,
                 GridSurface::PianoRoll,
                 GridDensity::Narrow,
+                Subdivision::Straight,
                 FOUR_FOUR,
             );
             assert_eq!(t.snap_ticks, snap, "{bars} bars: {t:?}");
@@ -1039,9 +1161,23 @@ mod tests {
             for px_per_beat in zoom_sweep() {
                 let ppt = px_per_beat_to_ppt(px_per_beat);
                 let floor = surface.snap_floor_ticks();
-                let narrowest = grid_tiers(ppt, floor, surface, GridDensity::Narrowest, FOUR_FOUR);
+                let narrowest = grid_tiers(
+                    ppt,
+                    floor,
+                    surface,
+                    GridDensity::Narrowest,
+                    Subdivision::Straight,
+                    FOUR_FOUR,
+                );
                 for density in GridDensity::ALL {
-                    let t = grid_tiers(ppt, floor, surface, density, FOUR_FOUR);
+                    let t = grid_tiers(
+                        ppt,
+                        floor,
+                        surface,
+                        density,
+                        Subdivision::Straight,
+                        FOUR_FOUR,
+                    );
                     let at = format!("{surface:?} {density:?} {px_per_beat}: {t:?}");
                     assert_eq!(t.bar_ticks, narrowest.bar_ticks, "{at}");
                     assert_eq!(t.beat_ticks, narrowest.beat_ticks, "{at}");
@@ -1070,6 +1206,7 @@ mod tests {
                     floor,
                     surface,
                     density,
+                    Subdivision::Straight,
                     FOUR_FOUR,
                 );
                 if let Some(prev) = previous {
@@ -1082,7 +1219,7 @@ mod tests {
                 previous = Some(t);
             }
             let max_ppt = px_per_beat_to_ppt(MAX_PX_PER_BEAT);
-            let finest = ladder(FOUR_FOUR)
+            let finest = ladder(FOUR_FOUR, Subdivision::Straight)
                 .find(|&t| t >= floor && t as f32 * max_ppt >= surface.min_sub_beat_px(density))
                 .unwrap();
             assert_eq!(
@@ -1110,19 +1247,19 @@ mod tests {
     fn the_ladder_follows_the_meter() {
         let eighth = beats_to_ticks(1.0) / 2;
         // 3/4: binary up to the quarter, no half bar (odd numerator).
-        let three_four: Vec<i32> = ladder(meter(3, 4)).collect();
+        let three_four: Vec<i32> = ladder(meter(3, 4), Subdivision::Straight).collect();
         assert_eq!(three_four[6..8], [eighth * 2, eighth * 6]);
         // 6/8: binary up to the eighth, the dotted-quarter half bar, the bar.
-        let six_eight: Vec<i32> = ladder(meter(6, 8)).collect();
+        let six_eight: Vec<i32> = ladder(meter(6, 8), Subdivision::Straight).collect();
         assert_eq!(six_eight[5..8], [eighth, eighth * 3, eighth * 6]);
         // 7/8: no half bar — half a 7/8 bar is off the eighth grid.
-        let seven_eight: Vec<i32> = ladder(meter(7, 8)).collect();
+        let seven_eight: Vec<i32> = ladder(meter(7, 8), Subdivision::Straight).collect();
         assert_eq!(seven_eight[5..7], [eighth, eighth * 7]);
         // 2/4: the half bar *is* the beat, listed once.
-        let two_four: Vec<i32> = ladder(meter(2, 4)).collect();
+        let two_four: Vec<i32> = ladder(meter(2, 4), Subdivision::Straight).collect();
         assert_eq!(two_four[6..8], [eighth * 2, eighth * 4]);
         for m in [meter(3, 4), meter(6, 8), meter(7, 8), meter(2, 4)] {
-            let rungs: Vec<i32> = ladder(m).collect();
+            let rungs: Vec<i32> = ladder(m, Subdivision::Straight).collect();
             assert_eq!(rungs.first(), Some(&15), "{m:?}");
             assert_eq!(rungs.last(), Some(&(m.bar_ticks() * 64)), "{m:?}");
         }
@@ -1130,28 +1267,48 @@ mod tests {
 
     #[test]
     fn every_rung_divides_the_next_in_every_meter() {
-        for n in 1..=16 {
-            for d in [4, 8] {
-                let m = meter(n, d);
-                let rungs: Vec<i32> = ladder(m).collect();
-                assert!(
-                    rungs.windows(2).all(|w| w[1] > w[0] && w[1] % w[0] == 0),
-                    "{m:?}: {rungs:?}"
-                );
-                assert!(rungs.contains(&m.beat_ticks()), "{m:?}");
-                assert!(rungs.contains(&m.bar_ticks()), "{m:?}");
+        for subdivision in BOTH_SUBDIVISIONS {
+            for n in 1..=16 {
+                for d in [4, 8] {
+                    let m = meter(n, d);
+                    let rungs: Vec<i32> = ladder(m, subdivision).collect();
+                    assert!(
+                        rungs.windows(2).all(|w| w[1] > w[0] && w[1] % w[0] == 0),
+                        "{m:?} {subdivision:?}: {rungs:?}"
+                    );
+                    assert!(rungs.contains(&m.beat_ticks()), "{m:?} {subdivision:?}");
+                    assert!(rungs.contains(&m.bar_ticks()), "{m:?} {subdivision:?}");
+                }
             }
         }
     }
 
     #[test]
     fn tiers_nest_and_bars_are_whole_bars_in_other_meters() {
-        for m in [meter(3, 4), meter(6, 8), meter(7, 8), meter(5, 4)] {
+        for (m, subdivision) in [
+            meter(3, 4),
+            meter(6, 8),
+            meter(7, 8),
+            meter(5, 4),
+            FOUR_FOUR,
+        ]
+        .into_iter()
+        .flat_map(|m| BOTH_SUBDIVISIONS.map(|subdivision| (m, subdivision)))
+        {
             for (surface, density) in every_surface_and_density() {
                 for px_per_beat in zoom_sweep() {
                     let ppt = px_per_beat_to_ppt(px_per_beat);
-                    let t = grid_tiers(ppt, surface.snap_floor_ticks(), surface, density, m);
-                    let at = format!("{m:?} {surface:?} {density:?} {px_per_beat}: {t:?}");
+                    let t = grid_tiers(
+                        ppt,
+                        surface.snap_floor_ticks(),
+                        surface,
+                        density,
+                        subdivision,
+                        m,
+                    );
+                    let at = format!(
+                        "{m:?} {subdivision:?} {surface:?} {density:?} {px_per_beat}: {t:?}"
+                    );
                     assert_eq!(t.label_ticks % t.bar_ticks, 0, "{at}");
                     assert_eq!(t.bar_ticks % m.bar_ticks(), 0, "{at}");
                     assert_eq!(t.bar_ticks % t.snap_ticks, 0, "{at}");
@@ -1171,7 +1328,14 @@ mod tests {
         let m = meter(7, 8);
         for px_per_beat in zoom_sweep() {
             let ppt = px_per_beat_to_ppt(px_per_beat);
-            let t = grid_tiers(ppt, FLOOR, GridSurface::Arranger, GridDensity::Narrow, m);
+            let t = grid_tiers(
+                ppt,
+                FLOOR,
+                GridSurface::Arranger,
+                GridDensity::Narrow,
+                Subdivision::Straight,
+                m,
+            );
             assert_ne!(t.snap_ticks, m.bar_ticks() / 2, "{px_per_beat}: {t:?}");
         }
     }
@@ -1184,6 +1348,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             meter(6, 8),
         );
         let eighth = beats_to_ticks(1.0) / 2;
@@ -1202,6 +1367,7 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             m,
         );
         assert_eq!(t.beat_ticks, None);
@@ -1211,9 +1377,129 @@ mod tests {
             FLOOR,
             GridSurface::Arranger,
             GridDensity::Narrow,
+            Subdivision::Straight,
             m,
         );
         assert_eq!(t.beat_ticks, Some(m.beat_ticks()));
         assert_eq!(t.snap_ticks, m.beat_ticks());
+    }
+
+    #[test]
+    fn the_triplet_ladder_is_thirds_of_the_beat_and_their_halves() {
+        // Decision 8: in 4/4 a 1/8T (320), 1/16T (160) … down to 5 ticks,
+        // then the beat and the bars as in the straight ladder.
+        let bar = FOUR_FOUR.bar_ticks();
+        let rungs: Vec<i32> = ladder(FOUR_FOUR, Subdivision::Triplet).collect();
+        assert_eq!(rungs[..8], [5, 10, 20, 40, 80, 160, 320, 960]);
+        assert_eq!(rungs.last(), Some(&(bar * 64)));
+        // In x/8 the beat is an eighth: 1/16T first.
+        let six_eight: Vec<i32> = ladder(meter(6, 8), Subdivision::Triplet).collect();
+        assert_eq!(six_eight[5..9], [160, 480, 1440, 2880]);
+        // Decision 9: from the beat up, the two ladders are the same.
+        for m in [FOUR_FOUR, meter(3, 4), meter(6, 8), meter(7, 8)] {
+            let above = |subdivision| {
+                ladder(m, subdivision)
+                    .filter(|&t| t >= m.beat_ticks())
+                    .collect::<Vec<i32>>()
+            };
+            assert_eq!(
+                above(Subdivision::Straight),
+                above(Subdivision::Triplet),
+                "{m:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn triplets_change_nothing_when_the_snap_is_at_the_beat_or_coarser() {
+        // Decision 9: a third of the beat is tighter than its half, so where
+        // the straight grid stops at the beat the triplet one does too.
+        for (surface, density) in every_surface_and_density() {
+            for px_per_beat in zoom_sweep() {
+                let ppt = px_per_beat_to_ppt(px_per_beat);
+                let floor = surface.snap_floor_ticks();
+                let tiers =
+                    |subdivision| grid_tiers(ppt, floor, surface, density, subdivision, FOUR_FOUR);
+                let (straight, triplet) =
+                    (tiers(Subdivision::Straight), tiers(Subdivision::Triplet));
+                let at = format!("{surface:?} {density:?} {px_per_beat}: {triplet:?}");
+                if straight.snap_ticks >= beats_to_ticks(1.0) {
+                    assert_eq!(triplet, straight, "{at}");
+                } else {
+                    assert_eq!(triplet.beat_ticks, straight.beat_ticks, "{at}");
+                    assert_eq!(triplet.bar_ticks, straight.bar_ticks, "{at}");
+                    assert_eq!(triplet.label_ticks, straight.label_ticks, "{at}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_triplet_snap_stops_at_the_floors_triplet_twin() {
+        // Zoomed all the way in: the arranger's 1/16T, the piano roll's
+        // 1/256T (10 ticks), never the ladder's 5.
+        for (surface, finest) in [
+            (GridSurface::Arranger, sixteenth_triplet_ticks()),
+            (GridSurface::PianoRoll, 10),
+        ] {
+            let at_zoom = |px_per_beat| {
+                grid_tiers(
+                    px_per_beat_to_ppt(px_per_beat),
+                    surface.snap_floor_ticks(),
+                    surface,
+                    GridDensity::Narrowest,
+                    Subdivision::Triplet,
+                    FOUR_FOUR,
+                )
+            };
+            assert_eq!(at_zoom(MAX_PX_PER_BEAT).snap_ticks, finest, "{surface:?}");
+            for px_per_beat in zoom_sweep() {
+                let t = at_zoom(px_per_beat);
+                assert!(t.snap_ticks >= finest, "{surface:?} {px_per_beat}: {t:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_triplet_ruler_is_never_finer_than_a_sixteenth_triplet() {
+        let beat = beats_to_ticks(1.0);
+        for (surface, density) in every_surface_and_density() {
+            for px_per_beat in zoom_sweep() {
+                let t = grid_tiers(
+                    px_per_beat_to_ppt(px_per_beat),
+                    surface.snap_floor_ticks(),
+                    surface,
+                    density,
+                    Subdivision::Triplet,
+                    FOUR_FOUR,
+                );
+                let at = format!("{surface:?} {density:?} {px_per_beat}: {t:?}");
+                if t.snap_ticks < beat {
+                    assert!(t.ruler_ticks >= sixteenth_triplet_ticks(), "{at}");
+                    assert_eq!(beat % t.ruler_ticks, 0, "{at}");
+                }
+            }
+        }
+        // A 2-bar clip fitted to ~1300 pt at Narrow: the snap is a 1/32T
+        // (≈ 13 px apart, as the straight 1/32 is ≈ 20), the ruler a 1/16T.
+        let t = grid_tiers(
+            1274.0 / FOUR_FOUR.bars_to_ticks(2) as f32,
+            GridSurface::PianoRoll.snap_floor_ticks(),
+            GridSurface::PianoRoll,
+            GridDensity::Narrow,
+            Subdivision::Triplet,
+            FOUR_FOUR,
+        );
+        assert_eq!(
+            (t.snap_ticks, t.ruler_ticks),
+            (beat / 12, sixteenth_triplet_ticks())
+        );
+    }
+
+    #[test]
+    fn the_triplet_grid_toggles_and_starts_off() {
+        assert_eq!(Subdivision::default(), Subdivision::Straight);
+        assert_eq!(Subdivision::Straight.toggled(), Subdivision::Triplet);
+        assert_eq!(Subdivision::Triplet.toggled(), Subdivision::Straight);
     }
 }

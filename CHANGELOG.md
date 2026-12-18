@@ -37,6 +37,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
   the grid). Holding `⌘` during a drag inverts it for that drag, as in
   Ableton; `⌘` held on a note at the press is still the velocity drag. Snap
   starts on at each launch.
+- Triplet grid: `⌘3` turns triplets on or off in the pane with the keyboard,
+  so the grid below the beat is in thirds of the beat (`1/8T`, `1/16T` …)
+  for drawing and moving notes and clips onto triplet positions. Beats and
+  bars stay where they are. Off at each launch.
 - A `GRID` readout in the header shows the snap value (`1/16`, `1 Bar` …) of the
   pane with the keyboard, struck through while snap is off.
 

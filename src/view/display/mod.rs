@@ -1286,9 +1286,10 @@ impl Display {
     }
 
     /// [`grid_tiers`](Self::grid_tiers) at `density` in place of the
-    /// active pane's own.
+    /// active pane's own (its subdivision kept).
     fn grid_tiers_at(&self, density: GridDensity) -> GridTiers {
-        let surface = match self.active_pane() {
+        let pane = self.active_pane();
+        let surface = match pane {
             Pane::Clip => GridSurface::PianoRoll,
             Pane::Arranger => GridSurface::Arranger,
         };
@@ -1297,6 +1298,7 @@ impl Display {
             surface.snap_floor_ticks(),
             surface,
             density,
+            self.pane_grid(pane).subdivision,
             self.meter(),
         )
     }
@@ -1330,6 +1332,14 @@ impl Display {
             current.visible_step(step, |level| display.grid_tiers_at(level).snap_ticks)
         });
         self.pane_grid_mut(pane).density = density;
+    }
+
+    /// `⌘3`: turns the triplet grid on or off in the pane with the keyboard
+    /// (`710-grid-density-and-snap.md` decisions 8–10). Below the beat
+    /// only, so at the beat or coarser nothing changes.
+    fn toggle_triplet_grid(&mut self) {
+        let grid = self.pane_grid_mut(self.focused_pane());
+        grid.subdivision = grid.subdivision.toggled();
     }
 
     /// `⌘4`: turns snap off or on in the pane with the keyboard

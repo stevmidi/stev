@@ -89,6 +89,9 @@ pub(crate) enum Action {
     NarrowGrid,
     /// Make the focused pane's adaptive grid one level sparser.
     WidenGrid,
+    /// Turn the focused pane's triplet grid on or off
+    /// (`710-grid-density-and-snap.md` decision 8).
+    ToggleTripletGrid,
     /// Turn the focused pane's snap off or on
     /// (`710-grid-density-and-snap.md` decision 11).
     ToggleSnap,
@@ -714,6 +717,14 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         &[Chord::cmd(Key::Num2)],
     ),
     row(
+        Action::ToggleTripletGrid,
+        "view.toggle_triplet_grid",
+        "Triplet grid on or off",
+        VIEW,
+        Scope::Global,
+        &[Chord::cmd(Key::Num3)],
+    ),
+    row(
         Action::ToggleSnap,
         "view.toggle_snap",
         "Snap to the grid on or off",
@@ -1099,6 +1110,7 @@ impl Action {
                     | Action::ZoomBack
                     | Action::NarrowGrid
                     | Action::WidenGrid
+                    | Action::ToggleTripletGrid
                     | Action::ToggleSnap
                     | Action::Undo
                     | Action::Redo
@@ -1471,9 +1483,9 @@ mod tests {
         assert_eq!(keymap.resolve(cmd_l, Pane::Clip), Some(Action::SetLoop));
     }
 
-    /// `⌘1`/`⌘2` step the grid density and `⌘4` toggles snap in either
-    /// pane, and the markers are set with `⌘⌥` and their digit
-    /// (`710-grid-density-and-snap.md` decisions 6, 11 and 16).
+    /// `⌘1`/`⌘2` step the grid density, `⌘3` toggles triplets and `⌘4`
+    /// snap in either pane, and the markers are set with `⌘⌥` and their
+    /// digit (`710-grid-density-and-snap.md` decisions 6, 8, 11 and 16).
     #[test]
     fn the_grid_density_and_marker_chords() {
         let keymap = Keymap::default();
@@ -1485,6 +1497,10 @@ mod tests {
             assert_eq!(
                 keymap.resolve(Chord::cmd(Key::Num2), pane),
                 Some(Action::WidenGrid)
+            );
+            assert_eq!(
+                keymap.resolve(Chord::cmd(Key::Num3), pane),
+                Some(Action::ToggleTripletGrid)
             );
             assert_eq!(
                 keymap.resolve(Chord::cmd(Key::Num4), pane),
@@ -1668,6 +1684,7 @@ mod tests {
             Action::ZoomToFit,
             Action::NarrowGrid,
             Action::WidenGrid,
+            Action::ToggleTripletGrid,
             Action::ToggleSnap,
             Action::Undo,
             Action::Redo,

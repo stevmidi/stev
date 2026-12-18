@@ -1030,8 +1030,12 @@ impl Display {
                 self.step_grid_density(if action == Action::NarrowGrid { 1 } else { -1 });
                 true
             }
-            // `⌘4` turns that pane's snap off or on, as view-local and
-            // unsaved as the density.
+            // `⌘3` turns that pane's triplet grid on or off and `⌘4` its
+            // snap, as view-local and unsaved as the density.
+            InputEvent::Action(Action::ToggleTripletGrid) if self.timeline_pane_shown() => {
+                self.toggle_triplet_grid();
+                true
+            }
             InputEvent::Action(Action::ToggleSnap) if self.timeline_pane_shown() => {
                 self.toggle_snap();
                 true
