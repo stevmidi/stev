@@ -1295,7 +1295,6 @@ impl Display {
         };
         grid_tiers(
             self.pixels_per_tick(),
-            surface.snap_floor_ticks(),
             surface,
             density,
             self.pane_grid(pane).subdivision,
