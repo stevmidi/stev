@@ -1304,23 +1304,23 @@ impl Display {
         }
     }
 
-    /// `⌘1` (`narrower`) / `⌘2`: steps the grid density of the pane with the
-    /// keyboard one level, as the zoom keys act on it; past Narrowest or
-    /// Widest the key does nothing (`710-grid-density-and-snap.md`
-    /// decision 6).
-    fn step_grid_density(&mut self, narrower: bool) {
+    /// `⌘1` (`step` +1, narrower) / `⌘2` (−1): steps the grid density of
+    /// the pane with the keyboard one level, as the zoom keys act on it;
+    /// past Narrowest or Widest the key does nothing
+    /// (`710-grid-density-and-snap.md` decision 6).
+    fn step_grid_density(&mut self, step: isize) {
         let density = match self.focused_pane() {
             Pane::Clip => &mut self.render.clip_grid_density,
             Pane::Arranger => &mut self.render.arranger_grid_density,
         };
-        let next = if narrower {
-            density.narrower()
-        } else {
-            density.wider()
-        };
-        if let Some(next) = next {
-            *density = next;
-        }
+        *density = density.stepped(step);
+    }
+
+    /// Whether a timeline pane is on screen for the view-only keys (the
+    /// zoom, zoom to fit / back, the grid density): the arranger view, or
+    /// the clip panel shown.
+    fn timeline_pane_shown(&self) -> bool {
+        self.view_state() == ViewState::Arranger || self.is_pane_visible(Pane::Clip)
     }
 
     /// Grid resolution (in ticks) that every mouse gesture snaps to for the

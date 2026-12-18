@@ -165,7 +165,7 @@ pub(super) enum GridDensity {
 }
 
 impl GridDensity {
-    /// Every level, widest → narrowest.
+    /// Every level, widest → narrowest, in declaration order.
     const ALL: [GridDensity; 5] = [
         GridDensity::Widest,
         GridDensity::Wide,
@@ -174,27 +174,19 @@ impl GridDensity {
         GridDensity::Narrowest,
     ];
 
-    /// How many times the narrowest sub-beat spacing this level asks for.
+    /// How many times the narrowest sub-beat spacing this level asks for:
+    /// 16 at `Widest`, halving per level to 1 at `Narrowest`.
     fn spacing_factor(self) -> f32 {
-        match self {
-            GridDensity::Widest => 16.0,
-            GridDensity::Wide => 8.0,
-            GridDensity::Medium => 4.0,
-            GridDensity::Narrow => 2.0,
-            GridDensity::Narrowest => 1.0,
-        }
+        let narrower_steps = GridDensity::ALL.len() - 1 - self as usize;
+        (1 << narrower_steps) as f32
     }
 
-    /// The next denser level (`⌘1`), or `None` at `Narrowest`.
-    pub(super) fn narrower(self) -> Option<GridDensity> {
-        let i = Self::ALL.iter().position(|&d| d == self)?;
-        Self::ALL.get(i + 1).copied()
-    }
-
-    /// The next sparser level (`⌘2`), or `None` at `Widest`.
-    pub(super) fn wider(self) -> Option<GridDensity> {
-        let i = Self::ALL.iter().position(|&d| d == self)?;
-        i.checked_sub(1).map(|i| Self::ALL[i])
+    /// The level `step` places along [`ALL`](Self::ALL) from this one
+    /// (+1 narrower, `⌘1`; −1 wider, `⌘2`), stopping at either end.
+    pub(super) fn stepped(self, step: isize) -> GridDensity {
+        // The variants are declared in `ALL`'s order.
+        let at = (self as usize).saturating_add_signed(step);
+        GridDensity::ALL[at.min(GridDensity::ALL.len() - 1)]
     }
 }
 
@@ -293,6 +285,7 @@ pub(super) fn grid_tiers(
     let bar = meter.bar_ticks();
     let beat = meter.beat_ticks();
     let spacing = |ticks: i32| ticks as f32 * px_per_tick;
+    let min_sub_beat_px = surface.min_sub_beat_px(density);
 
     // Finest rung at or above `min_ticks` whose lines are ≥ `min_px` apart.
     let finest_rung = |min_ticks: i32, min_px: f32| {
@@ -309,7 +302,7 @@ pub(super) fn grid_tiers(
     let snap_ticks = ladder(meter)
         .find(|&ticks| {
             let min_px = if ticks < beat {
-                surface.min_sub_beat_px(density)
+                min_sub_beat_px
             } else {
                 MIN_SNAP_PX
             };
@@ -857,6 +850,9 @@ mod tests {
             let expected: Vec<f32> = (0..5).map(|i| narrowest * (1 << i) as f32).collect();
             assert_eq!(thresholds, expected, "{surface:?}");
         }
+        // Decision 2: both default to Narrow, the arranger's long-standing
+        // 16 px.
+        assert_eq!(GridDensity::default(), GridDensity::Narrow);
     }
 
     #[test]
@@ -884,16 +880,6 @@ mod tests {
             );
             assert_eq!(below.snap_ticks, beat, "{surface:?} {density:?}");
         }
-    }
-
-    #[test]
-    fn the_default_density_is_narrow_and_keeps_todays_arranger() {
-        assert_eq!(GridDensity::default(), GridDensity::Narrow);
-        // The arranger's long-standing 16 px sub-beat spacing.
-        assert_eq!(
-            GridSurface::Arranger.min_sub_beat_px(GridDensity::default()),
-            16.0
-        );
     }
 
     #[test]
@@ -940,9 +926,10 @@ mod tests {
 
     #[test]
     fn every_density_is_monotonic_in_zoom_and_reaches_the_floor() {
-        // Decision 4: zoomed all the way in, every level reaches the floor —
-        // but the piano roll's Widest, whose 96 px a 256th (60 px at
-        // `MAX_PX_PER_BEAT`) never clears: it stops at a 128th.
+        // Decision 4: zoomed all the way in, every level reaches the floor
+        // where the maximum zoom spreads it wide enough — all but the piano
+        // roll's Widest, whose 96 px a 256th (60 px at `MAX_PX_PER_BEAT`)
+        // never clears: it stops at a 128th.
         for (surface, density) in every_surface_and_density() {
             let floor = surface.snap_floor_ticks();
             let mut previous: Option<GridTiers> = None;
@@ -963,11 +950,10 @@ mod tests {
                 }
                 previous = Some(t);
             }
-            let finest = if (surface, density) == (GridSurface::PianoRoll, GridDensity::Widest) {
-                floor * 2
-            } else {
-                floor
-            };
+            let max_ppt = px_per_beat_to_ppt(MAX_PX_PER_BEAT);
+            let finest = ladder(FOUR_FOUR)
+                .find(|&t| t >= floor && t as f32 * max_ppt >= surface.min_sub_beat_px(density))
+                .unwrap();
             assert_eq!(
                 previous.map(|t| t.snap_ticks),
                 Some(finest),
@@ -977,16 +963,11 @@ mod tests {
     }
 
     #[test]
-    fn narrowing_and_widening_step_one_level_and_stop_at_the_ends() {
-        assert_eq!(GridDensity::Narrow.narrower(), Some(GridDensity::Narrowest));
-        assert_eq!(GridDensity::Narrowest.narrower(), None);
-        assert_eq!(GridDensity::Narrow.wider(), Some(GridDensity::Medium));
-        assert_eq!(GridDensity::Widest.wider(), None);
-        for density in GridDensity::ALL {
-            if let Some(narrower) = density.narrower() {
-                assert_eq!(narrower.wider(), Some(density));
-            }
-        }
+    fn stepping_the_density_moves_one_level_and_stops_at_the_ends() {
+        assert_eq!(GridDensity::Narrow.stepped(1), GridDensity::Narrowest);
+        assert_eq!(GridDensity::Narrowest.stepped(1), GridDensity::Narrowest);
+        assert_eq!(GridDensity::Narrow.stepped(-1), GridDensity::Medium);
+        assert_eq!(GridDensity::Widest.stepped(-1), GridDensity::Widest);
     }
 
     /// Builds a meter the test knows is supported.

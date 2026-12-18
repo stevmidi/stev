@@ -986,7 +986,7 @@ impl Display {
             // bound here. ⌘+/⌘- belong to egui's UI-scale zoom; `⌥=`/`⌥-`
             // stretch the clip, in the handler.
             InputEvent::Action(action @ (Action::ZoomIn | Action::ZoomOut))
-                if self.view_state() == ViewState::Arranger || self.is_pane_visible(Pane::Clip) =>
+                if self.timeline_pane_shown() =>
             {
                 let factor = if action == Action::ZoomOut {
                     1.0 / ZOOM_KEY_STEP
@@ -1000,9 +1000,9 @@ impl Display {
             // keyboard, as the zoom keys act on it. View-local (the density
             // is `Display` state, never saved): `710-grid-density-and-snap.md`.
             InputEvent::Action(action @ (Action::NarrowGrid | Action::WidenGrid))
-                if self.view_state() == ViewState::Arranger || self.is_pane_visible(Pane::Clip) =>
+                if self.timeline_pane_shown() =>
             {
-                self.step_grid_density(action == Action::NarrowGrid);
+                self.step_grid_density(if action == Action::NarrowGrid { 1 } else { -1 });
                 true
             }
             // Hover and drags run in the pane the pointer is over — or, with
@@ -1274,7 +1274,7 @@ impl Display {
             // framing the last `Z` replaced: Ableton's pair, exactly.
             // View-local (the scale, scroll and history are `Display` state).
             InputEvent::Action(action @ (Action::ZoomToFit | Action::ZoomBack))
-                if self.view_state() == ViewState::Arranger || self.is_pane_visible(Pane::Clip) =>
+                if self.timeline_pane_shown() =>
             {
                 if action == Action::ZoomToFit {
                     self.zoom_timeline_to_fit();
