@@ -257,7 +257,7 @@ impl Display {
     ) -> Option<GutterControl> {
         self.in_pane(Pane::Arranger, |display| {
             display
-                .canvas_pointer()
+                .hover_pointer()
                 .and_then(|p| display.gutter_control_at(p.x, p.y))
         })
         .filter(|&control| control == GutterControl::LaunchQuantize || !self.is_lit(control))
@@ -273,7 +273,7 @@ impl Display {
     fn draw_gutter_controls(&self, painter: &Painter) {
         let controls = self.gutter_controls();
         let hovered = self
-            .canvas_pointer()
+            .hover_pointer()
             .and_then(|p| gutter_control_in(&controls, p));
         let chip =
             |cell: Rect| Rect::from_center_size(cell.center(), vec2(cell.width(), TRACK_BTN_H));

@@ -631,7 +631,7 @@ impl Display {
     /// Whether the pointer is on the keyboard chip — its hover highlight and
     /// pointing hand.
     pub(in crate::view::display) fn is_pointer_on_keyboard_chip(&self) -> bool {
-        self.canvas_pointer()
+        self.hover_pointer()
             .is_some_and(|p| self.is_on_keyboard_chip(p.x, p.y))
     }
 
@@ -643,7 +643,7 @@ impl Display {
     /// Whether the pointer is on the header's `?` chip — its hover
     /// highlight and pointing hand.
     pub(in crate::view::display) fn is_pointer_on_help_chip(&self) -> bool {
-        self.canvas_pointer()
+        self.hover_pointer()
             .is_some_and(|p| self.is_on_help_chip(p.x, p.y))
     }
 

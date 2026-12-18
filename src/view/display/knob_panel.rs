@@ -544,7 +544,7 @@ impl Display {
     /// as on the track header's bars. An unassigned knob's dial keeps the
     /// plain pointer: it turns nothing, and the arrows would promise it.
     pub(super) fn is_pointer_on_knob_dial(&self) -> bool {
-        self.canvas_pointer()
+        self.hover_pointer()
             .and_then(|pos| self.dial_at(pos.x, pos.y))
             .is_some_and(|knob| self.knob_param(knob).is_some())
     }
@@ -619,7 +619,7 @@ impl Display {
 
     /// The dial or label under the pointer.
     fn knob_hit_under_pointer(&self) -> Option<KnobHit> {
-        let pos = self.canvas_pointer()?;
+        let pos = self.hover_pointer()?;
         self.knob_at(pos.x, pos.y)
     }
 

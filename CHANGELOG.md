@@ -68,6 +68,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Fixed
 
+- A drag no longer lights up what it passes over: carrying a note or a clip
+  across the knobs, the gutter's controls, the header's chips or the browser
+  leaves them unlit, with no pointing hand or hint, until the release.
 - The arrow keys no longer act on notes held by the mouse: during a note drag
   or the velocity drag, from the press on, they do nothing, as in Ableton.
   They used to move the velocity bars while the note stayed put.

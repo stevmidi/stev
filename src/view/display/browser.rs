@@ -1390,7 +1390,7 @@ impl Display {
     pub(super) fn is_pointer_on_browser_edge(&self) -> bool {
         self.browser.resize_grab.is_some()
             || self
-                .canvas_pointer()
+                .hover_pointer()
                 .is_some_and(|p| self.is_on_browser_edge(p.x, p.y))
     }
 
@@ -1432,6 +1432,16 @@ impl Display {
         self.modal_pointer().filter(|_| !self.modal_up())
     }
 
+    /// The pointer for a hover — a control lit, its pointing hand, its footer
+    /// hint: [`canvas_pointer`](Self::canvas_pointer), or `None` while a press
+    /// in a pane is held (`GestureState::press_pane`). The drag owns the
+    /// pointer, so nothing it passes over lights up or offers a click
+    /// (`refresh_hovers` holds the hovers set on a move the same way).
+    pub(super) fn hover_pointer(&self) -> Option<Pos2> {
+        self.canvas_pointer()
+            .filter(|_| self.gesture.press_pane.is_none())
+    }
+
     /// The pointer in canvas space whether or not a modal is up — for the
     /// modals' own hover tests.
     pub(super) fn modal_pointer(&self) -> Option<Pos2> {
@@ -1446,7 +1456,7 @@ impl Display {
     /// Whether the pointer is on the panel toggle — its hover wash and
     /// pointing hand.
     pub(super) fn is_pointer_on_browser_toggle(&self) -> bool {
-        self.canvas_pointer()
+        self.hover_pointer()
             .is_some_and(|p| self.is_on_browser_toggle(p.x, p.y))
     }
 
@@ -1454,7 +1464,7 @@ impl Display {
     /// the pointer: no edge drag or row drag, and not on the
     /// edge, whose resize arrows say a press drags rather than selects.
     pub(super) fn hovered_browser_row(&self) -> Option<usize> {
-        let p = self.canvas_pointer()?;
+        let p = self.hover_pointer()?;
         let free = self.browser.resize_grab.is_none()
             && !self
                 .browser

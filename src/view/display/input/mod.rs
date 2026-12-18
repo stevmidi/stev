@@ -507,9 +507,16 @@ impl Display {
     /// Re-derives every hover — the cursor line, the note / clip edge / band
     /// / mix-bar / button / octave-legend / BPM chip hovers — at pointer
     /// `(x, y)`. Run
-    /// on each `MouseMoved`, and on the release of a drag that held the
-    /// pointer still (the octave-legend zoom), after which no move comes.
+    /// on each `MouseMoved`, and on every release, after which no move may
+    /// come. While a press in a pane is held only the cursor line follows:
+    /// the drag owns the pointer, and the hovers stay as the press found
+    /// them, so nothing it passes over lights up or changes the pointer
+    /// (`hover_pointer` holds the hovers read at drawing time the same way).
     fn refresh_hovers(&mut self, x: f32, y: f32) {
+        if let Some(pane) = self.gesture.press_pane {
+            self.in_pane(pane, |display| display.update_hover_cursor_tick(x, y));
+            return;
+        }
         let pane = self.pointer_pane(x, y);
         self.in_pane(pane, |display| {
             display.update_hover_cursor_tick(x, y);
@@ -1269,15 +1276,15 @@ impl Display {
                 }
                 self.gesture.track_mix_drag = None;
                 self.gesture.press_pane = None;
-                // A drag that held the pointer froze the hovers, and no
-                // `MouseMoved` follows a release the pointer didn't move for:
-                // refresh them here, or the magnifying glass waits for a move.
-                let pointer_was_held = self.pointer_held_drag();
+                // A held press froze the hovers, and no `MouseMoved` follows a
+                // release the pointer didn't move for: refresh them here, or
+                // the magnifying glass and a control's pointing hand wait for
+                // a move.
                 self.gesture.key_zoom_drag = None;
                 self.in_pane(Pane::Arranger, Self::finish_overview_drag);
                 self.finish_tempo_drag();
                 self.finish_knob_drag();
-                if pointer_was_held && let Some(pos) = self.canvas_pointer() {
+                if let Some(pos) = self.canvas_pointer() {
                     self.refresh_hovers(pos.x, pos.y);
                 }
                 true

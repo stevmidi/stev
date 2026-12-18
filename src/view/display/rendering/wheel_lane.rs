@@ -63,7 +63,7 @@ impl Display {
 
     /// The gutter label under the pointer. Clip pane only.
     fn clip_lane_label_under_pointer(&self) -> Option<ClipLane> {
-        self.canvas_pointer()
+        self.hover_pointer()
             .and_then(|p| self.clip_lane_label_at(p.x, p.y))
     }
 
@@ -93,7 +93,7 @@ impl Display {
     /// for it.
     pub(super) fn draw_lane_gutter(&self, painter: &Painter, geom: &NoteAreaGeom) {
         let gutter = self.lane_gutter_rect(geom);
-        let hovered = self.canvas_pointer().and_then(|p| lane_label_in(gutter, p));
+        let hovered = self.hover_pointer().and_then(|p| lane_label_in(gutter, p));
         let font = FontId::proportional(theme::FONT_SIZE_TL);
         for (i, (lane, text)) in ClipLane::GUTTER.into_iter().enumerate() {
             let row = lane_label_row(gutter, i);

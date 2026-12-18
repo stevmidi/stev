@@ -1460,7 +1460,7 @@ impl Display {
     pub(super) fn is_pointer_on_add_track_row(&mut self) -> bool {
         self.in_pane(Pane::Arranger, |display| {
             display
-                .canvas_pointer()
+                .hover_pointer()
                 .is_some_and(|p| display.add_track_row_at(p.x, p.y))
         })
     }
