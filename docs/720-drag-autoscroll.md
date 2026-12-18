@@ -1,6 +1,6 @@
 # Autoscroll While Dragging
 
-**Status: agreed 2026-12-18, built 2026-12-18 (one phase), waiting for hand-testing. Issue: #66.** A drag held near or past the edge of the arranger or the clip view scrolls the view toward that edge, in time as well as up and down. Today only the vertical axis scrolls, and only for three drags. This design adds the time axis, covers every drag that places something in time, and starts the scroll from a zone just inside each edge rather than only past it.
+**Status: agreed 2026-12-18, built and hand-tested 2026-12-18 (one phase). Issue: #66.** A drag held near or past the edge of the arranger or the clip view scrolls the view toward that edge, in time as well as up and down. Today only the vertical axis scrolls, and only for three drags. This design adds the time axis, covers every drag that places something in time, and starts the scroll from a zone just inside each edge rather than only past it.
 
 ## Background
 
