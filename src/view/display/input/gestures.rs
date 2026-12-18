@@ -193,8 +193,11 @@ impl Display {
         self.gesture.event_marquee_rect =
             Some((tick_min, tick_max, anchor.row.min(row), anchor.row.max(row)));
         // The duplicate span follows the box from the drag's start, as the
-        // arranger's time selection does, and stays after the release.
-        self.gesture.duplicate_span = snapped_span(tick_min, tick_max, self.pointer_grid_ticks());
+        // arranger's time selection does, and stays after the release. Held
+        // at tick 0 like the cursor: the box reaches notes dragged before the
+        // event space (`screen_x_to_any_tick`), the span never starts there.
+        self.gesture.duplicate_span =
+            snapped_span(tick_min.max(0), tick_max.max(0), self.pointer_grid_ticks());
 
         let hit_test = (tick_min, tick_max, note_min, note_max);
         if anchor.last_sent == Some(hit_test) {

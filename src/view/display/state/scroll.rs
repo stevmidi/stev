@@ -56,7 +56,11 @@ impl Display {
 
     /// The clip view's scroll clamp range at `ppt`, in pixels:
     /// `clip_scroll_span` for the window `region`, via `clip_scroll_range`.
-    pub(super) fn clip_scroll_bounds(&self, region: (i32, i32), ppt: f32) -> (f32, f32) {
+    pub(in crate::view::display) fn clip_scroll_bounds(
+        &self,
+        region: (i32, i32),
+        ppt: f32,
+    ) -> (f32, f32) {
         let (span_start, span_end) = self.clip_scroll_span(region);
         clip_scroll_range(span_start, span_end, ppt, self.content_w())
     }
@@ -130,16 +134,17 @@ impl Display {
     }
 
     /// The far end of a held drag's preview in the arranger — the clip band
-    /// ghost's end, a marker flag's tick — or `0` with none: counted as
-    /// content, so a drag that auto-scrolls right never meets the scroll
-    /// clamp short of where it can land (`720-drag-autoscroll.md`
-    /// decision 9). The live drags (a clip edge, the loop band) already
-    /// count through the clips and the region.
-    fn drag_preview_end(&self) -> i32 {
-        let ghost_end = self.gesture.clip_move_drag.map_or(0, |drag| {
-            drag.target_start_tick + (drag.end_tick - drag.start_tick)
-        });
-        let marker = self.gesture.marker_drag.map_or(0, |drag| drag.target);
+    /// ghost's end, a marker flag's tick — or `None` with none held: counted
+    /// in the scroll clamp, so a drag that auto-scrolls right never meets it
+    /// short of where it can land (`720-drag-autoscroll.md` decision 9).
+    /// The live drags (a clip edge, the loop band) already count through the
+    /// clips and the region.
+    fn drag_preview_end(&self) -> Option<i32> {
+        let ghost_end = self
+            .gesture
+            .clip_move_drag
+            .map(|drag| drag.target_start_tick + (drag.end_tick - drag.start_tick));
+        let marker = self.gesture.marker_drag.map(|drag| drag.target);
         ghost_end.max(marker)
     }
 
@@ -238,15 +243,23 @@ impl Display {
     }
 
     /// The arranger's scroll clamp at scale `ppt` (`arranger_max_scroll_x`):
-    /// the last content tick, or a held drag's preview end
-    /// (`drag_preview_end`), at the left edge, or the overview's end at the
-    /// right edge, whichever is further. The preview counts here only: in
-    /// `arranger_last_content_tick` it would resize the overview and the
-    /// zoom-out floor with every step of the drag.
+    /// the last content tick, a held drag's preview end
+    /// (`drag_preview_end`) or the end a released one reached
+    /// (`RenderState::arranger_drag_end`), at the left edge, or the
+    /// overview's end at the right edge, whichever is further. The drag
+    /// counts here only: in `arranger_last_content_tick` it would resize the
+    /// overview and the zoom-out floor with every step of the drag.
     pub(in crate::view::display) fn arranger_scroll_limit(&self, ppt: f32) -> f32 {
+        self.arranger_scroll_limit_reaching(self.render.arranger_drag_end, ppt)
+    }
+
+    /// [`arranger_scroll_limit`](Self::arranger_scroll_limit) with `kept`
+    /// as the released drag's end.
+    fn arranger_scroll_limit_reaching(&self, kept: Option<i32>, ppt: f32) -> f32 {
         let last_content_tick = self.arranger_last_content_tick();
+        let drag_end = self.drag_preview_end().max(kept).unwrap_or(0);
         arranger_max_scroll_x(
-            last_content_tick.max(self.drag_preview_end()),
+            last_content_tick.max(drag_end),
             self.arranger_zoom_out_view_ticks_for(last_content_tick),
             self.content_w(),
             ppt,
@@ -297,6 +310,13 @@ impl Display {
         }
 
         let ppt = self.pixels_per_tick();
+        let content_holds_view =
+            self.render.arranger_scroll_x <= self.arranger_scroll_limit_reaching(None, ppt);
+        self.render.arranger_drag_end = kept_drag_end(
+            self.render.arranger_drag_end,
+            self.drag_preview_end(),
+            content_holds_view,
+        );
         let max_scroll_x = self.arranger_scroll_limit(ppt);
 
         self.render.arranger_scroll_x = if self.render.arranger_follow_suspended {
@@ -400,6 +420,19 @@ fn is_drag_own_move(
         && (!track_changed || selected_track == Some(anchor_track))
 }
 
+/// The arranger's kept drag end (`RenderState::arranger_drag_end`) for this
+/// frame: while a drag is held, the furthest its preview `preview` has
+/// reached; once released, kept until the content alone holds the view
+/// (`content_holds_view`: the drop has landed, or the user has scrolled
+/// back), then dropped.
+fn kept_drag_end(kept: Option<i32>, preview: Option<i32>, content_holds_view: bool) -> Option<i32> {
+    match preview {
+        Some(end) => Some(kept.map_or(end, |kept| kept.max(end))),
+        None if content_holds_view => None,
+        None => kept,
+    }
+}
+
 /// The smallest span holding both `a` and `b`, in ticks.
 pub(in crate::view::display) fn span_union(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
     (a.0.min(b.0), a.1.max(b.1))
@@ -490,7 +523,7 @@ fn followed_scroll_x(
 mod tests {
     use super::{
         arranger_max_scroll_x, clip_scroll_range, followed_scroll_x, is_drag_own_move,
-        rescaled_clip_scroll_x, scrolled_offset, span_union,
+        kept_drag_end, rescaled_clip_scroll_x, scrolled_offset, span_union,
     };
     use crate::core::time::Meter;
     use crate::view::display::state::zoom::zoomed_scroll_x;
@@ -639,5 +672,18 @@ mod tests {
         assert_eq!(span_union((960, 3840), (0, 1920)), (0, 3840));
         assert_eq!(span_union((960, 3840), (1920, 7680)), (960, 7680));
         assert_eq!(span_union((960, 3840), (1920, 2880)), (960, 3840));
+    }
+
+    #[test]
+    fn a_drag_end_is_kept_past_the_release_until_the_content_holds_the_view() {
+        // Held: the furthest the preview has reached, never less.
+        assert_eq!(kept_drag_end(None, Some(7680), false), Some(7680));
+        assert_eq!(kept_drag_end(Some(9600), Some(7680), true), Some(9600));
+        assert_eq!(kept_drag_end(Some(7680), Some(9600), true), Some(9600));
+        // Released past the content: kept, so the clamp doesn't pull back.
+        assert_eq!(kept_drag_end(Some(9600), None, false), Some(9600));
+        // The drop landed, or the user scrolled back inside: dropped.
+        assert_eq!(kept_drag_end(Some(9600), None, true), None);
+        assert_eq!(kept_drag_end(None, None, true), None);
     }
 }

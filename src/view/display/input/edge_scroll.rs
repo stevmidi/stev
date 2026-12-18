@@ -252,10 +252,16 @@ impl Display {
                 self.render.arranger_scroll_x != before
             }
             Pane::Clip => {
-                if drag.widens_clip_range() {
+                let ppt = self.pixels_per_tick();
+                let (min_scroll_x, max_scroll_x) =
+                    self.clip_scroll_bounds(self.region_bounds_snapshot(), ppt);
+                let target = self.render.clip_scroll_x - delta;
+                // Widened only when the range would stop the scroll, so a
+                // drag that stays inside it leaves nothing behind.
+                if drag.widens_clip_range() && !(min_scroll_x..=max_scroll_x).contains(&target) {
                     let (view_start, view_end) = self.clip_view_ticks();
                     let view = (view_start.floor() as i32, view_end.ceil() as i32);
-                    let step_ticks = (delta / self.pixels_per_tick()).abs().ceil() as i32;
+                    let step_ticks = (delta / ppt).abs().ceil() as i32;
                     let step = step_ticks * delta.signum() as i32;
                     self.render.clip_drag_span =
                         Some(widened_drag_span(self.render.clip_drag_span, view, step));
@@ -333,7 +339,8 @@ fn edge_scroll_velocity(pos: f32, (lo, hi): (f32, f32), armed: AxisArming) -> f3
 
 /// The clip view's drag span (`RenderState::clip_drag_span`) widened so the
 /// view `(view_start, view_end)` can scroll `step` ticks (positive toward
-/// the start): the view and the step taken into `span`. Before tick 0 too:
+/// the start), when the scroll range would stop it: the view and the step
+/// taken into `span`. Before tick 0 too:
 /// a note drag reads the pointer unfloored (`screen_x_to_any_tick`), so the
 /// left edge carries a note as far as the right one does.
 fn widened_drag_span(

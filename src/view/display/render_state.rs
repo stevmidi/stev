@@ -44,6 +44,13 @@ pub(super) struct RenderState {
     /// arranger's scroll code (`sync_arranger_scroll`, `scroll_arranger_by`,
     /// the arranger zoom) — see `archive/210-docked-clip-panel.md`.
     pub(super) arranger_scroll_x: f32,
+    /// The furthest tick a drag's preview reached in the arranger
+    /// (`drag_preview_end`), kept past the release so the scroll clamp
+    /// doesn't pull the view back before the drop lands, or off a marker
+    /// dropped past the content (`720-drag-autoscroll.md` decision 11).
+    /// Dropped once the content alone holds the view again
+    /// (`sync_arranger_scroll`, `kept_drag_end`). `None` with nothing kept.
+    pub(super) arranger_drag_end: Option<i32>,
     /// Arranger vertical scroll offset of the track lanes, in pixels (`0.0` =
     /// track 1 at the top). Only moves once the lanes stop fitting
     /// (`ARRANGER_MIN_LANE_H`); written by the wheel
@@ -166,6 +173,7 @@ impl RenderState {
             lead_clip_extent: (0, 0),
             clip_lane: ClipLane::default(),
             arranger_scroll_x: 0.,
+            arranger_drag_end: None,
             arranger_scroll_y: 0.,
             clip_scroll_x: 0.,
             pane_override: None,
