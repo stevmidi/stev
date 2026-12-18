@@ -281,20 +281,15 @@ impl Display {
         };
         let (pressed_velocity, press_note) = (pressed.velocity(), pressed.note_number());
 
+        // Every press on a note sounds it at the press, its click sent now
+        // or held back: a press on a selected note holds the click to the
+        // release, as a drag moves the whole selection.
+        self.send_preview(press_note, pressed_velocity);
         let (pressed_is_selected, target_ids) = self.drag_targets(pressed_id);
-        // A press on a selected note holds its click back to the release (a
-        // drag moves the whole selection), but sounds the note now, as a
-        // press on any other note does through its click.
         let deferred_click_tick = if pressed_is_selected {
-            self.input_event_tx
-                .send(InputEvent::PreviewNote {
-                    note: press_note,
-                    velocity: pressed_velocity,
-                })
-                .ok();
             Some(tick_x)
         } else {
-            self.send_note_click(pressed_id, tick_x, true);
+            self.send_note_click(pressed_id, tick_x);
             None
         };
 
@@ -329,10 +324,17 @@ impl Display {
         });
     }
 
+    /// Auditions `note` at `velocity` on the selected track: a press on a
+    /// note, and each pitch a note drag reaches.
+    pub(super) fn send_preview(&self, note: u8, velocity: u8) {
+        self.input_event_tx
+            .send(InputEvent::PreviewNote { note, velocity })
+            .ok();
+    }
+
     /// The ordinary click on note `event_id` in the clip pane: cursor to
-    /// `tick_x`, select the note alone and, when `audition`, sound it (a
-    /// held-back click's note sounded at the press).
-    fn send_note_click(&mut self, event_id: Uuid, tick_x: i32, audition: bool) {
+    /// `tick_x`, select the note alone (its press sounded it).
+    fn send_note_click(&mut self, event_id: Uuid, tick_x: i32) {
         self.gesture.hover_cursor = Some((tick_x, Pane::Clip));
         self.input_event_tx
             .send(InputEvent::MouseClickedTicks {
@@ -341,7 +343,6 @@ impl Display {
                 event_id: Some(event_id),
                 track_idx: None,
                 performance_lane_hit: false,
-                audition,
             })
             .ok();
     }
@@ -396,12 +397,7 @@ impl Display {
         if pitch != auditioned_pitch {
             drag.auditioned_pitch = pitch;
             let velocity = drag.pressed_velocity;
-            self.input_event_tx
-                .send(InputEvent::PreviewNote {
-                    note: pitch,
-                    velocity,
-                })
-                .ok();
+            self.send_preview(pitch, velocity);
         }
     }
 
@@ -499,7 +495,7 @@ impl Display {
         };
         if !drag.dragging {
             if let Some(tick_x) = drag.deferred_click_tick {
-                self.send_note_click(drag.pressed_id, tick_x, false);
+                self.send_note_click(drag.pressed_id, tick_x);
             }
             return;
         }
@@ -631,7 +627,6 @@ impl Display {
                     event_id: None,
                     track_idx: Some(hit.track_idx),
                     performance_lane_hit: false,
-                    audition: false,
                 })
                 .ok();
         }

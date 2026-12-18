@@ -163,14 +163,7 @@ fn none(_: &mut Harness, _: &mut Record<UndoStep>) {}
 /// The take's first note selected.
 fn select_first_note(h: &mut Harness, record: &mut Record<UndoStep>) {
     let id = first_note(h);
-    run_command(
-        h,
-        record,
-        SequencerCommand::SelectClipEvent {
-            event_id: Some(id),
-            audition: true,
-        },
-    );
+    run_command(h, record, SequencerCommand::SelectClipEvent(Some(id)));
 }
 
 /// The edits timed: the small ones a take gets after it lands.

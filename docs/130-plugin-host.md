@@ -275,8 +275,9 @@ methods take a track's position and look the slot up in its `tracks` mirror
   and `release_instrument_notes()` use `EventTime::Immediate` (a seek / stop has
   no meaningful future position — sound it at the next block, but never ahead
   of that track's already-queued `At` events; see the scheduling step below).
-  `Sequencer::preview_note` (click-to-select, the event marquee's newly
-  joined notes, transpose, the piano roll's inserted note) pushes its audition
+  `Sequencer::preview_note` (a press on a note or a note drag's new pitch,
+  through `preview_pitch`; the event marquee's newly joined notes, transpose,
+  the piano roll's inserted note) pushes its audition
   here too on a plugin track as an `At` pair — note-on `At(now)`, note-off
   `At(now + PITCH_PREVIEW_MS)` — held in the mixer's `pending` until due.
   Never an `Immediate` note-on: it would queue behind the previous preview's

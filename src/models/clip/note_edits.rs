@@ -201,10 +201,9 @@ impl Add for NoteNudge {
 
     fn add(self, next: Self) -> Self {
         let lengths = match (self.lengths, next.lengths) {
-            (Some(earlier), Some(later)) => {
-                let mut merged = (*earlier).clone();
-                merged.extend(later.iter().map(|(&id, &length)| (id, length)));
-                Some(Arc::new(merged))
+            (Some(mut merged), Some(later)) => {
+                Arc::make_mut(&mut merged).extend(later.iter().map(|(&id, &length)| (id, length)));
+                Some(merged)
             }
             (earlier, later) => later.or(earlier),
         };
@@ -241,14 +240,22 @@ impl Clip {
         }
     }
 
-    /// `←`/`→` on the notes in `event_ids` (`NoteOn` ids) with the clip
-    /// view's grid at `step_ticks` (signed by direction;
-    /// `710-grid-density-and-snap.md` § Changes while building): the time
-    /// shift that steps the earliest note's start to the next grid line that
-    /// way (onto the line first when it sits off it, as the cursor steps),
-    /// the rest moving with it, so the notes keep their timing to each other.
-    /// Zero with no notes.
-    pub(crate) fn grid_time_nudge(&self, event_ids: &[Uuid], step_ticks: i32) -> NoteNudge {
+    /// `←`/`→` on the notes in `event_ids` (`NoteOn` ids), `step_ticks`
+    /// signed by direction (`710-grid-density-and-snap.md` § Changes while
+    /// building): `onto_grid`, the time shift that steps the earliest note's
+    /// start to the next grid line of `step_ticks` that way (onto the line
+    /// first when it sits off it, as the cursor steps), zero with no notes;
+    /// else `step_ticks` itself, the fine nudge. The rest move with the
+    /// earliest, so the notes keep their timing to each other.
+    pub(crate) fn time_nudge(
+        &self,
+        event_ids: &[Uuid],
+        step_ticks: i32,
+        onto_grid: bool,
+    ) -> NoteNudge {
+        if !onto_grid {
+            return NoteNudge::time(step_ticks);
+        }
         let earliest = self
             .note_on_indices(event_ids)
             .into_iter()
@@ -707,18 +714,20 @@ mod tests {
         // A 16th is 240 ticks. The first note is 30 late, the second 50.
         let (clip, ids) = clip_with(&[(270, 400, 60), (530, 600, 64)]);
 
-        assert_eq!(clip.grid_time_nudge(&ids, 240), NoteNudge::time(210));
-        assert_eq!(clip.grid_time_nudge(&ids, -240), NoteNudge::time(-30));
+        assert_eq!(clip.time_nudge(&ids, 240, true), NoteNudge::time(210));
+        assert_eq!(clip.time_nudge(&ids, -240, true), NoteNudge::time(-30));
         assert_eq!(
-            clip.grid_time_nudge(&ids[1..], 240),
+            clip.time_nudge(&ids[1..], 240, true),
             NoteNudge::time(190),
             "the earliest selected note is the one that lands"
         );
 
         let (on_grid, ids) = clip_with(&[(240, 400, 60)]);
-        assert_eq!(on_grid.grid_time_nudge(&ids, 240), NoteNudge::time(240));
-        assert_eq!(on_grid.grid_time_nudge(&ids, -240), NoteNudge::time(-240));
-        assert_eq!(on_grid.grid_time_nudge(&[], 240), NoteNudge::time(0));
+        assert_eq!(on_grid.time_nudge(&ids, 240, true), NoteNudge::time(240));
+        assert_eq!(on_grid.time_nudge(&ids, -240, true), NoteNudge::time(-240));
+        assert_eq!(on_grid.time_nudge(&[], 240, true), NoteNudge::time(0));
+        // Off the grid it is the step itself, the fine nudge.
+        assert_eq!(clip.time_nudge(&ids, -10, false), NoteNudge::time(-10));
     }
 
     /// `⇧←`/`⇧→` step each note's end to its own grid line, held a tick

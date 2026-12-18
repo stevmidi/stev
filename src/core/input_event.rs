@@ -329,10 +329,6 @@ pub(crate) enum InputEvent {
         /// (reserved above track 1) rather than a track lane. Always
         /// `false` outside `Arranger`.
         performance_lane_hit: bool,
-        /// Audition `event_id`'s note on selecting it. `false` for the click
-        /// a press on a selected note holds back until its release: the view
-        /// auditioned the note at the press (`Display::begin_note_drag`).
-        audition: bool,
     },
     /// Select track `track_idx`, leaving the cursor where it is — a plugin
     /// dropped on a track from the browser panel.

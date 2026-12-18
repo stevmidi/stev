@@ -1371,8 +1371,15 @@ impl Display {
         let command_in_drag = self.gesture.command_held
             && self.gesture.press_pane == Some(pane)
             && self.gesture.snapping_drag();
-        // ⌘ in such a drag inverts the switch, either way round.
-        self.pane_grid(pane).snap != command_in_drag
+        self.snaps_in(pane, command_in_drag)
+    }
+
+    /// The snap rule the pointer and the note keys share: `pane`'s switch
+    /// (`⌘4`), inverted, either way round, by `inverted` — `⌘` held during
+    /// a drag that snaps, or with a note key (`710-grid-density-and-snap.md`
+    /// decision 13 and § Changes while building).
+    fn snaps_in(&self, pane: Pane, inverted: bool) -> bool {
+        self.pane_grid(pane).snap != inverted
     }
 
     /// Grid resolution (in ticks) that every mouse gesture snaps to —
@@ -1381,9 +1388,8 @@ impl Display {
     /// loop band, marker drags, wheel-lane and duplicate spans: the
     /// visible grid ([`cursor_grid_ticks`](Self::cursor_grid_ticks)) while
     /// [`pointer_snaps`](Self::pointer_snaps), else a single tick, so
-    /// `snap_to_grid` leaves the raw tick under the pointer: off the grid the
-    /// pointer is its own resolution, finer zoomed in, where the note keys
-    /// need a fixed step (`FINE_NUDGE_TICKS`). In the arranger
+    /// `snap_to_grid` leaves the raw tick under the pointer (the note keys
+    /// take `FINE_NUDGE_TICKS` instead). In the arranger
     /// a nearer clip edge wins over the grid while snapping
     /// (`pointer_tick_at`).
     fn pointer_grid_ticks(&self) -> i32 {

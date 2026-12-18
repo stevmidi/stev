@@ -261,7 +261,7 @@ pub(crate) enum SequencerCommand {
     /// `←`/`→` (`⇧` for `length`) on the selected notes, as the view
     /// resolved it (`InputEvent::NudgeNotes`): `onto_grid`, the earliest
     /// note's start to the next grid line of `step_ticks`, the rest moving
-    /// with it (`Clip::grid_time_nudge`), or each note's end to its own
+    /// with it (`Clip::time_nudge`), or each note's end to its own
     /// (`Clip::length_nudge`); else moved by `step_ticks`, the fine nudge.
     /// `NudgeNotesEdit`, undoable, a press of a run.
     NudgeSelectedEvents {
@@ -323,15 +323,10 @@ pub(crate) enum SequencerCommand {
         end: i32,
     },
     /// Click-to-select in `Clip`: `Some(id)` replaces the whole
-    /// selection with that one event, auditioning it when `audition`;
-    /// `None` (empty-grid click) deselects everything.
-    SelectClipEvent {
-        /// The event clicked, `None` for empty grid.
-        event_id: Option<Uuid>,
-        /// Audition the selected note: `false` when the view already did,
-        /// at the press (`InputEvent::MouseClickedTicks::audition`).
-        audition: bool,
-    },
+    /// selection with that one event; `None` (empty-grid click) deselects
+    /// everything. Selecting sounds nothing: the view auditions a pressed
+    /// note at the press (`InputEvent::PreviewNote`).
+    SelectClipEvent(Option<Uuid>),
     /// Marquee (rubber-band) select: replaces the selection with every
     /// `NoteOn` event overlapping the given tick/note rectangle. Sent
     /// continuously while a drag is in progress (see `Display::forward_input_event`).

@@ -470,6 +470,11 @@ impl Display {
         let event_id = is_clip_events_view
             .then(|| self.event_id_at(x, y))
             .flatten();
+        // A note clicked here (a take session's, never dragged) sounds at the
+        // press, as a note drag's press does.
+        if let Some(shape) = event_id.and_then(|id| self.event_shape(id)) {
+            self.send_preview(shape.note_number(), shape.velocity());
+        }
         let performance_lane_hit = arranger && self.performance_lane_hit_at(y);
         let track_idx = (arranger && !performance_lane_hit)
             .then(|| self.track_idx_at(y))
@@ -482,7 +487,6 @@ impl Display {
                 event_id,
                 track_idx,
                 performance_lane_hit,
-                audition: true,
             })
             .is_ok()
     }
@@ -1308,7 +1312,7 @@ impl Display {
                 && self.view_state().is_clip_view()
                 && self.has_event_selection() =>
             {
-                let onto_grid = self.pane_grid(self.active_pane()).snap != modifiers.command;
+                let onto_grid = self.snaps_in(self.active_pane(), modifiers.command);
                 let step = if onto_grid {
                     self.cursor_grid_ticks()
                 } else {

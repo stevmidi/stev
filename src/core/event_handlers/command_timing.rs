@@ -364,10 +364,7 @@ const CASES: &[Case] = &[
     Case {
         name: "SelectClipEvent",
         setup: none,
-        command: |h| SequencerCommand::SelectClipEvent {
-            event_id: lead_notes(h).first().copied(),
-            audition: true,
-        },
+        command: |h| SequencerCommand::SelectClipEvent(lead_notes(h).first().copied()),
     },
     Case {
         name: "SelectEventsInRect (clip)",

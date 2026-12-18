@@ -333,10 +333,10 @@ impl EventHandlers {
             } => {
                 let nudge = sequencer.selected_clip().map(|clip| {
                     let ids = clip.selected_event_ids();
-                    match (*length, *onto_grid) {
-                        (true, _) => clip.length_nudge(&ids, *step_ticks, *onto_grid),
-                        (false, true) => clip.grid_time_nudge(&ids, *step_ticks),
-                        (false, false) => NoteNudge::time(*step_ticks),
+                    if *length {
+                        clip.length_nudge(&ids, *step_ticks, *onto_grid)
+                    } else {
+                        clip.time_nudge(&ids, *step_ticks, *onto_grid)
                     }
                 });
                 self.nudge_notes_workflow(sequencer, undo_record, nudge.unwrap_or_default());
@@ -469,11 +469,8 @@ impl EventHandlers {
                 );
             }
 
-            SequencerCommand::SelectClipEvent { event_id, audition } => {
+            SequencerCommand::SelectClipEvent(event_id) => {
                 self.select_clip_event_workflow(sequencer, *event_id);
-                if *audition {
-                    sequencer.preview_note(sequencer.selected_note_on());
-                }
             }
 
             SequencerCommand::SelectEventsInRect {
@@ -1545,18 +1542,12 @@ mod tests {
         run_command(
             &mut h,
             &mut record,
-            SequencerCommand::SelectClipEvent {
-                event_id: Some(first),
-                audition: true,
-            },
+            SequencerCommand::SelectClipEvent(Some(first)),
         );
         run_command(
             &mut h,
             &mut record,
-            SequencerCommand::SelectClipEvent {
-                event_id: Some(moved),
-                audition: true,
-            },
+            SequencerCommand::SelectClipEvent(Some(moved)),
         );
         run_command(&mut h, &mut record, down());
         assert_eq!(

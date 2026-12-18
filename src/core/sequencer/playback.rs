@@ -43,10 +43,10 @@ impl Sequencer {
     }
 
     /// Auditions `note_on` (`(channel, note, velocity)`, as
-    /// [`selected_note_on`](Self::selected_note_on) returns it) — see
-    /// [`preview_notes`](Self::preview_notes). Used by click-to-select,
-    /// transpose, the piano roll's inserted note and
-    /// [`preview_pitch`](Self::preview_pitch). `None` is a no-op.
+    /// [`first_selected_note_on`](Self::first_selected_note_on) returns
+    /// it) — see [`preview_notes`](Self::preview_notes). Used by transpose,
+    /// the piano roll's inserted note and [`preview_pitch`](Self::preview_pitch)
+    /// (a press on a note, a note drag's new pitch). `None` is a no-op.
     pub(crate) fn preview_note(&mut self, note_on: Option<(u8, u8, u8)>) {
         self.preview_notes(note_on.as_slice());
     }

@@ -434,7 +434,6 @@ impl EventHandlers {
                 event_id,
                 track_idx,
                 performance_lane_hit,
-                audition,
             } => match pane {
                 Pane::Arranger => {
                     self.select_arranger_row(*track_idx, *performance_lane_hit);
@@ -442,10 +441,7 @@ impl EventHandlers {
                 }
                 Pane::Clip => {
                     self.place_cursor(Pane::Clip, *tick_x);
-                    self.send_sequencer(SequencerCommand::SelectClipEvent {
-                        event_id: *event_id,
-                        audition: *audition,
-                    });
+                    self.send_sequencer(SequencerCommand::SelectClipEvent(*event_id));
                 }
             },
 
@@ -832,12 +828,9 @@ impl EventHandlers {
             // snap grid (`MoveCursorByGrid`, resolved view-side), ⇧ drags the
             // time selection, ⌥ jumps to clip edges, ⌘ nudges the marquee.
             ClipContext::Arranger => {}
-            // ⌘ and ⌥ with nothing selected: unbound. They used to fall
-            // through to the cursor step below with the modifier ignored — a
-            // leftover duplicate of plain ←/→ at a different (fixed 16th)
-            // step. ⌘ inverts the note keys' snap once notes are selected,
-            // and ⌥←/→ is kept free for a future jump between note edges
-            // (the arranger's ⌥ clip-edge jump).
+            // ⌘ and ⌥ with nothing selected: unbound (⌥←/→ kept free for a
+            // future jump between note edges, the arranger's ⌥ clip-edge
+            // jump).
             ClipContext::Clip if modifiers.command || modifiers.alt => {}
             ClipContext::Clip => self.handle_clip_cursor_movement(direction, modifiers),
             // The note keys follow the clip view's grid and snap switch,
@@ -966,13 +959,11 @@ impl EventHandlers {
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use crate::core::event_handlers::test_harness::harness;
     use crate::core::input_event::{CaptureFrame, InputEvent, TimeSelectionRect};
     use crate::core::sequencer::SequencerCommand;
     use crate::core::transport::TransportCommand;
-    use crate::core::view_state::{Pane, ViewState};
+    use crate::core::view_state::ViewState;
 
     /// `⇧⌘V` is Paste Time in the arranger and `⌘V` the plain paste; the
     /// clip view ignores the ⇧ and pastes notes either way.
@@ -1015,37 +1006,6 @@ mod tests {
             h.sequencer_commands.try_recv(),
             Ok(SequencerCommand::Commit { frame: f }) if f == frame
         ));
-    }
-
-    /// Regression: a press on a selected note holds its click back to the
-    /// release, so the note sounded only then. The view now sounds it at
-    /// the press and the held-back click says not to again; the clip
-    /// pane's click passes that on to the selection.
-    #[test]
-    fn a_clip_click_passes_on_whether_to_audition() {
-        let h = harness();
-        let id = Uuid::new_v4();
-        for audition in [true, false] {
-            h.handlers
-                .handle_input_event(&InputEvent::MouseClickedTicks {
-                    pane: Pane::Clip,
-                    tick_x: 0,
-                    event_id: Some(id),
-                    track_idx: None,
-                    performance_lane_hit: false,
-                    audition,
-                });
-            let selected =
-                std::iter::from_fn(|| h.sequencer_commands.try_recv().ok()).find_map(|command| {
-                    match command {
-                        SequencerCommand::SelectClipEvent { event_id, audition } => {
-                            Some((event_id, audition))
-                        }
-                        _ => None,
-                    }
-                });
-            assert_eq!(selected, Some((Some(id), audition)));
-        }
     }
 
     /// The note arrows' view-resolved press reaches the sequencer as it

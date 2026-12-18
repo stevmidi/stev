@@ -214,18 +214,6 @@ impl Sequencer {
             .collect()
     }
 
-    /// Returns `(channel, note, velocity)` for the most recently selected NoteOn event.
-    pub(crate) fn selected_note_on(&self) -> Option<(u8, u8, u8)> {
-        let track = self.selected_track()?;
-        let clip = self.selected_clip()?;
-        let event_id = self.selected_event_id()?;
-        let event = clip
-            .events()
-            .iter()
-            .find(|e| e.id() == event_id && e.event_type() == Some(EventType::NoteOn))?;
-        note_on_tuple(track, event)
-    }
-
     // --- Private helpers ---
 
     /// The selected [`Track`], if any.
