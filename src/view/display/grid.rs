@@ -18,6 +18,8 @@
 //! (`⌘1`/`⌘2`, `710-grid-density-and-snap.md`): it scales the spacing a
 //! sub-beat rung needs, and nothing else.
 
+use std::iter::successors;
+
 use crate::core::time::{Meter, PPQN, sixteenth_straight_ticks};
 
 /// Coarsest structural spacing, in bars. Past this the bar tier stops
@@ -183,7 +185,7 @@ impl GridDensity {
 
     /// The level `step` places along [`ALL`](Self::ALL) from this one
     /// (+1 narrower, `⌘1`; −1 wider, `⌘2`), stopping at either end.
-    pub(super) fn stepped(self, step: isize) -> GridDensity {
+    fn stepped(self, step: isize) -> GridDensity {
         // The variants are declared in `ALL`'s order.
         let at = (self as usize).saturating_add_signed(step);
         GridDensity::ALL[at.min(GridDensity::ALL.len() - 1)]
@@ -201,17 +203,11 @@ impl GridDensity {
         snap_at: impl Fn(GridDensity) -> i32,
     ) -> GridDensity {
         let now = snap_at(self);
-        let mut level = self;
-        loop {
-            let next = level.stepped(step);
-            if next == level {
-                return self;
-            }
-            if snap_at(next) != now {
-                return next;
-            }
-            level = next;
-        }
+        successors(Some(self), |&level| {
+            Some(level.stepped(step)).filter(|&next| next != level)
+        })
+        .find(|&level| snap_at(level) != now)
+        .unwrap_or(self)
     }
 }
 
@@ -234,13 +230,6 @@ impl Default for PaneGrid {
             snap: true,
         }
     }
-}
-
-/// Whether a pointer gesture snaps: the pane's `snap` switch, inverted
-/// while `⌘` is held during a drag (`710-grid-density-and-snap.md`
-/// decision 13, Ableton's rule).
-pub(super) fn snaps(snap: bool, command_in_drag: bool) -> bool {
-    snap != command_in_drag
 }
 
 /// The snap readout's text for a grid of `snap_ticks` in a meter with
@@ -410,7 +399,7 @@ pub(super) fn grid_tiers(
 mod tests {
     use super::{
         GridDensity, GridRole, GridSurface, GridTiers, MIN_LABEL_PX, PaneGrid, grid_tiers, ladder,
-        snap_label, snaps,
+        snap_label,
     };
     use crate::core::config::{ARRANGER_MIN_PX_PER_BEAT, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT};
     use crate::core::time::{Meter, beats_to_ticks, px_per_beat_to_ppt, sixteenth_straight_ticks};
@@ -740,14 +729,6 @@ mod tests {
                 snap: true,
             }
         );
-    }
-
-    #[test]
-    fn command_in_a_drag_inverts_snap() {
-        assert!(snaps(true, false));
-        assert!(!snaps(true, true), "⌘ mid-drag takes the drag off the grid");
-        assert!(!snaps(false, false));
-        assert!(snaps(false, true), "with snap off, ⌘ mid-drag snaps");
     }
 
     #[test]

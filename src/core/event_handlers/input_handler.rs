@@ -656,10 +656,9 @@ impl EventHandlers {
             }
 
             InputEvent::NudgeNotesByGrid { step_ticks, length } => {
-                self.send_sequencer(if *length {
-                    SequencerCommand::NudgeSelectedEventsLengthByGrid(*step_ticks)
-                } else {
-                    SequencerCommand::NudgeSelectedEventsByGrid(*step_ticks)
+                self.send_sequencer(SequencerCommand::NudgeSelectedEventsByGrid {
+                    step_ticks: *step_ticks,
+                    length: *length,
                 });
             }
 
@@ -1034,11 +1033,17 @@ mod tests {
             });
         assert!(matches!(
             h.sequencer_commands.try_recv(),
-            Ok(SequencerCommand::NudgeSelectedEventsByGrid(-120))
+            Ok(SequencerCommand::NudgeSelectedEventsByGrid {
+                step_ticks: -120,
+                length: false
+            })
         ));
         assert!(matches!(
             h.sequencer_commands.try_recv(),
-            Ok(SequencerCommand::NudgeSelectedEventsLengthByGrid(240))
+            Ok(SequencerCommand::NudgeSelectedEventsByGrid {
+                step_ticks: 240,
+                length: true
+            })
         ));
     }
 

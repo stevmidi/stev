@@ -104,7 +104,7 @@ use self::fields::meter_field::MeterChip;
 use self::fields::tempo_field::TempoChip;
 use self::fields::track_rename::TrackRename;
 use self::gesture_state::GestureState;
-use self::grid::{GridDensity, GridSurface, GridTiers, PaneGrid, grid_tiers, snaps};
+use self::grid::{GridDensity, GridSurface, GridTiers, PaneGrid, grid_tiers};
 use self::input::DragPointer;
 use self::instrument::InstrumentHost;
 use self::knob_panel::KnobPanel;
@@ -1309,10 +1309,10 @@ impl Display {
         }
     }
 
-    /// The grid choices of the pane with the keyboard, which the grid keys
-    /// act on as the zoom keys do.
-    fn focused_pane_grid_mut(&mut self) -> &mut PaneGrid {
-        match self.focused_pane() {
+    /// `pane`'s grid choices, to change: the grid keys change the focused
+    /// pane's, as the zoom keys do.
+    fn pane_grid_mut(&mut self, pane: Pane) -> &mut PaneGrid {
+        match pane {
             Pane::Clip => &mut self.render.clip_grid,
             Pane::Arranger => &mut self.render.arranger_grid,
         }
@@ -1329,13 +1329,13 @@ impl Display {
             let current = display.pane_grid(pane).density;
             current.visible_step(step, |level| display.grid_tiers_at(level).snap_ticks)
         });
-        self.focused_pane_grid_mut().density = density;
+        self.pane_grid_mut(pane).density = density;
     }
 
     /// `⌘4`: turns snap off or on in the pane with the keyboard
     /// (`710-grid-density-and-snap.md` decision 11).
     fn toggle_snap(&mut self) {
-        let grid = self.focused_pane_grid_mut();
+        let grid = self.pane_grid_mut(self.focused_pane());
         grid.snap = !grid.snap;
     }
 
@@ -1371,7 +1371,8 @@ impl Display {
         let command_in_drag = self.gesture.command_held
             && self.gesture.press_pane == Some(pane)
             && self.gesture.snapping_drag();
-        snaps(self.pane_grid(pane).snap, command_in_drag)
+        // ⌘ in such a drag inverts the switch, either way round.
+        self.pane_grid(pane).snap != command_in_drag
     }
 
     /// Grid resolution (in ticks) that every mouse gesture snaps to —
