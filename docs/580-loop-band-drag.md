@@ -40,7 +40,7 @@ How the region changes today, all through the transport thread, none of it an un
 - **No ⌥-drag copy** of the band: there is one loop.
 - **No keyboard twin.** The region has no key of its own on purpose (`020` § Plain `+/-`...: only `⌘L` mutates it); `[`/`]` are the clip's edges.
 - **No snap to clip edges or the cursor**, only the grid.
-- **No autoscroll** while dragging off the edge of the view, as with the other edge drags.
+- **No autoscroll** while dragging off the edge of the view, as with the other edge drags. *Replaced 2026-12-18 by `720-drag-autoscroll.md`: the band, edge or body, auto-scrolls in time held near or past an edge of the arranger.*
 - **No change to the clip view's window band**, which stays a preview-and-commit gesture on a clip edit.
 
 ## Open questions

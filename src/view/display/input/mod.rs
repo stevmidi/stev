@@ -6,7 +6,8 @@
 //! machines; `modal.rs` the settings modal's keymap and mouse; `knob_focus.rs`
 //! and `wheel_lane.rs` the keys of the knob panel's and the controller lanes'
 //! focus; `midi_drag.rs` and `plugin_drag.rs` the drags of a `.mid` file and
-//! of a plugin out of the browser. See
+//! of a plugin out of the browser; `edge_scroll.rs` the auto-scroll of a drag
+//! held near an edge (`720-drag-autoscroll.md`). See
 //! `020-views-and-state.md`.
 
 use egui::Key;
@@ -21,6 +22,7 @@ use crate::core::project::{ProjectAction, clip_path};
 use crate::core::time::PPQN;
 use crate::view::computer_keyboard::is_note_key_press;
 
+mod edge_scroll;
 mod gestures;
 mod knob_focus;
 mod marker_focus;
@@ -29,6 +31,7 @@ mod modal;
 mod plugin_drag;
 mod wheel_lane;
 
+pub(super) use edge_scroll::EdgeArming;
 pub(super) use midi_drag::DragPointer;
 
 use self::gestures::past_drag_threshold;

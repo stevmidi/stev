@@ -171,8 +171,8 @@ impl Display {
             for &(top, bottom) in line_spans {
                 painter.vline(x, top..=bottom, line);
             }
-            let bar_num = ruler_bar_number(tick, label_origin, ticks_per_bar)
-                .filter(|_| role == GridRole::Bar && tiers.is_labelled(tick));
+            let bar_num = (role == GridRole::Bar && tiers.is_labelled(tick))
+                .then(|| ruler_bar_number(tick, label_origin, ticks_per_bar));
             // The ruler is a readout, not the snap grid: fine snap lines keep
             // their in-lane groove but only every `ruler_ticks` gets a tick.
             // In the arranger the tick is the in-lane line's own groove: the
@@ -499,12 +499,12 @@ fn labelled_tick_top(baseline: f32, galley_h: f32, ink_top: f32, ppp: f32) -> f3
 
 /// The ruler's number for the bar line at `tick`: bar 1 is the bar holding
 /// `origin` (its bar line at or before it), so a window starting between bar
-/// lines numbers the bar it starts in as 1. Bars before it count down from 0.
-/// `None` before tick 0, where neither the arrangement nor a clip's event
-/// space holds anything.
-fn ruler_bar_number(tick: i32, origin: i32, bar_ticks: i32) -> Option<i32> {
-    let first_bar = origin.div_euclid(bar_ticks);
-    (tick >= 0).then(|| tick.div_euclid(bar_ticks) - first_bar + 1)
+/// lines numbers the bar it starts in as 1. Bars before it count down from
+/// 0, on before tick 0 too, where a note dragged before the clip's event
+/// space can sit (`720-drag-autoscroll.md`); the arranger never shows a
+/// tick before 0.
+fn ruler_bar_number(tick: i32, origin: i32, bar_ticks: i32) -> i32 {
+    tick.div_euclid(bar_ticks) - origin.div_euclid(bar_ticks) + 1
 }
 
 /// Screen-x of a region bound at `tick`, rounded to the pixel grid with the
@@ -829,9 +829,8 @@ mod tests {
     #[test]
     fn the_arranger_ruler_counts_from_tick_zero() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
-        assert_eq!(ruler_bar_number(0, 0, bar), Some(1));
-        assert_eq!(ruler_bar_number(3 * bar, 0, bar), Some(4));
-        assert_eq!(ruler_bar_number(-bar, 0, bar), None);
+        assert_eq!(ruler_bar_number(0, 0, bar), 1);
+        assert_eq!(ruler_bar_number(3 * bar, 0, bar), 4);
     }
 
     #[test]
@@ -839,30 +838,32 @@ mod tests {
         // A fresh capture ~19 minutes into a session: window on bar line 431.
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let start = 431 * bar;
-        assert_eq!(ruler_bar_number(start, start, bar), Some(1));
-        assert_eq!(ruler_bar_number(start + bar, start, bar), Some(2));
+        assert_eq!(ruler_bar_number(start, start, bar), 1);
+        assert_eq!(ruler_bar_number(start + bar, start, bar), 2);
         // The captured material before the window counts down from 0.
-        assert_eq!(ruler_bar_number(start - bar, start, bar), Some(0));
-        assert_eq!(ruler_bar_number(start - 7 * bar, start, bar), Some(-6));
-        // Nothing before the event space's tick 0.
-        assert_eq!(ruler_bar_number(-bar, start, bar), None);
+        assert_eq!(ruler_bar_number(start - bar, start, bar), 0);
+        assert_eq!(ruler_bar_number(start - 7 * bar, start, bar), -6);
+        // On before the event space's tick 0, where a dragged note can sit.
+        assert_eq!(ruler_bar_number(-bar, start, bar), -431);
+        assert_eq!(ruler_bar_number(-bar, 0, bar), 0);
+        assert_eq!(ruler_bar_number(-3 * bar, 0, bar), -2);
     }
 
     #[test]
     fn a_window_starting_between_bar_lines_numbers_its_own_bar_one() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let start = 5 * bar + 3 * time::PPQN;
-        assert_eq!(ruler_bar_number(5 * bar, start, bar), Some(1));
-        assert_eq!(ruler_bar_number(6 * bar, start, bar), Some(2));
-        assert_eq!(ruler_bar_number(4 * bar, start, bar), Some(0));
+        assert_eq!(ruler_bar_number(5 * bar, start, bar), 1);
+        assert_eq!(ruler_bar_number(6 * bar, start, bar), 2);
+        assert_eq!(ruler_bar_number(4 * bar, start, bar), 0);
     }
 
     #[test]
     fn a_clip_ruler_follows_the_meters_bar_lines() {
         let bar = Meter::new(3, 4).unwrap().bar_ticks();
         let start = 10 * bar;
-        assert_eq!(ruler_bar_number(12 * bar, start, bar), Some(3));
-        assert_eq!(ruler_bar_number(start + bar - 1, start, bar), Some(1));
+        assert_eq!(ruler_bar_number(12 * bar, start, bar), 3);
+        assert_eq!(ruler_bar_number(start + bar - 1, start, bar), 1);
     }
 
     #[test]

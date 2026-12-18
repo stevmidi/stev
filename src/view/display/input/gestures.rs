@@ -135,7 +135,7 @@ impl Display {
         self.gesture.event_marquee_anchor = Some(MarqueeAnchor {
             x,
             y,
-            tick: self.screen_x_to_tick(x),
+            tick: self.screen_x_to_any_tick(x),
             row: self.note_area_row_at(y),
             last_sent: None,
         });
@@ -166,8 +166,8 @@ impl Display {
     /// are only used for the hit-test sent to the sequencer, not for
     /// rendering. The anchor is held in content space, so it stays on its
     /// notes if the user wheel-scrolls under a held marquee; the pointer's end
-    /// is held to the visible rows. The marquee never edge-auto-scrolls (see
-    /// `auto_scroll_note_area`).
+    /// is held to the visible rows. The marquee never edge-auto-scrolls
+    /// (`720-drag-autoscroll.md` decision 2, `auto_scroll_drag`).
     pub(super) fn extend_event_marquee(&mut self, x: f32, y: f32) {
         let Some(anchor) = self.gesture.event_marquee_anchor else {
             return;
@@ -181,7 +181,7 @@ impl Display {
 
         let anchor_tick = anchor.tick;
         let anchor_note = self.note_at_row(anchor.row);
-        let tick = self.screen_x_to_tick(x);
+        let tick = self.screen_x_to_any_tick(x);
         let row = self.note_area_row_at(y);
         let note = self.note_at_row(row);
 
@@ -312,7 +312,7 @@ impl Display {
             origin,
             drag_id,
             pressed_velocity,
-            press_tick: self.screen_x_to_tick(x),
+            press_tick: self.screen_x_to_any_tick(x),
             press_note,
             press_x: x,
             press_y: y,
@@ -374,7 +374,7 @@ impl Display {
             return;
         }
 
-        let delta_ticks = snap_to_grid(self.screen_x_to_tick(x) - drag.press_tick, grid_ticks);
+        let delta_ticks = snap_to_grid(self.screen_x_to_any_tick(x) - drag.press_tick, grid_ticks);
         let delta_pitch = i32::from(self.note_at_screen_y(y)) - i32::from(drag.press_note);
         let next = drag.drag.with_deltas(delta_ticks, delta_pitch);
         if drag.dragging && next == drag.drag {
@@ -399,88 +399,6 @@ impl Display {
             let velocity = drag.pressed_velocity;
             self.send_preview(pitch, velocity);
         }
-    }
-
-    /// Per-frame edge auto-scroll for a note move drag. While one is held
-    /// with the pointer past the note area's top or bottom edge, scrolls the
-    /// view toward it (`edge_scroll_speed` × `dt`, faster the further out)
-    /// and re-extends the drag at the same pointer, so the dragged pitch
-    /// follows the row now at the edge. The event marquee deliberately
-    /// doesn't scroll (as in Ableton): the view sliding under a sweep is
-    /// distracting while its notes audition, and it would select notes the
-    /// user never saw. The scroll belongs to the user's gesture, not
-    /// the app, and stays where it ended. A resize has no pitch, so it
-    /// doesn't scroll. `pointer` is egui's latest pointer position. Returns
-    /// whether the view moved, so the frame can ask for the next one while
-    /// the pointer holds still. Clip pane only.
-    pub(in crate::view::display) fn auto_scroll_note_area(
-        &mut self,
-        dt: f32,
-        pointer: Option<Pos2>,
-    ) -> bool {
-        if !self
-            .gesture
-            .note_drag
-            .as_ref()
-            .is_some_and(|drag| drag.dragging && !drag.is_resize())
-        {
-            return false;
-        }
-        let Some(Pos2 { x, y }) = pointer else {
-            return false;
-        };
-        let overshoot = self.note_area_edge_overshoot(y);
-        if overshoot == 0.0 {
-            return false;
-        }
-        let before = self.render.clip_centre_row;
-        self.scroll_note_area_by(overshoot.signum() * edge_scroll_speed(overshoot.abs()) * dt);
-        if self.render.clip_centre_row == before {
-            return false;
-        }
-        self.extend_note_drag(x, y);
-        true
-    }
-
-    /// While a mouse marquee or clip band drag holds the pointer past the top
-    /// or bottom of the arranger's lane viewport, scrolls the lanes toward
-    /// it (the piano roll's speed curve, `edge_scroll_speed`) and re-extends
-    /// the drag at the pointer held to the edge lane — so a drag across
-    /// tracks follows into lanes scrolled out of view. Returns whether the
-    /// view moved, so the frame can ask for the next one while the pointer
-    /// holds still. Arranger pane only.
-    pub(in crate::view::display) fn auto_scroll_arranger_lanes(
-        &mut self,
-        dt: f32,
-        pointer: Option<Pos2>,
-    ) -> bool {
-        let marquee = self.gesture.time_selection_anchor.is_some();
-        let band = self
-            .gesture
-            .clip_move_drag
-            .is_some_and(|drag| drag.dragging && !drag.via_keyboard);
-        if !(marquee || band) {
-            return false;
-        }
-        let Some(Pos2 { x, y }) = pointer else {
-            return false;
-        };
-        let layout = self.arranger_layout();
-        let overshoot = layout.edge_overshoot(y);
-        if overshoot == 0.0 || layout.viewport_h < 1.0 {
-            return false;
-        }
-        self.scroll_arranger_lanes_by(overshoot.signum() * edge_scroll_speed(overshoot.abs()) * dt);
-        if self.arranger_layout().scroll_y == layout.scroll_y {
-            return false;
-        }
-        let edge_y = y.clamp(layout.lanes_top, layout.lanes_top + layout.viewport_h - 1.0);
-        if marquee {
-            self.extend_time_selection(x, edge_y);
-        } else {
-            self.extend_clip_move_drag(x, edge_y);
-        }
-        true
     }
 
     /// Release of a note drag. The drag is already applied (each move sent
@@ -1594,24 +1512,6 @@ fn note_drag_for(part: NotePart) -> NoteDrag {
     }
 }
 
-/// Edge auto-scroll speed just past the note area's edge, in points per
-/// second — a crawl of about five rows a second at full row height.
-const EDGE_SCROLL_MIN_SPEED: f32 = 150.0;
-
-/// How much faster the edge auto-scroll goes per point the pointer is past
-/// the edge, in points per second.
-const EDGE_SCROLL_GAIN: f32 = 15.0;
-
-/// The edge auto-scroll's top speed, in points per second.
-const EDGE_SCROLL_MAX_SPEED: f32 = 3000.0;
-
-/// How fast the piano roll auto-scrolls with the pointer `overshoot` points
-/// past the note area's edge, in points per second: a crawl just past it,
-/// faster the further out, capped — `Display::auto_scroll_note_area`.
-fn edge_scroll_speed(overshoot: f32) -> f32 {
-    (EDGE_SCROLL_MIN_SPEED + overshoot * EDGE_SCROLL_GAIN).min(EDGE_SCROLL_MAX_SPEED)
-}
-
 /// Whether the pointer at `to` has moved at least `threshold` screen pixels
 /// from the press point `from` on either axis — the latch that tells a drag
 /// from a click's jitter.
@@ -1848,11 +1748,11 @@ fn release_event(drag: &ClipMoveDrag) -> Option<InputEvent> {
 #[cfg(test)]
 mod tests {
     use super::{
-        EDGE_SCROLL_MAX_SPEED, EDGE_SCROLL_MIN_SPEED, Meter, TimeSelectionRect, alt_jump_target,
-        clamped_track_delta, clip_hull_selection, edge_scroll_speed, extended_edges,
-        marquee_exit_edge, marquee_under_press, next_clip_edge, next_clip_edge_or_bar_line,
-        nudged_ghost_start, nudged_tick_selection, nudged_track_selection, past_drag_threshold,
-        release_event, shift_click_selection, snapped_move_start, snapped_span,
+        Meter, TimeSelectionRect, alt_jump_target, clamped_track_delta, clip_hull_selection,
+        extended_edges, marquee_exit_edge, marquee_under_press, next_clip_edge,
+        next_clip_edge_or_bar_line, nudged_ghost_start, nudged_tick_selection,
+        nudged_track_selection, past_drag_threshold, release_event, shift_click_selection,
+        snapped_move_start, snapped_span,
     };
     use uuid::Uuid;
 
@@ -1920,13 +1820,6 @@ mod tests {
         // Grabbed 100 ticks into the clip; pointer at 1030 → raw start 930 →
         // snapped to the 480 grid = 960.
         assert_eq!(snapped_move_start(1030, 100, 480), 960);
-    }
-
-    #[test]
-    fn edge_scroll_speeds_up_with_distance_and_caps() {
-        assert_eq!(edge_scroll_speed(0.0), EDGE_SCROLL_MIN_SPEED);
-        assert!(edge_scroll_speed(40.0) > edge_scroll_speed(10.0));
-        assert_eq!(edge_scroll_speed(1e6), EDGE_SCROLL_MAX_SPEED);
     }
 
     #[test]

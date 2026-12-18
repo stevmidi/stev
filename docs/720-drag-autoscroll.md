@@ -1,6 +1,6 @@
 # Autoscroll While Dragging
 
-**Status: agreed 2026-12-18, not built. One phase.** A drag held near or past the edge of the arranger or the clip view scrolls the view toward that edge, in time as well as up and down. Today only the vertical axis scrolls, and only for three drags. This design adds the time axis, covers every drag that places something in time, and starts the scroll from a zone just inside each edge rather than only past it.
+**Status: agreed 2026-12-18, built 2026-12-18 (one phase), waiting for hand-testing. Issue: #66.** A drag held near or past the edge of the arranger or the clip view scrolls the view toward that edge, in time as well as up and down. Today only the vertical axis scrolls, and only for three drags. This design adds the time axis, covers every drag that places something in time, and starts the scroll from a zone just inside each edge rather than only past it.
 
 ## Background
 
@@ -54,7 +54,7 @@ Nothing scrolls in time. Moving a clip, extending a marquee, or lengthening a cl
 
 11. **The view stays where the drag left it.** On release nothing scrolls back, as for the vertical scroll today. In the arranger the scroll goes through `set_arranger_scroll_x`, which suspends cursor-follow like every user scroll, so the playhead's paging doesn't fight the drag; the cursor moving after the drop (a selection landing) re-arms the follow as any cursor move does. Whether that ever pages the view away from a drop is checked by hand.
 12. **Running or stopped alike.** The clip view never follows the transport (`220`) and the arranger's follow is suspended by the scroll, so a running transport changes nothing.
-13. **What a drag sends is unchanged.** Drags applied live (note move and resize, clip edge, loop band) keep sending one step per grid change, coalesced into one undo step by their drag id; the clip band move, marker flag and window band keep their preview and commit on release. A scroll only feeds the drag new positions.
+13. **What a drag sends is unchanged.** Drags applied live (note move and resize, clip edge, loop band) keep sending their steps as they do for a pointer move, coalesced into one undo step by their drag id; the clip band move, marker flag and window band keep their preview and commit on release. A scroll only feeds the drag new positions.
 14. **The keyboard is not involved.** A keyboard clip move (`via_keyboard`) and the arrow keys don't scroll on their own beyond what they do today.
 
 ## Not taken (for now)
@@ -68,10 +68,19 @@ Nothing scrolls in time. Moving a clip, extending a marquee, or lengthening a cl
 
 One phase.
 
-- One per-frame entry point per pane replaces `auto_scroll_note_area` and `auto_scroll_arranger_lanes`, asking the live drag which axes it scrolls (decision 1) and re-extending it at the clamped pointer (decision 8).
+- One per-frame entry point replaces `auto_scroll_note_area` and `auto_scroll_arranger_lanes`, asking the live drag which axes it scrolls (decision 1) and re-extending it at the clamped pointer (decision 8).
 - A pure helper gives the signed scroll speed on one axis from the pointer, the area's span, the zone and whether the zone is armed (decisions 4–7); its `mod tests` cover the zone, the sign on each side, past the edge, the cap and a drag that starts in the zone. The existing `edge_scroll_speed` test moves to it.
-- `arranger_last_content_tick` gains the drag preview's end (decision 9), with a test.
+- `arranger_last_content_tick` gains the drag preview's end (decision 9).
 - The arming state for decision 6 lives with the drag (the gesture state), dropped with it.
+
+## Changes while building
+
+- **One entry point for both panes**, `Display::auto_scroll_drag` in a module of its own (`input/edge_scroll.rs`), rather than one per pane: the arming state belongs to the one drag held, and a per-pane pass would drop it in the pane the drag isn't in. The two `edge_overshoot` helpers gave way to plain band accessors (`ArrangerLayout::lanes_y_span`, `NoteAreaGeom::y_span`); the zone maths is in one place.
+- **The clip view's widened range is kept after the release** (decision 9). A note resize grabbed at its end keeps the end inside the view, so the clip's reach never grows ahead of it and the view stalled. A note drag now widens `RenderState::clip_drag_span` by each frame's step, part of the scroll range until the clip view is framed afresh (another clip, leaving it, a project load) and mapped through a tempo fit's retime like the home framing. Kept so the view never jumps back on the release (decision 11); the window band and the wheel span don't widen it, as they stay within the clip's reach.
+- **A note drag goes before tick 0 as far as it goes the other way** (found hand-testing: the left edge stopped a note at the clip's start while the right edge carried it on indefinitely). The pointer's tick was floored at 0 (`screen_x_to_tick`) and so was the widened range. A note has no limit in time (`NoteDrag::dragged_spans`, and the arrow keys' nudge was left unclamped below 0 by decision on 2026-10-28), so the note drag now reads the pointer unfloored (`screen_x_to_any_tick`) and `widened_drag_span` widens before 0 too. The note hit-test (`event_id_at`, every press on a note) and the event marquee read it unfloored too, so notes there can be selected again (found hand-testing), and the ruler numbers bars there on down from the window's count (0, −1 …; `ruler_bar_number` no longer stops at tick 0). Every other reader of the pointer keeps the floor: a cursor click, a new note, the window band, a wheel span, the arranger. A note dragged before tick 0 sits before the window and never plays, as one nudged there does. The floor also made the notes jump at the limit, and again on the release: an auto-scroll frame applied the drag at the view's edge, a pointer move at the floored tick, and the two snapped differently.
+- **A speed scaled to each edge's room was tried and reverted.** The clip view's right edge felt slow next to its left: the speed grows a fixed amount per point (+15pt/s, capped at 3000 about 190pt in), and on the right only the zone and the 8pt padding lie before the window's edge (the display's in full screen), so the pointer can't get past about 630pt/s there, while on the left the keys and the browser give it room for the whole range. Squeezing the whole range into those ~32pt made both panes run away to the right, so the fixed curve is back. Open: how the right edge gets faster without that room.
+- **The drag preview counts in the scroll clamp only.** First built into `arranger_last_content_tick`, it also moved the overview's span and the zoom-out floor, so the overview's blocks shrank and slid with every step of a clip drag (found hand-testing). It now goes into `arranger_scroll_limit` alone. A marquee's end still counts in `arranger_last_content_tick`, as it did before this design.
+- **The marquee wins over a clip band drag** if both were ever held, as the old arranger pass had it.
 
 ### Docs and tests the build owes
 

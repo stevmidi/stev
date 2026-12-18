@@ -247,12 +247,10 @@ impl NoteAreaGeom {
         top >= self.scroll_y - 0.5 && bottom <= self.scroll_y + self.h + 0.5
     }
 
-    /// How far screen `y` lies past the note area's edge, in points:
-    /// positive above the top, negative below the bottom, `0` inside — the
-    /// direction and speed of the edge auto-scroll (positive scrolls toward
-    /// higher pitches, as a positive wheel delta does).
-    pub(super) fn edge_overshoot(&self, y: f32) -> f32 {
-        edge_overshoot(y, self.top, self.h)
+    /// The note area's top and bottom screen y: the band whose edges the
+    /// drag auto-scroll watches (`input/edge_scroll.rs`).
+    pub(super) fn y_span(&self) -> (f32, f32) {
+        (self.top, self.top + self.h)
     }
 
     /// The visible note whose row holds screen y `y`, `None` above or below
@@ -590,11 +588,9 @@ mod tests {
     }
 
     #[test]
-    fn edge_overshoot_is_signed_by_direction() {
+    fn y_span_is_the_note_area_band() {
         let geom = NoteAreaGeom::framed(40.0, 300.0, (60, 71), None, None);
-        assert_eq!(geom.edge_overshoot(30.0), 10.0);
-        assert_eq!(geom.edge_overshoot(200.0), 0.0);
-        assert_eq!(geom.edge_overshoot(350.0), -10.0);
+        assert_eq!(geom.y_span(), (40.0, 340.0));
     }
 
     #[test]

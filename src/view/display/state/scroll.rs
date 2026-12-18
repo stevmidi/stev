@@ -42,13 +42,16 @@ impl Display {
             .unwrap_or_else(|| self.clip_reach_of(self.region_bounds_for_render()))
     }
 
-    /// Where the clip view can scroll, in event ticks: the home framing and
-    /// the clip's current reach together, so an edit that shortens the reach
-    /// can never shrink the range under the view and move it.
+    /// Where the clip view can scroll, in event ticks: the home framing, the
+    /// clip's current reach and wherever a note drag's auto-scroll has
+    /// carried the view (`RenderState::clip_drag_span`) together, so an edit
+    /// that shortens the reach can never shrink the range under the view and
+    /// move it.
     pub(super) fn clip_scroll_span(&self, region: (i32, i32)) -> (i32, i32) {
-        let (home_start, home_end) = self.clip_home_span();
-        let (reach_start, reach_end) = self.clip_reach_of(region);
-        (home_start.min(reach_start), home_end.max(reach_end))
+        let span = span_union(self.clip_home_span(), self.clip_reach_of(region));
+        self.render
+            .clip_drag_span
+            .map_or(span, |drag| span_union(span, drag))
     }
 
     /// The clip view's scroll clamp range at `ppt`, in pixels:
@@ -126,6 +129,20 @@ impl Display {
             .max(selection_end)
     }
 
+    /// The far end of a held drag's preview in the arranger — the clip band
+    /// ghost's end, a marker flag's tick — or `0` with none: counted as
+    /// content, so a drag that auto-scrolls right never meets the scroll
+    /// clamp short of where it can land (`720-drag-autoscroll.md`
+    /// decision 9). The live drags (a clip edge, the loop band) already
+    /// count through the clips and the region.
+    fn drag_preview_end(&self) -> i32 {
+        let ghost_end = self.gesture.clip_move_drag.map_or(0, |drag| {
+            drag.target_start_tick + (drag.end_tick - drag.start_tick)
+        });
+        let marker = self.gesture.marker_drag.map_or(0, |drag| drag.target);
+        ghost_end.max(marker)
+    }
+
     /// Applies a trackpad/wheel scroll to the pane under the pointer
     /// (`pointer_y`), or the focused one — see `scroll_arranger_by` /
     /// `scroll_clip_by`, and `scroll_note_area_by` / `scroll_arranger_lanes_by`
@@ -155,7 +172,7 @@ impl Display {
     /// `clip_scroll_span`. Does nothing visible while the whole span is on
     /// screen — the range is a single offset then — and nothing outside the
     /// clip view.
-    fn scroll_clip_by(&mut self, delta_x: f32) {
+    pub(in crate::view::display) fn scroll_clip_by(&mut self, delta_x: f32) {
         if !self.is_pane_visible(Pane::Clip) || delta_x == 0.0 {
             return;
         }
@@ -221,12 +238,15 @@ impl Display {
     }
 
     /// The arranger's scroll clamp at scale `ppt` (`arranger_max_scroll_x`):
-    /// the last content tick at the left edge, or the overview's end at the
-    /// right edge, whichever is further.
+    /// the last content tick, or a held drag's preview end
+    /// (`drag_preview_end`), at the left edge, or the overview's end at the
+    /// right edge, whichever is further. The preview counts here only: in
+    /// `arranger_last_content_tick` it would resize the overview and the
+    /// zoom-out floor with every step of the drag.
     pub(in crate::view::display) fn arranger_scroll_limit(&self, ppt: f32) -> f32 {
         let last_content_tick = self.arranger_last_content_tick();
         arranger_max_scroll_x(
-            last_content_tick,
+            last_content_tick.max(self.drag_preview_end()),
             self.arranger_zoom_out_view_ticks_for(last_content_tick),
             self.content_w(),
             ppt,
@@ -236,8 +256,20 @@ impl Display {
     /// The arranger's view as (fractional) ticks: its left edge and its
     /// right edge, from the scroll and the scale.
     pub(in crate::view::display) fn arranger_view_ticks(&self) -> (f32, f32) {
+        self.view_ticks_from(self.render.arranger_scroll_x)
+    }
+
+    /// The clip view's view as (fractional) event ticks, as
+    /// [`arranger_view_ticks`](Self::arranger_view_ticks). Clip pane only.
+    pub(in crate::view::display) fn clip_view_ticks(&self) -> (f32, f32) {
+        self.view_ticks_from(self.render.clip_scroll_x)
+    }
+
+    /// The active pane's view as (fractional) ticks with its scroll at
+    /// `scroll_x`.
+    fn view_ticks_from(&self, scroll_x: f32) -> (f32, f32) {
         let ppt = self.pixels_per_tick();
-        let start = self.render.arranger_scroll_x / ppt;
+        let start = scroll_x / ppt;
         (start, start + self.content_w() / ppt)
     }
 
@@ -368,6 +400,11 @@ fn is_drag_own_move(
         && (!track_changed || selected_track == Some(anchor_track))
 }
 
+/// The smallest span holding both `a` and `b`, in ticks.
+pub(in crate::view::display) fn span_union(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
+    (a.0.min(b.0), a.1.max(b.1))
+}
+
 /// Upper bound for arranger `scroll_x`, in pixels: `last_content_tick` (the
 /// furthest-right of the last clip end, cursor, and region end) placed at the
 /// left content edge, i.e. one viewport of empty space past the arrangement —
@@ -453,7 +490,7 @@ fn followed_scroll_x(
 mod tests {
     use super::{
         arranger_max_scroll_x, clip_scroll_range, followed_scroll_x, is_drag_own_move,
-        rescaled_clip_scroll_x, scrolled_offset,
+        rescaled_clip_scroll_x, scrolled_offset, span_union,
     };
     use crate::core::time::Meter;
     use crate::view::display::state::zoom::zoomed_scroll_x;
@@ -595,5 +632,12 @@ mod tests {
 
         let double_scaled = rescaled_clip_scroll_x(zoomed, Some(old_ppt), new_ppt);
         assert!(anchor_tick * new_ppt - double_scaled < anchor_px - 100.0);
+    }
+
+    #[test]
+    fn span_union_holds_both_spans() {
+        assert_eq!(span_union((960, 3840), (0, 1920)), (0, 3840));
+        assert_eq!(span_union((960, 3840), (1920, 7680)), (960, 7680));
+        assert_eq!(span_union((960, 3840), (1920, 2880)), (960, 3840));
     }
 }

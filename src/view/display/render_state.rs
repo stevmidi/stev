@@ -98,6 +98,13 @@ pub(super) struct RenderState {
     /// the view — only the shading changes. `None` outside a clip view.
     /// `220-capture-without-pending-view.md`.
     pub(super) clip_home_span: Option<(i32, i32)>,
+    /// How far a note drag's auto-scroll has carried the clip view, in event
+    /// ticks (`720-drag-autoscroll.md` decision 9): a note can go anywhere in
+    /// time, so the scroll range (`clip_scroll_span`) widens to let the view
+    /// follow it, and stays wide after the release, so the view stays where
+    /// the drag left it. `None` until a drag scrolls; dropped with the home
+    /// framing.
+    pub(super) clip_drag_span: Option<(i32, i32)>,
     /// The clip view's vertical home framing: the lead clip's note range,
     /// padded, when it was opened (`latch_clip_home_notes`). The row height
     /// comes from it and the pane height alone, so edits never re-fit the
@@ -170,6 +177,7 @@ impl RenderState {
             arranger_grid: PaneGrid::default(),
             clip_grid: PaneGrid::default(),
             clip_home_span: None,
+            clip_drag_span: None,
             clip_home_notes: None,
             clip_centre_row: None,
             clip_row_h: None,

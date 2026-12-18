@@ -983,9 +983,19 @@ impl Display {
         1.0 / self.pixels_per_tick()
     }
 
-    /// Screen x → absolute tick, snapped by the caller.
+    /// Screen x → absolute tick, snapped by the caller, never before tick 0:
+    /// bar 1 in the arranger, the start of the clip's event space in the
+    /// clip view.
     fn screen_x_to_tick(&self, screen_x: f32) -> i32 {
-        let timeline_px = (screen_x + self.scroll_x() - self.content_origin_x()).max(0.0);
+        self.screen_x_to_any_tick(screen_x).max(0)
+    }
+
+    /// [`screen_x_to_tick`](Self::screen_x_to_tick) without the floor at
+    /// tick 0: the piano roll's note drag, which puts a note anywhere in
+    /// time, before the clip's event space too, as the arrow keys do
+    /// (`720-drag-autoscroll.md`, changes while building).
+    fn screen_x_to_any_tick(&self, screen_x: f32) -> i32 {
+        let timeline_px = screen_x + self.scroll_x() - self.content_origin_x();
         pixels_to_ticks(timeline_px, self.ticks_per_pixel())
     }
 

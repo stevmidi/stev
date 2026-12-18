@@ -25,6 +25,15 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Added
 
+- Autoscroll while dragging: hold a drag near the left or right edge of the
+  arranger or the clip view and the view scrolls that way, so a clip, a
+  marquee, a clip edge, the loop band, a marker, a note or a note's end can
+  be carried past what is on screen without letting go. The clip and note
+  moves and the arranger marquee scroll up and down the same way. The scroll
+  starts a little inside each edge, so it works with the window full screen,
+  and gets faster toward the edge (`docs/720-drag-autoscroll.md`). The note
+  marquee still doesn't scroll.
+
 - Grid density: `⌘1` narrows and `⌘2` widens the adaptive grid of the pane
   with the keyboard, across Ableton's five levels (Widest … Narrowest). Each
   pane starts at Narrow; the clip view's default is one step wider than

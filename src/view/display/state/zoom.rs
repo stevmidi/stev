@@ -282,6 +282,7 @@ impl Display {
     pub(in crate::view::display) fn reset_clip_zoom(&mut self) {
         self.render.clip_px_per_beat = None;
         self.render.clip_home_span = None;
+        self.render.clip_drag_span = None;
         self.render.clip_home_notes = None;
         self.render.clip_centre_row = None;
         self.render.clip_row_h = None;
@@ -380,6 +381,10 @@ impl Display {
             d.render.clip_home_span = d
                 .render
                 .clip_home_span
+                .map(|(start, end)| (retime.map_tick(start), retime.map_tick(end)));
+            d.render.clip_drag_span = d
+                .render
+                .clip_drag_span
                 .map(|(start, end)| (retime.map_tick(start), retime.map_tick(end)));
             d.render
                 .clip_zoom_history

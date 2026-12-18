@@ -210,12 +210,10 @@ impl ArrangerLayout {
         self.lane_top(self.track_count)
     }
 
-    /// How far screen `y` is past the lane viewport — positive above it,
-    /// negative below, `0.0` inside: the sign is the direction to scroll
-    /// (`scroll_arranger_lanes_by`'s positive = toward track 1), the same
-    /// convention as the piano roll's `NoteAreaGeom::edge_overshoot`.
-    pub(super) fn edge_overshoot(&self, y: f32) -> f32 {
-        edge_overshoot(y, self.lanes_top, self.viewport_h)
+    /// The lane viewport's top and bottom screen y: the band whose edges
+    /// the drag auto-scroll watches (`input/edge_scroll.rs`).
+    pub(super) fn lanes_y_span(&self) -> (f32, f32) {
+        (self.lanes_top, self.lanes_top + self.viewport_h)
     }
 
     /// `painter` clipped to the lane viewport (offset to `rect`) — the one
@@ -232,20 +230,6 @@ impl ArrangerLayout {
 /// S/M row and bars (71px, `track_header_rects`) — with room around it. Below this the lanes stop
 /// shrinking and the arranger scrolls vertically instead.
 pub(super) const ARRANGER_MIN_LANE_H: f32 = 80.0;
-
-/// How far screen `y` lies past the band `[top, top + h]`, in points:
-/// positive above it, negative below, `0` inside — the direction and speed
-/// of an edge auto-scroll. Shared by the piano roll's note area and the
-/// arranger's lane viewport.
-pub(super) fn edge_overshoot(y: f32, top: f32, h: f32) -> f32 {
-    if y < top {
-        top - y
-    } else if y > top + h {
-        top + h - y
-    } else {
-        0.0
-    }
-}
 
 /// Height of the slim `+` row under the last lane — a click on it adds a
 /// track at the end.
@@ -1220,7 +1204,9 @@ impl Display {
     /// note events. Uses the same geometry as `draw_clip_view`
     /// (`note_area_geom`) so the clickable area always matches what's drawn
     /// — including that nothing is drawn left of the grid, over the key
-    /// column, where scrolled notes pass underneath.
+    /// column, where scrolled notes pass underneath. The pointer's tick is
+    /// unfloored (`screen_x_to_any_tick`): a note dragged before the clip's
+    /// event space is still there to click.
     pub(super) fn event_id_at(&self, x: f32, y: f32) -> Option<Uuid> {
         let note = self.note_area_geom().note_row_at(y)?;
         let notes = self.render.event_shapes.iter().map(|shape| {
@@ -1235,7 +1221,7 @@ impl Display {
             notes,
             self.content_x_on_screen(x),
             note,
-            self.screen_x_to_tick(x),
+            self.screen_x_to_any_tick(x),
         )
     }
 
@@ -1624,10 +1610,9 @@ impl Display {
         self.input_poller.skip_next_motion();
     }
 
-    /// How far screen `y` lies past the note area's edge — positive above,
-    /// negative below, `0` inside (`NoteAreaGeom::edge_overshoot`).
-    pub(super) fn note_area_edge_overshoot(&self, y: f32) -> f32 {
-        self.note_area_geom().edge_overshoot(y)
+    /// The note area's top and bottom screen y (`NoteAreaGeom::y_span`).
+    pub(super) fn note_area_y_span(&self) -> (f32, f32) {
+        self.note_area_geom().y_span()
     }
 
     /// Maps a screen y to the note row it falls in, clamped to the visible
@@ -1705,16 +1690,10 @@ impl eframe::App for Display {
         // input that may have rebound one: the same frame, with no repaint
         // needed for the menu to follow.
         sync_menu_shortcuts(&self.keymap);
-        // A held pitch drag past the note area's edge keeps scrolling with
-        // the pointer still, so it asks for the next frame itself.
-        let dt = ctx.input(|i| i.stable_dt);
-        let pointer = self.canvas_pointer();
-        let dt = dt.min(Self::MAX_AUTO_SCROLL_DT);
-        if self.in_pane(Pane::Clip, |d| d.auto_scroll_note_area(dt, pointer))
-            || self.in_pane(Pane::Arranger, |d| {
-                d.auto_scroll_arranger_lanes(dt, pointer)
-            })
-        {
+        // A drag held in an edge zone keeps scrolling with the pointer
+        // still, so it asks for the next frame itself.
+        let dt = ctx.input(|i| i.stable_dt).min(Self::MAX_AUTO_SCROLL_DT);
+        if self.auto_scroll_drag(dt, self.canvas_pointer()) {
             ctx.request_repaint();
         }
         let was_staging = self.instrument_restore().is_some();
@@ -2290,7 +2269,7 @@ mod tests {
     }
 
     #[test]
-    fn lane_viewport_overshoot_points_the_way_to_scroll() {
+    fn lane_viewport_span_is_the_lanes_band() {
         let layout = ArrangerLayout {
             markers_top: 4.0,
             markers_h: 16.0,
@@ -2304,9 +2283,7 @@ mod tests {
             track_count: 14,
             add_row_h: ADD_TRACK_ROW_H,
         };
-        assert_eq!(layout.edge_overshoot(200.0), 0.0);
-        assert_eq!(layout.edge_overshoot(40.0), 10.0);
-        assert_eq!(layout.edge_overshoot(470.0), -20.0);
+        assert_eq!(layout.lanes_y_span(), (50.0, 450.0));
     }
 
     #[test]

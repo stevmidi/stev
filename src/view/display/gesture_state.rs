@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::core::{input_event::TimeSelectionRect, view_state::Pane};
 use crate::models::clip::ClipEdge;
 
+use super::input::EdgeArming;
 use super::overview::OverviewDrag;
 use super::pointer_state::{
     ClipMoveDrag, ClipResizeDrag, KeyZoomDrag, MarkerDrag, MarqueeAnchor, MidiDrag, NoteMouseDrag,
@@ -202,6 +203,11 @@ pub(super) struct GestureState {
     /// the view, never the cursor. `Some` from the press to the release —
     /// `590-arranger-overview.md`.
     pub(super) overview_drag: Option<OverviewDrag>,
+    /// The edge zones of the held drag the auto-scroll serves: which may
+    /// scroll the view yet (`720-drag-autoscroll.md` decision 6). `Some`
+    /// from the drag's first frame to the frame after it ends
+    /// (`Display::auto_scroll_drag`).
+    pub(super) edge_arming: Option<EdgeArming>,
     /// Whether the pointer is over the overview's content with no button
     /// held, for the open hand.
     pub(super) overview_hover: bool,
