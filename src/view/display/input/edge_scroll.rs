@@ -259,12 +259,8 @@ impl Display {
                 // Widened only when the range would stop the scroll, so a
                 // drag that stays inside it leaves nothing behind.
                 if drag.widens_clip_range() && !(min_scroll_x..=max_scroll_x).contains(&target) {
-                    let (view_start, view_end) = self.clip_view_ticks();
-                    let view = (view_start.floor() as i32, view_end.ceil() as i32);
                     let step_ticks = (delta / ppt).abs().ceil() as i32;
-                    let step = step_ticks * delta.signum() as i32;
-                    self.render.clip_drag_span =
-                        Some(widened_drag_span(self.render.clip_drag_span, view, step));
+                    self.widen_clip_drag_span(step_ticks * delta.signum() as i32);
                 }
                 let before = self.render.clip_scroll_x;
                 self.scroll_clip_by(delta);
@@ -337,10 +333,34 @@ fn edge_scroll_velocity(pos: f32, (lo, hi): (f32, f32), armed: AxisArming) -> f3
     }
 }
 
+impl Display {
+    /// Holds the clip view where a note drag's press found it: the view is
+    /// taken into the kept drag span (`RenderState::clip_drag_span`), so the
+    /// scroll range can't shrink under it as the drag moves the notes.
+    /// Without it, a view at the range's left limit with the dragged note
+    /// the furthest left (after a long drag before the clip's start) was
+    /// pulled right by the clamp as the note's reach shrank, which moved the
+    /// tick under a still pointer and the note further right: jumps of a bar
+    /// at a time. Clip pane only.
+    pub(super) fn hold_clip_view_in_range(&mut self) {
+        self.widen_clip_drag_span(0);
+    }
+
+    /// Widens the kept drag span to the clip view and `step` ticks past it
+    /// (`widened_drag_span`). Clip pane only.
+    fn widen_clip_drag_span(&mut self, step: i32) {
+        let (view_start, view_end) = self.clip_view_ticks();
+        let view = (view_start.floor() as i32, view_end.ceil() as i32);
+        self.render.clip_drag_span =
+            Some(widened_drag_span(self.render.clip_drag_span, view, step));
+    }
+}
+
 /// The clip view's drag span (`RenderState::clip_drag_span`) widened so the
 /// view `(view_start, view_end)` can scroll `step` ticks (positive toward
 /// the start), when the scroll range would stop it: the view and the step
-/// taken into `span`. Before tick 0 too:
+/// taken into `span` (with a `step` of 0, the view alone: a press holding
+/// it, `hold_clip_view_in_range`). Before tick 0 too:
 /// a note drag reads the pointer unfloored (`screen_x_to_any_tick`), so the
 /// left edge carries a note as far as the right one does.
 fn widened_drag_span(
@@ -462,6 +482,18 @@ mod tests {
         assert_eq!(
             widened_drag_span(Some((3000, 5800)), view, -100),
             (1920, 5860)
+        );
+    }
+
+    #[test]
+    fn a_press_holds_the_view_it_found_in_the_drag_span() {
+        // A note drag's press (`hold_clip_view_in_range`): the view joins
+        // the span as it is, so the range can't shrink under it.
+        let view = (-38_400, -34_560);
+        assert_eq!(widened_drag_span(None, view, 0), view);
+        assert_eq!(
+            widened_drag_span(Some((-36_000, 9600)), view, 0),
+            (-38_400, 9600)
         );
     }
 

@@ -308,6 +308,7 @@ impl Display {
             })
             .collect();
         let drag_id = self.gesture.take_drag_id();
+        self.hold_clip_view_in_range();
 
         self.gesture.note_hover = None;
         self.gesture.note_drag = Some(NoteMouseDrag {
