@@ -1368,6 +1368,21 @@ pub(super) struct BrowserPress {
     pub(super) dragging: bool,
 }
 
+impl BrowserPress {
+    /// What a press on `item` at `origin` leaves held: a drag about to start,
+    /// on a draggable row. `None` for a double-click (`double`), which has
+    /// acted on the row: loading a plugin can block the thread for seconds
+    /// with the button still down, and a drag left held would then start from
+    /// the pointer's move meanwhile and drop the plugin on a second track.
+    fn on_row(item: &BrowserItem, origin: (f32, f32), double: bool) -> Option<Self> {
+        (!double && item.is_draggable()).then(|| Self {
+            item: item.clone(),
+            origin,
+            dragging: false,
+        })
+    }
+}
+
 impl Display {
     /// The panel's width this frame: its [`width`](BrowserPanel::width)
     /// while shown, else `0`.
@@ -1848,13 +1863,7 @@ impl Display {
         let disclosure_x = f32::from(depth) * BROWSER_INDENT_X;
         let on_disclosure = (disclosure_x..disclosure_x + BROWSER_DISCLOSURE_W)
             .contains(&(x + self.browser_width()));
-        if !double && item.is_draggable() {
-            self.browser.press = Some(BrowserPress {
-                item: item.clone(),
-                origin: (x, y),
-                dragging: false,
-            });
-        }
+        self.browser.press = BrowserPress::on_row(&item, (x, y), double);
         let tree = &mut self.browser.tree;
         tree.select(item.clone());
         if tree.item_expanded(&item).is_some() {
@@ -2662,6 +2671,20 @@ mod tests {
         assert!(BrowserItem::Clip("riff".to_owned()).is_draggable());
         assert!(BrowserItem::Plugin(plugin("Diva", "CLAP")).is_draggable());
         assert!(!BrowserItem::FailedPlugin(failed("FM8")).is_draggable());
+    }
+
+    /// Regression: a double-click's second press stayed held through a slow
+    /// plugin load, and the pointer's move meanwhile dragged the plugin onto
+    /// a second track.
+    #[test]
+    fn a_double_click_leaves_no_drag_held() {
+        let diva = BrowserItem::Plugin(plugin("Diva", "CLAP"));
+        let press = BrowserPress::on_row(&diva, (-10.0, 20.0), false);
+        assert!(press.is_some_and(|press| press.item == diva && !press.dragging));
+        for item in [diva, BrowserItem::Clip("riff".to_owned())] {
+            assert!(BrowserPress::on_row(&item, (-10.0, 20.0), true).is_none());
+        }
+        assert!(BrowserPress::on_row(&plugins(), (-10.0, 20.0), false).is_none());
     }
 
     #[test]

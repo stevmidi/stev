@@ -23,6 +23,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Fixed
+
+- Double-clicking a plugin in the browser could also put it on a second track,
+  replacing the plugin there: with one slow to load (Omnisphere), moving the
+  pointer over the tracks meanwhile counted as dragging it onto them.
+
 ## [0.23.0] - 2026-12-18
 
 ### Added
