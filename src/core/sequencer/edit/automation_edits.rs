@@ -9,7 +9,7 @@
 //!   holds a [`RideLanding`].
 //! - [`ClearAutomationSpanEdit`]: the `Delete` of a knob's lane.
 
-use crate::core::sequencer::capture::{MarqueeRefusal, PassFraming, RidePasses, TakenRide};
+use crate::core::sequencer::capture::{MarqueeRefusal, RidePasses, TakenRide};
 use crate::models::automation::Automation;
 use crate::models::knobs::PluginParam;
 
@@ -92,6 +92,12 @@ impl Sequencer {
         for (track, automation) in self.tracks_mut().iter_mut().zip(before) {
             track.set_automation(automation.clone());
         }
+    }
+
+    /// Whether the edit that returned `before` moved any automation.
+    pub(super) fn automation_moved_from(&self, before: &[Automation]) -> bool {
+        let mut pairs = self.tracks().iter().zip(before);
+        pairs.any(|(track, before)| !track.automation().is_same(before))
     }
 
     /// Whether any track has a knob move at or after `tick`: whether an edit
@@ -224,8 +230,7 @@ impl LandRideEdit {
     /// none. The caller has checked this is the newest undo step.
     pub(crate) fn step_pass(&self, step: PassStep) -> Result<(PassStepEdit, String), PassRefusal> {
         let (kept, index) = self.passes.step(step)?;
-        let pass = kept.grid.ride_pass(&kept.ride, kept.pass(index));
-        let swap = self.landing.step(&kept.ride, pass);
+        let swap = self.landing.step(&kept.ride, kept.ride_pass(index));
         Ok((PassStepEdit::of_ride(swap, index), kept.label(index)))
     }
 

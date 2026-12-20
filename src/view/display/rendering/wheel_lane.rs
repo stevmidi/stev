@@ -20,7 +20,7 @@ use super::piano_keys::NoteAreaGeom;
 use super::*;
 use crate::core::midi::message::{Controller, PITCH_BEND_CENTRE};
 use crate::metadata::clip_view::{ControllerMove, PARAM_LANE_MAX};
-use crate::models::automation::AutomationMove;
+use crate::models::automation::{AutomationMove, span_of};
 
 impl Display {
     /// Space above and below a wheel's curve inside the lane, so its
@@ -128,7 +128,7 @@ impl Display {
     /// Whether the selected track has moves of knob `knob`'s parameter,
     /// anywhere along it.
     pub(super) fn knob_is_automated(&self, knob: usize) -> bool {
-        self.knob_controller(knob)
+        self.knob_plugin_param(knob)
             .zip(self.knobs_track())
             .is_some_and(|(param, track_idx)| self.tracks[track_idx].automation.has_moves(param))
     }
@@ -309,9 +309,8 @@ fn moves_in_lane(
     first: i32,
     last: i32,
 ) -> Vec<ControllerMove> {
-    let from = moves.partition_point(|&(tick, _)| tick < first + offset);
-    let to = moves.partition_point(|&(tick, _)| tick <= last + offset);
-    moves[from.saturating_sub(1)..(to + 1).min(moves.len())]
+    let shown = span_of(moves, first + offset, last + offset + 1);
+    moves[shown.start.saturating_sub(1)..(shown.end + 1).min(moves.len())]
         .iter()
         .map(|&(tick, value)| {
             let scaled = (value * f64::from(PARAM_LANE_MAX)).round();

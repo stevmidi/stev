@@ -28,8 +28,9 @@ pub(crate) type AutomationMove = (i32, f64);
 struct Curve {
     /// The parameter.
     param: PluginParam,
-    /// Its moves.
-    moves: Vec<AutomationMove>,
+    /// Its moves, shared on their own so an edit of one parameter copies
+    /// only that one's.
+    moves: Arc<Vec<AutomationMove>>,
 }
 
 /// A track's automation. See the module docs.
@@ -81,9 +82,7 @@ impl Automation {
 
     /// The move in force at `tick`: `param`'s last one at or before it.
     pub(crate) fn in_force(&self, param: PluginParam, tick: i32) -> Option<AutomationMove> {
-        let moves = self.moves(param);
-        let after = moves.partition_point(|&(at, _)| at <= tick);
-        after.checked_sub(1).map(|last| moves[last])
+        move_in_force(self.moves(param), tick)
     }
 
     /// Whether `other` is this very automation: the same shared curves, or
@@ -221,11 +220,11 @@ impl Automation {
             .unwrap_or_else(|| {
                 curves.push(Curve {
                     param,
-                    moves: Vec::new(),
+                    moves: Arc::default(),
                 });
                 curves.len() - 1
             });
-        edit(&mut curves[at].moves);
+        edit(Arc::make_mut(&mut curves[at].moves));
         if curves[at].moves.is_empty() {
             curves.remove(at);
         }
@@ -235,10 +234,16 @@ impl Automation {
     fn edit_every_curve(&mut self, edit: impl Fn(&mut Vec<AutomationMove>)) {
         let curves = Arc::make_mut(&mut self.curves);
         for curve in curves.iter_mut() {
-            edit(&mut curve.moves);
+            edit(Arc::make_mut(&mut curve.moves));
         }
         curves.retain(|curve| !curve.moves.is_empty());
     }
+}
+
+/// The last of `moves` at or before `tick`.
+pub(crate) fn move_in_force(moves: &[AutomationMove], tick: i32) -> Option<AutomationMove> {
+    let after = moves.partition_point(|&(at, _)| at <= tick);
+    after.checked_sub(1).map(|last| moves[last])
 }
 
 /// The indices of `moves` in `start..end`.
@@ -321,6 +326,18 @@ mod tests {
         assert_eq!(automation.in_force(CUTOFF, 120), Some((0, 0.1)));
         automation.remove_span(CUTOFF, 0, 201);
         assert!(!automation.has_moves(CUTOFF));
+    }
+
+    /// Undo, the view and the fingerprint hold the automation from before an
+    /// edit, so every edit copies what it writes: one parameter's moves, not
+    /// the track's.
+    #[test]
+    fn an_edit_of_one_parameter_leaves_the_others_shared() {
+        let before = Automation::from_saved([(CUTOFF, vec![(0, 0.1)]), (DRIVE, vec![(0, 0.2)])]);
+        let mut edited = before.clone();
+        edited.replace(CUTOFF, 0, 10, &[(5, 0.9)]);
+        assert_ne!(edited.moves(CUTOFF), before.moves(CUTOFF));
+        assert!(std::ptr::eq(edited.moves(DRIVE), before.moves(DRIVE)));
     }
 
     /// Nothing to change writes nothing, so shared curves stay shared.

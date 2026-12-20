@@ -557,11 +557,11 @@ impl Display {
 
     /// The parameter knob `knob` of the selected track drives, if any.
     pub(super) fn knob_param(&self, knob: usize) -> Option<ParamId> {
-        self.knob_controller(knob).map(|param| param.id)
+        self.knob_plugin_param(knob).map(|param| param.id)
     }
 
-    /// That parameter as clips know it, with its plugin.
-    pub(super) fn knob_controller(&self, knob: usize) -> Option<PluginParam> {
+    /// That parameter with its plugin, as the track's automation knows it.
+    pub(super) fn knob_plugin_param(&self, knob: usize) -> Option<PluginParam> {
         *self.tracks[self.knobs_track()?].knob_params.get(knob)?
     }
 

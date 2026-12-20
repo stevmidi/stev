@@ -108,11 +108,6 @@ impl Controller {
         }
     }
 
-    /// [`rest`](Self::rest) as the `f64` a value in force is.
-    pub(crate) fn rest_value(self) -> Option<f64> {
-        self.rest().map(f64::from)
-    }
-
     /// The channel-0 message that puts the controller at `value` — the
     /// caller rewrites the channel for its output, as for any clip event.
     pub(crate) fn message(self, value: u16) -> Vec<u8> {

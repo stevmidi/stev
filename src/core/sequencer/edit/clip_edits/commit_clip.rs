@@ -80,10 +80,7 @@ impl CommitClipEdit {
     ) -> Option<Self> {
         let (track_idx, clip, grid) = sequencer.build_committed_capture(marquee)?;
         let taken = sequencer.taken_ride();
-        let pass = grid.map(|grid| {
-            let last = grid.last_pass(&sequencer.capture_clip, &taken);
-            grid.ride_pass(&taken, last)
-        });
+        let pass = grid.map(|grid| grid.last_ride_pass(&sequencer.capture_clip, &taken));
         Some(Self {
             track_idx,
             clip,
@@ -178,13 +175,11 @@ impl CommitClipEdit {
             .ok_or(PassRefusal::NoRunningTake)?;
         let mut framed = kept.grid.frame(kept.buffer.clone(), kept.pass(index));
         framed.detect_and_store_swing();
-        let ride_pass = kept.grid.ride_pass(&kept.ride, kept.pass(index));
         let automation = self
             .ride
             .as_ref()
-            .map(|ride| ride.step(&kept.ride, ride_pass));
-        let take = Vec::new();
-        let edit = PassStepEdit::new(self.track_idx, clip, &framed, automation, index, take);
+            .map(|ride| ride.step(&kept.ride, kept.ride_pass(index)));
+        let edit = PassStepEdit::new(self.track_idx, clip, &framed, automation, index, Vec::new());
         Ok((edit, kept.label(index)))
     }
 

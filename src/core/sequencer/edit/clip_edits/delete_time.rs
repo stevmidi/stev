@@ -131,9 +131,9 @@ impl DeleteTimeEdit {
         let markers_moved = *sequencer.markers() != markers_before;
         self.markers_before = Some(markers_before);
         let start = self.start;
-        let automation_moved = sequencer.any_automation_at_or_after(start);
         self.automation_before =
             sequencer.edit_all_automation(|automation| automation.delete_time(start, end));
+        let automation_moved = sequencer.automation_moved_from(&self.automation_before);
 
         if shifted.is_empty()
             && carve_added.is_empty()

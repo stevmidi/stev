@@ -27,9 +27,10 @@ impl EventHandlers {
     /// (`archive/470-marquee-capture.md`), frames a new clip instead of the loop or
     /// punches in a running insert. Knob moves of the same pass land on the
     /// track in the same step, and running with nothing for a clip they land
-    /// alone (`LandRideEdit`, `730-track-automation.md` decisions 8–9). It is refused with a footer line when it
-    /// can't, otherwise the footer names the span captured or punched in. It
-    /// is never cleared: the view keeps it.
+    /// alone (`LandRideEdit`, `730-track-automation.md` decisions 8–9). A
+    /// frame that can't be used is refused with a footer line, otherwise the
+    /// footer names the span captured or punched in. It is never cleared:
+    /// the view keeps it.
     pub(super) fn commit_workflow(
         &self,
         sequencer: &mut Sequencer,
@@ -49,12 +50,9 @@ impl EventHandlers {
             // With knob moves alone, a marquee that misses the clip lands
             // nothing in it.
             (true, true) if matches!(framing, CaptureFraming::KnobMoves { .. }) => None,
-            (true, true) => InsertCaptureEdit::from_running_capture(
-                sequencer,
-                framing.punch_in(),
-                framing.marquee(),
-            )
-            .map(SequencerEdit::from),
+            (true, true) => {
+                InsertCaptureEdit::from_running_capture(sequencer, framing).map(SequencerEdit::from)
+            }
             (true, false) => {
                 if self.view_state() == ViewState::Arranger {
                     sequencer.sync_selected_clip_cursor_with_arranger();
@@ -71,18 +69,19 @@ impl EventHandlers {
                     .map(SequencerEdit::from)
             }
         };
-        let (edit, ride_alone) = match edit {
+        let edit = match edit {
             None if running => {
                 match LandRideEdit::from_running_capture(sequencer, framing.marquee()) {
-                    Ok(ride) => (ride.map(SequencerEdit::from), true),
+                    Ok(ride) => ride.map(SequencerEdit::from),
                     Err(refusal) => {
                         self.send_status_ui_event(refusal.message(sequencer.meter()));
                         return;
                     }
                 }
             }
-            edit => (edit, false),
+            edit => edit,
         };
+        let ride_alone = matches!(edit, Some(SequencerEdit::LandRide(_)));
         if !self.record_edit(sequencer, undo_record, edit) {
             return;
         }

@@ -104,6 +104,13 @@ impl<G> KeptPasses<G> {
     }
 }
 
+impl<G: PassFraming> KeptPasses<G> {
+    /// The pass of the ride heard over the one at `index`.
+    pub(super) fn ride_pass(&self, index: usize) -> usize {
+        self.grid.ride_pass(&self.ride, self.pass(index))
+    }
+}
+
 impl<G: PassFraming + Copy> Passes<G> {
     /// The passes of a running take framed on `grid`, `None` when it didn't
     /// loop, with the knob moves `ride`.
@@ -148,10 +155,11 @@ impl<G: PassFraming + Copy> Passes<G> {
     }
 
     /// The edit recorded on top of the commit whose take is in clip
-    /// `clip_id` (`None` for knob moves alone): `step` when it is a pass step. A step of this take moves
-    /// the pass shown (decision 4) and returns it, for the commit to take
-    /// in; anything else drops the kept buffer, since `,`/`.` can't reach
-    /// the commit again (decision 6), and returns `None`.
+    /// `clip_id` (`None` for knob moves alone): `step` when it is a pass
+    /// step. A step of this take moves the pass shown (decision 4) and
+    /// returns it, for the commit to take in; anything else drops the kept
+    /// buffer, since `,`/`.` can't reach the commit again (decision 6), and
+    /// returns `None`.
     pub(super) fn absorb<'a>(
         &mut self,
         step: Option<&'a PassStepEdit>,
@@ -241,9 +249,9 @@ impl ClipStep {
 /// (`archive/540-earlier-pass.md`). Only the clip's events and swing change, through
 /// [`Sequencer::edit_clip_events`], so the old pass's sounding notes are
 /// released, and the track's automation with the pass's knob moves
-/// (`730-track-automation.md` decision 16). Built by the commit it steps, it merges into it
-/// (`SequencerEdit::merge`); its own undo, for a step that stays on its own,
-/// puts back what was there before.
+/// (`730-track-automation.md` decision 16). Built by the commit it steps, it
+/// merges into it (`SequencerEdit::merge`); its own undo, for a step that
+/// stays on its own, puts back what was there before.
 pub(crate) struct PassStepEdit {
     /// The clip's step; `None` for knob moves alone.
     clip: Option<ClipStep>,
@@ -317,11 +325,7 @@ impl PassStepEdit {
         if let Some(swap) = &self.automation {
             swap.apply(sequencer);
         }
-        self.clip
-            .as_ref()
-            .map_or(EditResult::AutomationChanged, |step| {
-                step.swap_in(sequencer, &step.pass)
-            })
+        self.swap_clip(sequencer, |step| &step.pass)
     }
 
     /// Puts back what was there before.
@@ -329,10 +333,19 @@ impl PassStepEdit {
         if let Some(swap) = &self.automation {
             swap.revert(sequencer);
         }
+        self.swap_clip(sequencer, |step| &step.before)
+    }
+
+    /// Puts the content `of` picks in the clip, when there is one.
+    fn swap_clip(
+        &self,
+        sequencer: &mut Sequencer,
+        of: impl Fn(&ClipStep) -> &ClipContent,
+    ) -> EditResult {
         self.clip
             .as_ref()
             .map_or(EditResult::AutomationChanged, |step| {
-                step.swap_in(sequencer, &step.before)
+                step.swap_in(sequencer, of(step))
             })
     }
 }

@@ -2,8 +2,8 @@
 //! note was played in, and one pass framed as the running `/` frames it,
 //! into a new clip's content ([`PassGrid`]) or the events an insert lands in
 //! the lead clip ([`InsertGrid`]), and the stretch of the ride heard over it.
-//! Knob moves alone have their own ([`RidePasses`]). The `/` frames the last pass; `,`/`.`
-//! frame the earlier ones from the buffer the edit kept
+//! Knob moves alone have their own ([`RidePasses`]). The `/` frames the last
+//! pass; `,`/`.` frame the earlier ones from the buffer the edit kept
 //! (`archive/540-earlier-pass.md`).
 
 use std::iter;
@@ -28,6 +28,12 @@ pub(crate) trait PassFraming {
 
     /// The pass of `ride` heard over the grid's pass `pass`.
     fn ride_pass(&self, ride: &TakenRide, pass: i32) -> usize;
+
+    /// The pass of `ride` the running `/` lands: the one heard over
+    /// [`last_pass`](Self::last_pass).
+    fn last_ride_pass(&self, buffer: &Clip, ride: &TakenRide) -> usize {
+        self.ride_pass(ride, self.last_pass(buffer, ride))
+    }
 }
 
 /// The passes of knob moves alone, which no grid places: the ride keeps its

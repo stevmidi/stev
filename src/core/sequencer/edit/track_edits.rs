@@ -310,9 +310,10 @@ impl Sequencer {
 /// has already swapped the plugin by the time the edit is made; undo and redo
 /// have it swap back, from the live state it kept when the plugin went out
 /// (`EditResult::TrackOutputChanged`). A change of plugin — another one, or
-/// none — takes the knobs' assignments and the track's automation with it, since a parameter ID only means something to the
-/// plugin it came from (`archive/400-parameter-knobs.md` decision 8): undo brings
-/// them back. See `050-undo-redo.md` § Track output.
+/// none — takes the knobs' assignments and the track's automation with it,
+/// since a parameter ID only means something to the plugin it came from
+/// (`archive/400-parameter-knobs.md` decision 8): undo brings them back. See
+/// `050-undo-redo.md` § Track output.
 pub(crate) struct SetTrackOutputEdit {
     /// The track's position.
     track_idx: usize,

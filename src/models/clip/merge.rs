@@ -176,12 +176,12 @@ impl Clip {
 
         let mut edges: Vec<Event> = held
             .moved()
-            .filter(|&(controller, value)| controller.rest_value() != Some(value))
+            .filter(|&(controller, value)| controller.rest() != Some(value))
             .map(|(controller, value)| Event::controller_move_at(start_tick, controller, value, 0))
             .collect();
         edges.extend(Controller::RESTING.into_iter().filter_map(|resting| {
             let rest = resting.rest()?;
-            (at_end.get(resting) != Some(f64::from(rest)))
+            (at_end.get(resting) != Some(rest))
                 .then(|| Event::new(end_tick, 0, resting.message(rest)))
         }));
         edges

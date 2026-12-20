@@ -111,7 +111,7 @@ impl ClipView {
         let mut controller_moves = ControllerMoves::default();
         for event in clip.events().iter().filter(|event| !event.is_muted()) {
             if let Some((controller, value)) = event.controller_move() {
-                controller_moves.push(controller, event.tick(), value as u16);
+                controller_moves.push(controller, event.tick(), value);
             }
         }
 

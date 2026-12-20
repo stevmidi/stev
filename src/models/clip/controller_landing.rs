@@ -47,7 +47,7 @@ impl Clip {
             .into_iter()
             .filter_map(|resting| {
                 let (event, value) = self.last_move_before(resting, tick)?;
-                (Some(value) != resting.rest_value() && !self.has_move_at(resting, tick))
+                (Some(value) != resting.rest() && !self.has_move_at(resting, tick))
                     .then(|| event.copy_at(tick))
             })
             .collect()
@@ -93,7 +93,7 @@ impl Clip {
         controllers.sort();
         controllers.dedup();
         for controller in controllers {
-            let moves: Vec<(&Event, f64)> = take
+            let moves: Vec<(&Event, u16)> = take
                 .iter()
                 .filter(|event| event.tick() < wheel_end)
                 .filter_map(|event| Some((event, move_value(event, controller)?)))
@@ -163,10 +163,7 @@ impl Clip {
         let before = self
             .last_move_before(controller, start)
             .map(|(event, value)| (event.midi_channel().unwrap_or(0), value));
-        let held = controller
-            .rest()
-            .map(f64::from)
-            .or(before.map(|(_, value)| value));
+        let held = controller.rest().or(before.map(|(_, value)| value));
         let set_at_start = before.zip(held).filter(|&((_, value), held)| value != held);
         let extent_end = self.event_extent().1;
         let mut changed =
@@ -195,13 +192,13 @@ impl Clip {
         &mut self,
         controller: Controller,
         span: Range<i32>,
-        span_last: Option<f64>,
+        span_last: Option<u16>,
         channel: Option<u8>,
         hand_back_before: i32,
     ) -> bool {
         let end = span.end;
         let old = self.last_move_before(controller, end);
-        let old_value = old.map(|(_, value)| value).or(controller.rest_value());
+        let old_value = old.map(|(_, value)| value).or(controller.rest());
         let channel = channel
             .or_else(|| old.and_then(|(event, _)| event.midi_channel()))
             .unwrap_or(0);
@@ -220,7 +217,7 @@ impl Clip {
 
     /// Adds a move of `controller` to `value` on `channel` at event tick
     /// `tick`, unsorted.
-    fn add_controller_move(&mut self, controller: Controller, value: f64, channel: u8, tick: i32) {
+    fn add_controller_move(&mut self, controller: Controller, value: u16, channel: u8, tick: i32) {
         self.add_event(Event::controller_move_at(tick, controller, value, channel));
     }
 
@@ -242,7 +239,7 @@ impl Clip {
 
     /// `controller`'s last unmuted move before event tick `tick` and the
     /// value it moved to — the value in force there, with its channel.
-    fn last_move_before(&self, controller: Controller, tick: i32) -> Option<(&Event, f64)> {
+    fn last_move_before(&self, controller: Controller, tick: i32) -> Option<(&Event, u16)> {
         self.events
             .iter()
             .take_while(|event| event.tick() < tick)
@@ -269,7 +266,7 @@ impl Clip {
 
 /// The value `event` moves `controller` to, muted or not; `None` when it
 /// moves something else.
-fn move_value(event: &Event, controller: Controller) -> Option<f64> {
+fn move_value(event: &Event, controller: Controller) -> Option<u16> {
     event
         .controller_move()
         .and_then(|(moved, value)| (moved == controller).then_some(value))

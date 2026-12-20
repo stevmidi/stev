@@ -25,7 +25,7 @@ use crate::models::{
     event::{Event, EventType},
 };
 
-use super::super::capture::{InsertGrid, PassFraming};
+use super::super::capture::{CaptureFraming, InsertGrid, PassFraming};
 use super::super::{CaptureInsert, Sequencer};
 use super::automation_edits::RideLanding;
 use super::pass_steps::{PassRefusal, PassStep, PassStepEdit, Passes};
@@ -75,24 +75,20 @@ pub(crate) struct InsertCaptureEdit {
 }
 
 impl InsertCaptureEdit {
-    /// The running `/` with a lead clip, punched in over `punch_in` when a
-    /// marquee frames it ([`Sequencer::build_running_capture_insert`]), the
-    /// knob moves of the same pass inside `ridden_in`, that marquee uncut.
-    /// `None` when nothing would land in the clip, so nothing enters the
-    /// record.
+    /// The running `/` with a lead clip, punched in when `framing` holds a
+    /// marquee ([`Sequencer::build_running_capture_insert`]), the knob moves
+    /// of the same pass landing inside that marquee uncut. `None` when
+    /// nothing would land in the clip, so nothing enters the record.
     pub(crate) fn from_running_capture(
         sequencer: &Sequencer,
-        punch_in: Option<(i32, i32)>,
-        ridden_in: Option<(i32, i32)>,
+        framing: CaptureFraming,
     ) -> Option<Self> {
         let ride = sequencer.taken_ride();
-        let (insert, grid) = sequencer.build_running_capture_insert(punch_in, &ride)?;
+        let (insert, grid) = sequencer.build_running_capture_insert(framing.punch_in(), &ride)?;
         let grid = grid.loops().then_some(grid);
-        let pass = grid.map(|grid| {
-            let last = grid.last_pass(&sequencer.capture_clip, &ride);
-            grid.ride_pass(&ride, last)
-        });
-        let landing = RideLanding::new(sequencer, insert.track_idx, &ride, pass, ridden_in);
+        let pass = grid.map(|grid| grid.last_ride_pass(&sequencer.capture_clip, &ride));
+        let marquee = framing.marquee();
+        let landing = RideLanding::new(sequencer, insert.track_idx, &ride, pass, marquee);
         Self::consuming(sequencer, insert, landing, Passes::running(grid, ride))
     }
 
@@ -203,11 +199,10 @@ impl InsertCaptureEdit {
         stepped.restore_shared_events(Arc::clone(pre_events));
         stepped.restore_event_selection(&clip.selected_event_ids());
         stepped.land_take(&events, kept.grid.wheel_end());
-        let ride_pass = kept.grid.ride_pass(&kept.ride, kept.pass(index));
         let automation = self
             .ride
             .as_ref()
-            .map(|ride| ride.step(&kept.ride, ride_pass));
+            .map(|ride| ride.step(&kept.ride, kept.ride_pass(index)));
         let track_idx = self.state.track_idx;
         let edit = PassStepEdit::new(track_idx, clip, &stepped, automation, index, events);
         Ok((edit, kept.label(index)))

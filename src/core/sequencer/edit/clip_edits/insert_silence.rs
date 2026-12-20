@@ -112,10 +112,10 @@ impl InsertSilenceEdit {
         let markers_moved = sequencer
             .markers_mut()
             .insert_time(insert_tick, self.amount);
-        let automation_moved = sequencer.any_automation_at_or_after(insert_tick);
         let amount = self.amount;
         self.automation_before =
             sequencer.edit_all_automation(|automation| automation.insert_time(insert_tick, amount));
+        let automation_moved = sequencer.automation_moved_from(&self.automation_before);
 
         if shifted.is_empty()
             && split_added.is_empty()

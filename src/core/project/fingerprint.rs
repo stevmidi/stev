@@ -61,6 +61,37 @@ impl FingerprintCache {
     }
 }
 
+/// One kind of shared list's hashes during a fingerprint: the last one's to
+/// reuse, and this one's to keep, which drops those no longer in the project.
+struct Hashes<T> {
+    /// The last fingerprint's, by address.
+    last: HashMap<usize, (T, u64)>,
+    /// This one's.
+    next: HashMap<usize, (T, u64)>,
+}
+
+impl<T: Clone> Hashes<T> {
+    /// Takes the last fingerprint's hashes out of `cache`.
+    fn after(cache: &RefCell<HashMap<usize, (T, u64)>>) -> Self {
+        let last = cache.take();
+        Self {
+            next: HashMap::with_capacity(last.len()),
+            last,
+        }
+    }
+
+    /// The hash of `list` at `address`: the last fingerprint's when it is
+    /// still there, else from `hash`.
+    fn hash(&mut self, address: usize, list: &T, hash: impl Fn(&T) -> u64) -> u64 {
+        let last = &self.last;
+        let hashed = self.next.entry(address).or_insert_with(|| {
+            let known = last.get(&address).map(|&(_, hash)| hash);
+            (list.clone(), known.unwrap_or_else(|| hash(list)))
+        });
+        hashed.1
+    }
+}
+
 /// Where `events` live: the cache's key.
 fn address(events: &Arc<Vec<Event>>) -> usize {
     Arc::as_ptr(events).addr()
@@ -86,36 +117,15 @@ fn address(events: &Arc<Vec<Event>>) -> usize {
 /// Stable within one run only — never persisted.
 pub(crate) fn fingerprint(sequencer: &Sequencer) -> u64 {
     let cache = sequencer.fingerprint_cache();
-    let last = cache.hashes.take();
-    let last_automation = cache.automation.take();
-    let mut next = HashMap::with_capacity(last.len());
-    let mut next_automation = HashMap::with_capacity(last_automation.len());
+    let mut events_hashes = Hashes::after(&cache.hashes);
+    let mut automation_hashes = Hashes::after(&cache.automation);
     let hash = hash_project(
         sequencer,
-        |events| {
-            next.entry(address(events))
-                .or_insert_with(|| {
-                    let hash = last
-                        .get(&address(events))
-                        .map_or_else(|| hash_events(events), |(_, hash)| *hash);
-                    (Arc::clone(events), hash)
-                })
-                .1
-        },
-        |automation| {
-            next_automation
-                .entry(automation.address())
-                .or_insert_with(|| {
-                    let hash = last_automation
-                        .get(&automation.address())
-                        .map_or_else(|| hash_automation(automation), |(_, hash)| *hash);
-                    (automation.clone(), hash)
-                })
-                .1
-        },
+        |events| events_hashes.hash(address(events), events, |events| hash_events(events)),
+        |automation| automation_hashes.hash(automation.address(), automation, hash_automation),
     );
-    cache.hashes.replace(next);
-    cache.automation.replace(next_automation);
+    cache.hashes.replace(events_hashes.next);
+    cache.automation.replace(automation_hashes.next);
     hash
 }
 

@@ -4,10 +4,10 @@
 //! keyboard, a press-drag there marks a span of the shown controller, `⌘A`
 //! marks the whole curve, `Delete` clears the span — a wheel back to rest
 //! (the pedal up, `InputEvent::ClearControllerSpan`), a knob's moves removed
-//! from the track (`InputEvent::ClearAutomationSpan`) — `Esc` drops the span and then the focus. A note command takes the
-//! keyboard back to the notes and acts there
-//! ([`Action::leaves_wheel_lane`]). See `archive/380-wheel-lane.md` decisions 14–19
-//! and `archive/390-knob-panel.md` decisions 11 and 13.
+//! from the track (`InputEvent::ClearAutomationSpan`) — `Esc` drops the span
+//! and then the focus. A note command takes the keyboard back to the notes and
+//! acts there ([`Action::leaves_wheel_lane`]). See `archive/380-wheel-lane.md`
+//! decisions 14–19 and `archive/390-knob-panel.md` decisions 11 and 13.
 
 use egui::Key;
 
@@ -71,7 +71,7 @@ impl Display {
     /// parameter on the selected track — `None` for velocity.
     pub(in crate::view::display) fn clip_lane_curve(&self) -> Option<LaneCurve> {
         match self.shown_clip_lane() {
-            ClipLane::Knob(knob) => self.knob_controller(knob).map(LaneCurve::Param),
+            ClipLane::Knob(knob) => self.knob_plugin_param(knob).map(LaneCurve::Param),
             lane => lane.controller().map(LaneCurve::Controller),
         }
     }

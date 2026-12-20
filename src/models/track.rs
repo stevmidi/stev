@@ -464,11 +464,11 @@ impl Track {
 
     /// Chases `target` — the values in force where playback lands — on the
     /// controllers with a rest: the two wheels and the sustain pedal
-    /// ([`Controller::RESTING`](crate::core::midi::message::Controller::RESTING)). Any other CC in a clip (pasted, imported,
-    /// a CC knob's from an older project) plays as it comes and is never
-    /// chased: with no rest to return to, a stop could never let go of it.
-    /// The pedal can be chased because a stop lifts it after releasing the
-    /// notes, and a jump lifts it before the chase presses it again
+    /// (`Controller::RESTING`). Any other CC in a clip (pasted, imported, a CC
+    /// knob's from an older project) plays as it comes and is never chased:
+    /// with no rest to return to, a stop could never let go of it. The pedal
+    /// can be chased because a stop lifts it after releasing the notes, and a
+    /// jump lifts it before the chase presses it again
     /// ([`jump_controllers`](Self::jump_controllers)).
     fn chase_controllers(&mut self, target: &ControllerValues) {
         self.controllers.chase(target);
@@ -732,9 +732,9 @@ impl Track {
 
     /// Pops one staged event: note-offs queued from a clip that was muted,
     /// removed, or reached its own region end mid-playback go first, then
-    /// the due controller values (a seek's chase), then the chased note-ons queued when playback arrived at a clip whose
-    /// content has a note already "in flight" at its start. `None` once
-    /// nothing is staged.
+    /// the due controller values (a seek's chase), then the chased note-ons
+    /// queued when playback arrived at a clip whose content has a note already
+    /// "in flight" at its start. `None` once nothing is staged.
     fn drain_pending(&mut self) -> Option<Event> {
         if let Some(off) = self.pending_note_offs.pop() {
             return Some(off);

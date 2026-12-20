@@ -16,7 +16,7 @@
 
 use uuid::Uuid;
 
-use crate::models::automation::{Automation, AutomationMove};
+use crate::models::automation::{Automation, AutomationMove, move_in_force};
 use crate::models::knobs::{KnobParams, PluginParam, knob_holding};
 
 /// A stretch playback ran through without a jump: one pass of the loop, the
@@ -46,25 +46,44 @@ struct Grip {
 }
 
 impl Grip {
+    /// The hand takes the knob on `param` of track `track_id`, standing at
+    /// `value` if known, at take tick `start`.
+    fn begin(track_id: Uuid, param: PluginParam, value: Option<f64>, start: i32) -> Self {
+        let mut grip = Self {
+            track_id,
+            param,
+            start,
+            end: None,
+            moves: Vec::new(),
+        };
+        if let Some(value) = value {
+            grip.push(start, value);
+        }
+        grip
+    }
+
+    /// The take tick of its last move, its start without one.
+    fn last_tick(&self) -> i32 {
+        self.moves.last().map_or(self.start, |&(tick, _)| tick)
+    }
+
     /// Puts the knob at `value` at take tick `at`.
     fn push(&mut self, at: i32, value: f64) {
         if value.is_finite() {
-            let last = self.moves.last().map_or(self.start, |&(tick, _)| tick);
-            self.moves.push((at.max(last), value.clamp(0.0, 1.0)));
+            self.moves
+                .push((at.max(self.last_tick()), value.clamp(0.0, 1.0)));
         }
     }
 
     /// Where the hand let go, exclusive: past its last move, so a turn over
     /// within a tick still has one. `now` while it holds on.
     fn end_by(&self, now: i32) -> i32 {
-        let last = self.moves.last().map_or(self.start, |&(tick, _)| tick);
-        self.end.unwrap_or(now).max(last + 1)
+        self.end.unwrap_or(now).max(self.last_tick() + 1)
     }
 
     /// The value the hand had it at by take tick `at`.
     fn value_at(&self, at: i32) -> Option<f64> {
-        let after = self.moves.partition_point(|&(tick, _)| tick <= at);
-        after.checked_sub(1).map(|last| self.moves[last].1)
+        move_in_force(&self.moves, at).map(|(_, value)| value)
     }
 
     /// Whether the knob was turned, not only held where it stood.
@@ -109,20 +128,11 @@ impl Ride {
     pub(in crate::core::sequencer) fn restart(&mut self, tick: i32) {
         self.passes = vec![HeardPass { from: 0, tick }];
         self.last_played = None;
-        self.grips.clear();
-        for held in &self.held {
-            let mut grip = Grip {
-                track_id: held.track_id,
-                param: held.param,
-                start: 0,
-                end: None,
-                moves: Vec::new(),
-            };
-            if let Some(value) = held.value {
-                grip.push(0, value);
-            }
-            self.grips.push(grip);
-        }
+        self.grips = self
+            .held
+            .iter()
+            .map(|held| Grip::begin(held.track_id, held.param, held.value, 0))
+            .collect();
     }
 
     /// Forgets the take, with the transport stopped: what the hand still
@@ -161,6 +171,12 @@ impl Ride {
         if self.passes.is_empty() {
             self.restart(playback);
         }
+        self.take_tick(playback)
+    }
+
+    /// The take tick of arrangement tick `playback` in the newest pass, 0
+    /// with none.
+    fn take_tick(&self, playback: i32) -> i32 {
         self.passes
             .last()
             .map_or(0, |pass| pass.from + (playback - pass.tick).max(0))
@@ -187,17 +203,7 @@ impl Ride {
             value,
         });
         if let Some(at) = at {
-            let mut grip = Grip {
-                track_id,
-                param,
-                start: at,
-                end: None,
-                moves: Vec::new(),
-            };
-            if let Some(value) = value {
-                grip.push(at, value);
-            }
-            self.grips.push(grip);
+            self.grips.push(Grip::begin(track_id, param, value, at));
         }
     }
 
@@ -251,10 +257,7 @@ impl Ride {
         automation: &Automation,
         playback: i32,
     ) -> TakenRide {
-        let now = self
-            .passes
-            .last()
-            .map_or(0, |pass| pass.from + (playback - pass.tick).max(0));
+        let now = self.take_tick(playback);
         let of = |param: PluginParam| {
             move |grip: &&Grip| grip.track_id == track_id && grip.param == param
         };

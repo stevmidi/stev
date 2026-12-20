@@ -1,6 +1,7 @@
 //! What a track's clip playback has done to the synth's performance
 //! controllers — pitch bend, the mod wheel (CC1) and the sustain pedal
-//! (CC64) — so that no discontinuity leaves one where the last message happened to put it.
+//! (CC64) — so that no discontinuity leaves one where the last message
+//! happened to put it.
 //!
 //! Notes have a release (a `NoteOff`); a controller has none, so a take that
 //! ends mid-bend would leave the synth detuned after a stop, a seek, a loop
@@ -25,21 +26,21 @@ use crate::models::event::Event;
 /// rest where nothing moved it, nothing for anything else nothing moved. A
 /// list, since a clip moves few controllers.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct ControllerValues(Vec<(Controller, f64)>);
+pub(crate) struct ControllerValues(Vec<(Controller, u16)>);
 
 impl ControllerValues {
     /// `controller`'s value in force: its last move, else its rest — `None`
     /// for one without a rest that nothing moved.
-    pub(crate) fn get(&self, controller: Controller) -> Option<f64> {
+    pub(crate) fn get(&self, controller: Controller) -> Option<u16> {
         self.0
             .binary_search_by_key(&controller, |&(moved, _)| moved)
             .ok()
             .map(|at| self.0[at].1)
-            .or(controller.rest_value())
+            .or(controller.rest())
     }
 
     /// Puts `controller` at `value`.
-    pub(crate) fn set(&mut self, controller: Controller, value: f64) {
+    pub(crate) fn set(&mut self, controller: Controller, value: u16) {
         match self
             .0
             .binary_search_by_key(&controller, |&(moved, _)| moved)
@@ -51,7 +52,7 @@ impl ControllerValues {
 
     /// Forgets `controller`, returning the value it was put at: nothing for
     /// one nothing moved, whatever its rest.
-    fn remove(&mut self, controller: Controller) -> Option<f64> {
+    fn remove(&mut self, controller: Controller) -> Option<u16> {
         let at = self
             .0
             .binary_search_by_key(&controller, |&(moved, _)| moved)
@@ -70,14 +71,15 @@ impl ControllerValues {
     }
 
     /// Every controller something moved, with the value it moved to.
-    pub(crate) fn moved(&self) -> impl Iterator<Item = (Controller, f64)> + '_ {
+    pub(crate) fn moved(&self) -> impl Iterator<Item = (Controller, u16)> + '_ {
         self.0.iter().copied()
     }
 }
 
-/// A [`ControllerTracker::sent`] value the synth may not have heard — never
-/// equal to any value, itself included, so the next chase resends.
-const STALE: f64 = f64::NAN;
+/// A [`ControllerTracker::sent`] value the synth may not have heard: past
+/// what any controller reaches (pitch bend has 14 bits), so it differs from
+/// every value and the next chase resends.
+const STALE: u16 = u16::MAX;
 
 /// One track's controller bookkeeping. See the module docs.
 #[derive(Clone, Debug, Default)]
@@ -88,22 +90,22 @@ pub(crate) struct ControllerTracker {
     /// none (the synth is at rest, or where the player put it).
     sent: ControllerValues,
     /// The values to send at the next tick, in the order they go.
-    due: Vec<(Controller, f64)>,
+    due: Vec<(Controller, u16)>,
 }
 
 impl ControllerTracker {
     /// Records a clip move the track just played: `controller` is at
     /// `value` now.
-    pub(crate) fn observe(&mut self, controller: Controller, value: f64) {
+    pub(crate) fn observe(&mut self, controller: Controller, value: u16) {
         self.sent.set(controller, value);
     }
 
     /// Playback moved to where `target` is in force (a seek, a re-seek onto
     /// another clip or into a gap, the arrival at a clip's start): due is
     /// every wheel or pedal ([`Controller::RESTING`]) not already at its
-    /// value there, and nothing else. A wheel the track never sent counts as at rest, so a
-    /// plain note track sends nothing, and a wheel the player moved is only
-    /// taken over by a clip value.
+    /// value there, and nothing else. A wheel the track never sent counts as
+    /// at rest, so a plain note track sends nothing, and a wheel the player
+    /// moved is only taken over by a clip value.
     pub(crate) fn chase(&mut self, target: &ControllerValues) {
         self.due.clear();
         for controller in Controller::RESTING {
@@ -125,7 +127,7 @@ impl ControllerTracker {
     /// where playback lands down — and sends nothing where it lands up. A
     /// pedal last sent up isn't lifted: like any other controller, the chase
     /// resends that "up", which the dropped delay queue may have held. A
-    /// pedal the player holds ([`hand_over`](Self::hand_over)) isn't the
+    /// pedal the player holds ([`hand_to_player`](Self::hand_to_player)) isn't the
     /// track's to lift. Only the pedal: a wheel lifted to rest on every wrap
     /// would dip through centre.
     ///
@@ -138,8 +140,8 @@ impl ControllerTracker {
         let mut lifted = Vec::new();
         for (controller, sent) in &mut self.sent.0 {
             // `STALE` is never 0, so a pedal not known to be up lifts too.
-            if *controller == Controller::SUSTAIN && *sent != 0.0 {
-                *sent = 0.0;
+            if *controller == Controller::SUSTAIN && *sent != 0 {
+                *sent = 0;
                 lifted.push(controller.message(0));
             } else {
                 *sent = STALE;
@@ -149,9 +151,9 @@ impl ControllerTracker {
     }
 
     /// The next due controller and its value, taken off the due list —
-    /// recorded as sent once the caller [`observe`](Self::observe)s it. `None` when
-    /// nothing is due.
-    pub(crate) fn next_due(&mut self) -> Option<(Controller, f64)> {
+    /// recorded as sent once the caller [`observe`](Self::observe)s it. `None`
+    /// when nothing is due.
+    pub(crate) fn next_due(&mut self) -> Option<(Controller, u16)> {
         (!self.due.is_empty()).then(|| self.due.remove(0))
     }
 
@@ -171,20 +173,14 @@ impl ControllerTracker {
             .collect()
     }
 
-    /// The player moved `msg`'s controller live on this track
-    /// ([`hand_over`](Self::hand_over)). Anything but a controller message is
-    /// ignored.
+    /// The player moved `msg`'s controller live on this track: the synth now
+    /// sits where the player put it, not where a clip did, so a stop or a
+    /// jump leaves that wheel or pedal alone and a seek only moves it to a
+    /// clip value. Anything but a controller message is ignored.
     pub(crate) fn hand_to_player(&mut self, msg: &[u8]) {
         if let Some((controller, _)) = parse_controller(msg) {
-            self.hand_over(controller);
+            self.sent.remove(controller);
         }
-    }
-
-    /// The player moved `controller` on this track: the synth now sits where
-    /// the player put it, not where a clip did, so a stop or a jump leaves
-    /// that wheel or pedal alone and a seek only moves it to a clip value.
-    pub(crate) fn hand_over(&mut self, controller: Controller) {
-        self.sent.remove(controller);
     }
 }
 
@@ -205,14 +201,14 @@ mod tests {
     /// Values with the pedal at `pedal` and the wheels at rest.
     fn pedal(pedal: u16) -> ControllerValues {
         let mut values = ControllerValues::default();
-        values.set(Controller::SUSTAIN, f64::from(pedal));
+        values.set(Controller::SUSTAIN, pedal);
         values
     }
 
     /// Records a played message, as the track does.
     fn observe(tracker: &mut ControllerTracker, msg: &[u8]) {
         if let Some((controller, value)) = parse_controller(msg) {
-            tracker.observe(controller, f64::from(value));
+            tracker.observe(controller, value);
         }
     }
 
@@ -221,7 +217,7 @@ mod tests {
         let mut sent = Vec::new();
         while let Some((controller, value)) = tracker.next_due() {
             tracker.observe(controller, value);
-            sent.push(controller.message(value as u16));
+            sent.push(controller.message(value));
         }
         sent
     }
@@ -229,8 +225,8 @@ mod tests {
     /// Values with the bend at `bend` and the mod wheel at `modulation`.
     fn wheels(bend: u16, modulation: u16) -> ControllerValues {
         let mut values = ControllerValues::default();
-        values.set(Controller::PitchBend, f64::from(bend));
-        values.set(Controller::MOD_WHEEL, f64::from(modulation));
+        values.set(Controller::PitchBend, bend);
+        values.set(Controller::MOD_WHEEL, modulation);
         values
     }
 
@@ -324,20 +320,20 @@ mod tests {
     #[test]
     fn values_keep_a_wheels_rest_and_any_controllers_last_move() {
         let mut values = ControllerValues::default();
-        assert_eq!(values.get(Controller::PitchBend), Some(8192.0));
+        assert_eq!(values.get(Controller::PitchBend), Some(8192));
         assert_eq!(values.get(CUTOFF), None);
-        values.apply(&Event::controller_move_at(0, CUTOFF, 25.0, 0));
+        values.apply(&Event::controller_move_at(0, CUTOFF, 25, 0));
         values.apply(&Event::new(0, 0, MOD_HALF.to_vec()));
-        assert_eq!(values.get(CUTOFF), Some(25.0));
+        assert_eq!(values.get(CUTOFF), Some(25));
         assert_eq!(
             values.moved().collect::<Vec<_>>(),
-            vec![(Controller::MOD_WHEEL, 64.0), (CUTOFF, 25.0)]
+            vec![(Controller::MOD_WHEEL, 64), (CUTOFF, 25)]
         );
     }
 
     #[test]
     fn a_muted_move_moves_nothing() {
-        let mut muted = Event::controller_move_at(0, CUTOFF, 25.0, 0);
+        let mut muted = Event::controller_move_at(0, CUTOFF, 25, 0);
         muted.set_muted(true);
         let mut values = ControllerValues::default();
         values.apply(&muted);
@@ -350,8 +346,8 @@ mod tests {
     fn a_chase_visits_only_the_controllers_with_a_rest() {
         let mut tracker = ControllerTracker::default();
         let mut target = ControllerValues::default();
-        target.set(CUTOFF, 64.0);
-        target.set(Controller::Cc(66), 127.0);
+        target.set(CUTOFF, 64);
+        target.set(Controller::Cc(66), 127);
         tracker.chase(&target);
         assert!(tracker.next_due().is_none());
     }

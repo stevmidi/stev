@@ -929,7 +929,7 @@ mod tests {
         /// The running `/` with a lead clip, through the real
         /// [`InsertCaptureEdit`] path. `None` when nothing was inserted.
         fn insert_running_capture(&mut self) -> Option<()> {
-            let edit = InsertCaptureEdit::from_running_capture(self, None, None)?;
+            let edit = InsertCaptureEdit::from_running_capture(self, CaptureFraming::Unframed)?;
             SequencerEdit::InsertCapture(edit).edit(self);
             Some(())
         }
@@ -1012,6 +1012,15 @@ mod tests {
             .filter(|e| e.event_type() == Some(EventType::NoteOn))
             .map(Event::tick)
             .collect()
+    }
+
+    /// The framing of a marquee wholly inside the lead clip.
+    fn punched_in(marquee: (i32, i32)) -> CaptureFraming {
+        CaptureFraming::PunchIn {
+            span: marquee,
+            marquee,
+            ruler_origin: 0,
+        }
     }
 
     #[test]
@@ -2186,7 +2195,7 @@ mod tests {
         let mut seq = take_over_curve(curve.clone(), &[mod_at(400, 90), mod_at(800, 100)]);
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, CaptureFraming::Unframed).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(
@@ -2329,7 +2338,7 @@ mod tests {
         }
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, CaptureFraming::Unframed).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert!(selected_clip_note_on_ticks(&seq).is_empty());
@@ -2414,7 +2423,7 @@ mod tests {
         }
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, CaptureFraming::Unframed).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(
@@ -2502,7 +2511,7 @@ mod tests {
         ride_knob(&mut seq, KNOB, 0.1, &[(400, 0.9), (800, 1.0)], 0);
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, CaptureFraming::Unframed).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(selected_clip_note_on_ticks(&seq), vec![100]);
@@ -3041,7 +3050,7 @@ mod tests {
         seq.capture_clip.add_event(note_off(clip_start + 900));
 
         let mut record: Record<SequencerEdit> = Record::new();
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, CaptureFraming::Unframed).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
         assert_eq!(selected_clip_note_on_ticks(&seq), vec![600]);
 
@@ -3372,7 +3381,7 @@ mod tests {
         }
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, CaptureFraming::Unframed).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(
@@ -3775,8 +3784,7 @@ mod tests {
             .restore_events(vec![mod_at(0, 20)]);
         let mut record = Record::new();
 
-        let edit =
-            InsertCaptureEdit::from_running_capture(&seq, Some(marquee), Some(marquee)).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, punched_in(marquee)).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(
@@ -3802,7 +3810,7 @@ mod tests {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let seq = punch_into_lead_clip(&pitched_note(60, 100, 300));
         assert!(
-            InsertCaptureEdit::from_running_capture(&seq, Some((bar, bar * 2)), None).is_none()
+            InsertCaptureEdit::from_running_capture(&seq, punched_in((bar, bar * 2))).is_none()
         );
     }
 

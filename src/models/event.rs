@@ -99,10 +99,10 @@ impl Event {
     pub(crate) fn controller_move_at(
         tick: i32,
         controller: Controller,
-        value: f64,
+        value: u16,
         channel: u8,
     ) -> Self {
-        let mut message = controller.message(value as u16);
+        let mut message = controller.message(value);
         rewrite_channel(&mut message, channel);
         Event::from_midi_with_tick(&message, tick)
     }
@@ -182,9 +182,8 @@ impl Event {
     /// The controller this event moves and the value it moves it to, in the
     /// controller's own units ([`parse_controller`]). `None` for anything
     /// else.
-    pub(crate) fn controller_move(&self) -> Option<(Controller, f64)> {
+    pub(crate) fn controller_move(&self) -> Option<(Controller, u16)> {
         parse_controller(&self.midi_message)
-            .map(|(controller, value)| (controller, f64::from(value)))
     }
 
     /// MIDI data byte 1 (the note number for note events), or `None` if the
@@ -272,16 +271,13 @@ mod tests {
     #[test]
     fn a_controller_move_reads_its_controller_and_value() {
         let bend = Event::new(0, 0, vec![0xE3, 0x00, 0x40]);
-        assert_eq!(
-            bend.controller_move(),
-            Some((Controller::PitchBend, 8192.0))
-        );
+        assert_eq!(bend.controller_move(), Some((Controller::PitchBend, 8192)));
         assert_eq!(note_on(0, 60, 100).controller_move(), None);
     }
 
     #[test]
     fn a_built_controller_move_lands_on_its_channel() {
-        let event = Event::controller_move_at(10, Controller::MOD_WHEEL, 64.0, 3);
+        let event = Event::controller_move_at(10, Controller::MOD_WHEEL, 64, 3);
         assert_eq!(event.tick(), 10);
         assert_eq!(event.midi_message(), &[0xB3, 0x01, 64]);
     }

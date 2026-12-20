@@ -605,11 +605,12 @@ impl ProjectData {
     /// track's output and plugin state, name, colour, volume and pan; the
     /// track count, meter and tempo), what describes a performance or a
     /// passing state reset — no clips, no automation, no markers
-    /// (`600-markers.md` decision 10), no track muted, the default loop region, the performance lane at
-    /// a beat a key (it belongs to the piece,
-    /// `archive/510-performance-lane-keyboard.md` § Step 1b decision 5). Applied when a template opens, so one holding clips (a project
-    /// copied into the folder by hand) still opens empty, and when one is
-    /// saved. See `archive/340-templates.md` decisions 5 and 6.
+    /// (`600-markers.md` decision 10), no track muted, the default loop
+    /// region, the performance lane at a beat a key (it belongs to the piece,
+    /// `archive/510-performance-lane-keyboard.md` § Step 1b decision 5).
+    /// Applied when a template opens, so one holding clips (a project copied
+    /// into the folder by hand) still opens empty, and when one is saved. See
+    /// `archive/340-templates.md` decisions 5 and 6.
     pub(crate) fn into_template(mut self) -> Self {
         self.region_start = 0;
         self.region_end = config::REGION_LENGTH_DEFAULT;

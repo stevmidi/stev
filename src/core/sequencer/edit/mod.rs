@@ -3,12 +3,13 @@
 //!
 //! Every data mutation the user can undo is an `impl undo::Edit` type in
 //! `clip_edits/` (whole clips), `event_edits.rs` (the events inside one clip),
-//! `automation_edits.rs` (a track's knob moves), `track_edits.rs` (the track list), `tempo_edit.rs`, `meter_edit.rs` or
-//! `marker_edit.rs`; the
-//! undo record's entry is `undo_step.rs`. Each is wrapped in a
-//! `SequencerEdit` variant by the `sequencer_edit_dispatch!` macro here. `edit()` and `undo()` both return
-//! an `EditResult`; `event_handlers/edit_result_handler.rs` turns that into
-//! `UiEvent`s. Only the gestures that send an edit per pointer move or tap
+//! `automation_edits.rs` (a track's knob moves), `track_edits.rs` (the track
+//! list), `tempo_edit.rs`, `meter_edit.rs` or `marker_edit.rs`; the undo
+//! record's entry is `undo_step.rs`. Each is wrapped in a `SequencerEdit`
+//! variant by the `sequencer_edit_dispatch!` macro here. `edit()` and `undo()`
+//! both return an `EditResult`; `event_handlers/edit_result_handler.rs` turns
+//! that into `UiEvent`s. Only the gestures that send an edit per pointer move
+//! or tap
 //! merge — `DragEventsVelocity`, `ResizeClip`, `DragNotes` and `SetTempo` (one
 //! undo step per drag gesture or tap burst, not per mouse-move or tap). Adding an operation: new `Edit` type, new
 //! `SequencerEdit` arm, new `EditResult` variant if the UI fan-out differs —
@@ -795,9 +796,9 @@ impl SequencerEdit {
     /// Whether an undo or redo of this edit puts back the view around it
     /// ([`UndoStep`]): every edit that changes clips or notes does, as in
     /// Ableton, and so does a marker edit (`600-markers.md` decision 10);
-    /// the tempo, the meter, a track's name, its output, a
-    /// knob's mapping and its automation alone undo with the view as it is, and a track add or remove
-    /// keeps its own selection rule (`050-undo-redo.md` § Track add /
+    /// the tempo, the meter, a track's name, its output, a knob's mapping and
+    /// its automation alone undo with the view as it is, and a track add or
+    /// remove keeps its own selection rule (`050-undo-redo.md` § Track add /
     /// remove). Exhaustive, so a new edit has to be placed.
     pub(crate) fn restores_view(&self) -> bool {
         match self {
