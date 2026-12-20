@@ -2603,6 +2603,30 @@ mod tests {
         assert_eq!(cutoff(&seq), vec![(0, 0.5), (700, 0.1)]);
     }
 
+    /// A knob put on another parameter under the hand is let go of: put back
+    /// later, the old one isn't held through the next take, which would
+    /// flatten its automation.
+    #[test]
+    fn a_knob_reassigned_while_held_is_not_held_into_the_next_take() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let moves = [(0, 0.5), (700, 0.1)];
+        let mut seq = sequencer_with_knob(bar, &moves);
+        let (track_idx, knob) = KNOB;
+        let assigned = *seq.tracks()[track_idx].knobs();
+        seq.hold_knob(track_idx, knob, Some(0.9), 0);
+        seq.tracks_mut()[track_idx].set_knob(knob, Some(test_param(9)));
+        seq.release_knob(track_idx, knob, 10);
+        seq.set_track_knobs(track_idx, assigned);
+
+        seq.reset_capture();
+        assert!(seq.taken_ride().is_empty());
+
+        // One still under the hand is.
+        seq.hold_knob(track_idx, knob, Some(0.9), 20);
+        seq.reset_capture();
+        assert!(!seq.taken_ride().is_empty());
+    }
+
     /// A marquee limits the ride to what was heard inside it, over a clip or
     /// not, and one over none of it is refused.
     #[test]

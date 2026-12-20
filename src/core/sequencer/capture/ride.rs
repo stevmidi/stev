@@ -135,6 +135,16 @@ impl Ride {
             .collect();
     }
 
+    /// Forgets the knobs held but those `is_held` says still are: a knob
+    /// given another parameter, or a plugin swapped out, under the hand is
+    /// let go of without a [`release`](Self::release) here.
+    pub(in crate::core::sequencer) fn retain_held(
+        &mut self,
+        is_held: impl Fn(Uuid, PluginParam) -> bool,
+    ) {
+        self.held.retain(|held| is_held(held.track_id, held.param));
+    }
+
     /// Forgets the take, with the transport stopped: what the hand still
     /// holds joins the next one at its [`restart`](Self::restart).
     pub(in crate::core::sequencer) fn clear(&mut self) {

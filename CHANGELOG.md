@@ -42,8 +42,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
   clip's edges, or of a parameter no knob holds. Unmute a clip in the older
   version first if you want to keep its moves.
 - Projects saved by this version need Stev 0.24 or later.
-- A take played while stopped keeps its pitch bend, mod wheel and pedal, but
-  no longer its knob turns: record those by turning the knob while it plays.
+- Knob turns are captured only by pressing `/` while playing. A `/` while
+  stopped, after a take played stopped or after `Space`, keeps the notes,
+  pitch bend, mod wheel and pedal, but no longer the knob turns.
 - `Delete` in a knob's lane removes the moves in the stretch and writes
   nothing in their place: the value before them holds until the next move.
 - The dot beside a knob's label means the track has recorded moves for that

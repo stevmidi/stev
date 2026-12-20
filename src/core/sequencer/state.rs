@@ -42,7 +42,7 @@ use crate::{
     models::{
         automation::Automation,
         clip::{Clip, CopiedNote},
-        knobs::UNASSIGNED_KNOBS,
+        knobs::{UNASSIGNED_KNOBS, knob_holding},
         markers::Markers,
         performance_lane::{KeyLength, PerformanceLane},
         track::{Track, TrackOutput},
@@ -419,6 +419,14 @@ impl Sequencer {
         self.capture_held_start = None;
         self.capture_clock_offset = None;
         self.capture_last_note_at = None;
+        let tracks = &self.tracks;
+        self.ride.retain_held(|track_id, param| {
+            tracks.iter().any(|track| {
+                track.id() == track_id
+                    && knob_holding(track.knobs(), param)
+                        .is_some_and(|knob| track.is_knob_held(knob))
+            })
+        });
         if self.is_running() {
             self.ride.restart(self.playback_tick());
         } else {

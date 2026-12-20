@@ -33,6 +33,13 @@ struct Curve {
     moves: Arc<Vec<AutomationMove>>,
 }
 
+impl Curve {
+    /// Whether it has a move at or after `tick`.
+    fn reaches(&self, tick: i32) -> bool {
+        self.moves.last().is_some_and(|&(at, _)| at >= tick)
+    }
+}
+
 /// A track's automation. See the module docs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Automation {
@@ -147,7 +154,7 @@ impl Automation {
         if length <= 0 || !self.any_at_or_after(tick) {
             return;
         }
-        self.edit_every_curve(|moves| {
+        self.edit_curves_from(tick, |moves| {
             let first = moves.first().copied();
             let from = moves.partition_point(|&(at, _)| at < tick);
             for (at, _) in &mut moves[from..] {
@@ -168,7 +175,7 @@ impl Automation {
         if start >= end || !self.any_at_or_after(start) {
             return;
         }
-        self.edit_every_curve(|moves| {
+        self.edit_curves_from(start, |moves| {
             let span = span_of(moves, start, end);
             // In force at the end: its last move inside, unless one sits
             // right on it and closes up onto the join itself.
@@ -205,9 +212,7 @@ impl Automation {
     /// Whether any move sits at or after `tick`: whether a time edit there
     /// changes anything.
     pub(crate) fn any_at_or_after(&self, tick: i32) -> bool {
-        self.curves
-            .iter()
-            .any(|curve| curve.moves.last().is_some_and(|&(at, _)| at >= tick))
+        self.curves.iter().any(|curve| curve.reaches(tick))
     }
 
     /// Runs `edit` on `param`'s moves, an empty list when it has none, and
@@ -230,10 +235,12 @@ impl Automation {
         }
     }
 
-    /// Runs `edit` on every curve's moves, dropping those it empties.
-    fn edit_every_curve(&mut self, edit: impl Fn(&mut Vec<AutomationMove>)) {
+    /// Runs `edit`, which changes nothing before `tick`, on the moves of
+    /// every curve reaching it, dropping those it empties. A curve over by
+    /// then is left shared, not copied.
+    fn edit_curves_from(&mut self, tick: i32, edit: impl Fn(&mut Vec<AutomationMove>)) {
         let curves = Arc::make_mut(&mut self.curves);
-        for curve in curves.iter_mut() {
+        for curve in curves.iter_mut().filter(|curve| curve.reaches(tick)) {
             edit(Arc::make_mut(&mut curve.moves));
         }
         curves.retain(|curve| !curve.moves.is_empty());
@@ -338,6 +345,21 @@ mod tests {
         edited.replace(CUTOFF, 0, 10, &[(5, 0.9)]);
         assert_ne!(edited.moves(CUTOFF), before.moves(CUTOFF));
         assert!(std::ptr::eq(edited.moves(DRIVE), before.moves(DRIVE)));
+    }
+
+    /// A time edit copies only the curves it moves, as undo keeps the rest.
+    #[test]
+    fn a_time_edit_leaves_a_curve_over_before_it_shared() {
+        let before = Automation::from_saved([(CUTOFF, vec![(0, 0.1)]), (DRIVE, vec![(900, 0.2)])]);
+        let mut inserted = before.clone();
+        inserted.insert_time(500, 100);
+        let mut deleted = before.clone();
+        deleted.delete_time(500, 600);
+
+        for edited in [inserted, deleted] {
+            assert_ne!(edited.moves(DRIVE), before.moves(DRIVE));
+            assert!(std::ptr::eq(edited.moves(CUTOFF), before.moves(CUTOFF)));
+        }
     }
 
     /// Nothing to change writes nothing, so shared curves stay shared.
