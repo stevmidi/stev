@@ -521,7 +521,7 @@ mod tests {
 
         // Destination track 3 also has one long clip covering the whole paste
         // zone. Wipe it first and drop a single spanning clip.
-        sequencer.tracks_mut()[3].clear_clips();
+        sequencer.tracks_mut()[3].clear();
         let dst = clip_at(0, 4000);
         let dst_id = dst.id();
         sequencer.tracks_mut()[3].add_clip(&dst);

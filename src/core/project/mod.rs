@@ -16,6 +16,7 @@ mod fingerprint;
 mod format;
 #[cfg(test)]
 mod midi_timing;
+mod migrations;
 mod recent;
 mod recovery;
 #[cfg(test)]

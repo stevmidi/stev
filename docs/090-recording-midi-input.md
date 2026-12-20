@@ -20,36 +20,38 @@ capture covers it. Key files: `src/core/midi/input.rs`,
   lane's handler, never the capture buffer (`570-lane-octave-buttons.md` § 3). The `NoteLogger` still gets
   only note edges. The capture buffer behind `/` stores a controller move like a note, at
   its own tick; the clip thumbnail ignores it. One type names what is recorded besides
-  notes: `Controller` (`core/midi/message.rs`), pitch bend, a CC by number or a plugin
-  parameter by ID; only the two wheels and the pedal have a rest (`Controller::rest`,
+  notes: `Controller` (`core/midi/message.rs`), pitch bend or a CC by number; only the two wheels and the pedal have a rest (`Controller::rest`,
   listed in `Controller::RESTING`): bend centred, the mod wheel and the pedal at 0.
-- **A knob's parameter, turned by hand** (`archive/400-parameter-knobs.md` decision 10). A turn is
+- **A knob's parameter, turned by hand**, kept beside the buffer rather than in it
+  (`730-track-automation.md`): it lands on the track, not in a clip. A turn is
   not MIDI, so it doesn't come through the router: `Display` sends `HoldKnob` at the
   turn's start, `SetKnobValue` per move and `ReleaseKnob` at its end, whether the turn is
   a drag on Stev's knob or the control in the plugin's editor (`knob_panel.rs`,
   `knob_params.rs`), each stamped with the `clock_tick` it happened at (`InputClock`,
   `core/midi/input_tick.rs`: a plugin's editor stamps a move as it reports it, and the
   frame handles it later, so the stamp can lie before the clock's last step).
-  `Sequencer::hold_knob` puts the value the knob stood at in the buffer ahead of the
-  turn, `turn_knob` each move, as a `ParamMove` event (`models/event.rs`). Only a held
-  knob's moves are recorded: a move with no turn around it is a preset the plugin loaded.
-  The buffer is the selected track's, so another track's turn stays out, and a turn of a
-  parameter no knob holds never reaches the sequencer. A commit drops any move no knob of
-  the selected track holds any more (`Sequencer::keep_knob_moves`). A turn can reach the
-  buffer behind a note played since, so a late one slots in by its tick (`add_late_event`).
+  `Sequencer::hold_knob`, `turn_knob` and `release_knob` put it in the `Ride`
+  (`sequencer/capture/ride.rs`), which is restarted and emptied with the buffer: one grip
+  per turn, from the hold to the release, with the value the knob stood at and the moves.
+  Grips are stamped in take ticks, which never wrap, and the ride notes where playback was
+  heard at every loop wrap and jump (`mark_ride_jump`), so a move lands exactly where it was
+  heard. Only a held knob's moves are recorded: a move with no turn around it is a preset
+  the plugin loaded. Turns while stopped are not: they have no place on the timeline (`730`
+  decision 17), though a knob still held when a take starts is part of it. A commit takes
+  the selected track's turns of parameters its knobs still hold (`Sequencer::taken_ride`).
 - **Played back like any clip event, and kept honest at every discontinuity** — a
   controller has no release, so `Track`'s `ControllerTracker` chases the value in force on
   every seek, and a stop resets the wheels and lifts the pedal, after the notes are
-  released; a knob's parameter has no rest and stays where it was (`050-undo-redo.md`
+  released; a knob's parameter belongs to the track and stays where it was (`050-undo-redo.md`
   § Invariants). The pedal has one rule of its own: a jump or a loop wrap lifts it at once,
   so the notes the jump releases stop ringing, and the chase presses it again where
   playback lands down (`archive/530-sustain-capture.md` decision 4). A clip's other CCs (imported,
   pasted) play as they come and are never chased.
 - **Shown in the piano roll's controller lanes** (`archive/380-wheel-lane.md`, `archive/390-knob-panel.md`):
-  the lane under the notes switches to pitch bend, the mod wheel or a knob's parameter and draws
-  the lead clip's moves as a line (move to move as a DAW draws it, a held value and its jump stepped). The one edit there clears
-  a span (a wheel back to rest, a parameter held at the value before it), or with `⌘A` the whole
-  controller (`Clip::clear_controller_span`); nothing draws values (`280` § Not planned). No lighter hint
+  the lane under the notes switches to pitch bend, the mod wheel, the pedal or a knob's parameter and draws
+  the lead clip's moves, or the track's under the clip for a knob, as a line (move to move as a DAW draws it, a held value and its jump stepped). The one edit there clears
+  a span (a wheel back to rest, a knob's moves removed from the track), or with `⌘A` the whole
+  curve (`Clip::clear_controller_span`, `ClearAutomationSpanEdit`); nothing draws values (`280` § Not planned). No lighter hint
   on the clip (a badge or a strip, decided 2026-10-14) and nothing in the arranger
   thumbnails; note edits, quantize and transpose leave it where it was recorded
   (`020` § Event Selection, `070`).
@@ -61,19 +63,22 @@ capture covers it. Key files: `src/core/midi/input.rs`,
 - **A take into a clip replaces that clip's controller data over the span played**
   (`archive/370-wheel-capture.md`, `Clip::land_take`): its notes are added (same-pitch overlaps
   trimmed as the piano roll trims them, `Clip::insert_notes`), but for each controller
-  the take moved — a wheel or a knob's parameter — the clip's own moves of it go from the
+  the take moved the clip's own moves of it go from the
   take's first move to the end of the take's window, the take's come in, and the old
-  curve's value at the window end is written back (for a parameter, only where the clip
-  had one). A parameter the clip has no earlier data for gets the value the knob turned
-  from at the window's start, as its stand-in for a rest (`Clip::hold_start_values`,
-  `400` decision 10). A
+  curve's value at the window end is written back. A
   controller the take didn't move is left alone; a wheel off its rest where the take's
   window starts counts as a move there (`Clip::carry_resting_onto`), for new clips too.
-- **Ride a wheel or turn a knob alone over a playing loop and `/` keeps it in the lead
-  clip**: running, a take of controller moves with no notes lands in the lead clip by the
-  same rule, framed by the loop pass holding its last move. It needs a lead clip (a clip of automation alone
-  isn't a thing Stev makes) and the transport running: stopped, or without a lead clip, a
-  take still needs notes to commit (`100` § Invariants).
+- **A take's knob turns land on the track where they were heard**
+  (`730-track-automation.md` decisions 8–14, `TakenRide::land`), in the same undo step as its
+  notes: each grip replaces what the track had from the hold to the release and nothing more,
+  nothing is written back after it, and a parameter's first ride also writes the value from
+  before it at tick 0.
+- **Ride a wheel alone over a playing loop and `/` keeps it in the lead
+  clip**: running, a take of wheel moves with no notes lands in the lead clip by the
+  same rule, framed by the loop pass holding its last move. It needs a lead clip and the
+  transport running: stopped, or without a lead clip, a take still needs notes to commit
+  (`100` § Invariants). **Turn a knob alone and `/` keeps it on the track**, lead clip or not
+  (`LandRideEdit`, `730` decision 9), also only while running.
 
 ### Tick handling
 

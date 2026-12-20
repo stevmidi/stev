@@ -13,11 +13,15 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use crate::core::sequencer::Sequencer;
+use crate::models::automation::Automation;
 use crate::models::event::Event;
 use crate::models::track::TrackOutput;
 
 /// An event list a fingerprint hashed, and its hash.
 type HashedEvents = (Arc<Vec<Event>>, u64);
+
+/// A track's automation a fingerprint hashed, and its hash.
+type HashedAutomation = (Automation, u64);
 
 /// The clips' event lists as the last fingerprint hashed them, with their
 /// hashes, by address. Kept by the [`Sequencer`] so every [`fingerprint`]
@@ -36,6 +40,9 @@ type HashedEvents = (Arc<Vec<Event>>, u64);
 pub(crate) struct FingerprintCache {
     /// Each event list's address, the list, and its hash.
     hashes: RefCell<HashMap<usize, HashedEvents>>,
+    /// Likewise each track's automation, whose curves are shared the same
+    /// way ([`Automation::address`]).
+    automation: RefCell<HashMap<usize, HashedAutomation>>,
 }
 
 impl FingerprintCache {
@@ -50,6 +57,7 @@ impl FingerprintCache {
     #[cfg(test)]
     pub(crate) fn clear(&self) {
         self.hashes.borrow_mut().clear();
+        self.automation.borrow_mut().clear();
     }
 }
 
@@ -77,28 +85,46 @@ fn address(events: &Arc<Vec<Event>>) -> usize {
 ///
 /// Stable within one run only — never persisted.
 pub(crate) fn fingerprint(sequencer: &Sequencer) -> u64 {
-    let cache = &sequencer.fingerprint_cache().hashes;
-    let last = cache.take();
+    let cache = sequencer.fingerprint_cache();
+    let last = cache.hashes.take();
+    let last_automation = cache.automation.take();
     let mut next = HashMap::with_capacity(last.len());
-    let hash = hash_project(sequencer, |events| {
-        next.entry(address(events))
-            .or_insert_with(|| {
-                let hash = last
-                    .get(&address(events))
-                    .map_or_else(|| hash_events(events), |(_, hash)| *hash);
-                (Arc::clone(events), hash)
-            })
-            .1
-    });
-    cache.replace(next);
+    let mut next_automation = HashMap::with_capacity(last_automation.len());
+    let hash = hash_project(
+        sequencer,
+        |events| {
+            next.entry(address(events))
+                .or_insert_with(|| {
+                    let hash = last
+                        .get(&address(events))
+                        .map_or_else(|| hash_events(events), |(_, hash)| *hash);
+                    (Arc::clone(events), hash)
+                })
+                .1
+        },
+        |automation| {
+            next_automation
+                .entry(automation.address())
+                .or_insert_with(|| {
+                    let hash = last_automation
+                        .get(&automation.address())
+                        .map_or_else(|| hash_automation(automation), |(_, hash)| *hash);
+                    (automation.clone(), hash)
+                })
+                .1
+        },
+    );
+    cache.hashes.replace(next);
+    cache.automation.replace(next_automation);
     hash
 }
 
 /// The fingerprint of `sequencer`'s project, each clip's events hashed by
-/// `events_hash`.
+/// `events_hash` and each track's automation by `automation_hash`.
 fn hash_project(
     sequencer: &Sequencer,
     mut events_hash: impl FnMut(&Arc<Vec<Event>>) -> u64,
+    mut automation_hash: impl FnMut(&Automation) -> u64,
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
     let meter = sequencer.meter();
@@ -132,6 +158,7 @@ fn hash_project(
             track.name(),
             track.plugin_changes(),
             track.clips().len(),
+            automation_hash(track.automation()),
         )
             .hash(&mut hasher);
         for (param, by_hand) in track.knobs().iter().zip(track.knobs_by_hand()) {
@@ -162,11 +189,20 @@ fn hash_events(events: &[Event]) -> u64 {
             event.end_tick(),
             event.midi_message(),
             event.is_muted(),
-            event
-                .param_move()
-                .map(|moved| (moved.param, moved.value.to_bits())),
         )
             .hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// A hash of one track's automation, as a save writes it.
+fn hash_automation(automation: &Automation) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for (param, moves) in automation.curves() {
+        (param.id, moves.len()).hash(&mut hasher);
+        for &(tick, value) in moves {
+            (tick, value.to_bits()).hash(&mut hasher);
+        }
     }
     hasher.finish()
 }
@@ -174,16 +210,16 @@ fn hash_events(events: &[Event]) -> u64 {
 #[cfg(test)]
 mod tests {
     use crate::core::project::dto::{
-        ClipData, EventData, KnobData, MarkerData, MeterData, ParamMoveData, ProjectData,
+        AutomationData, ClipData, EventData, KnobData, MarkerData, MeterData, ProjectData,
         TrackData, TrackOutputData,
     };
     use crate::core::sequencer::test_support::{
-        clip_at, note_off, note_on, param_at, stub_instrument, test_sequencer,
+        clip_at, note_off, note_on, stub_instrument, test_sequencer,
     };
     use crate::core::time::Meter;
     use crate::models::clip::Clip;
     use crate::models::event::Event;
-    use crate::models::knobs::{PluginParam, UNASSIGNED_KNOBS, test_param};
+    use crate::models::knobs::{UNASSIGNED_KNOBS, test_param};
     use crate::models::performance_lane::KeyLength;
     use crate::models::track::InstrumentRef;
 
@@ -213,16 +249,16 @@ mod tests {
     /// The fingerprint with nothing reused: every clip's events hashed. What
     /// the cached one is tested against.
     fn full_hash(sequencer: &Sequencer) -> u64 {
-        hash_project(sequencer, |events| hash_events(events))
+        hash_project(sequencer, |events| hash_events(events), hash_automation)
     }
 
     /// The events [`project`]'s clip starts with.
     fn events() -> Vec<Event> {
-        vec![note_on(0), note_off(240), param_at(10, 714, 0.25)]
+        vec![note_on(0), note_off(240)]
     }
 
-    /// A project with something in every field: a clip with notes and a
-    /// parameter move on track 0, a plugin on track 1, a knob assigned.
+    /// A project with something in every field: a clip with notes on
+    /// track 0, a plugin on track 1, a knob assigned and automated.
     fn project() -> Sequencer {
         let mut sequencer = test_sequencer();
         let mut clip = clip_at(0, 1920);
@@ -232,6 +268,7 @@ mod tests {
         let mut knobs = UNASSIGNED_KNOBS;
         knobs[0] = Some(test_param(714));
         sequencer.tracks_mut()[1].set_knobs(knobs);
+        automate(&mut sequencer, 714, &[(10, 0.25), (20, 0.5)]);
         sequencer
     }
 
@@ -246,6 +283,12 @@ mod tests {
         let mut list = events();
         edit(&mut list);
         edit_clip(sequencer, |clip| clip.restore_events(list));
+    }
+
+    /// Gives [`project`]'s track 1 `moves` of parameter `id`.
+    fn automate(sequencer: &mut Sequencer, id: u32, moves: &[(i32, f64)]) {
+        let automation = Automation::from_saved([(test_param(id), moves.to_vec())]);
+        sequencer.tracks_mut()[1].set_automation(automation);
     }
 
     /// Replaces the plugin on [`project`]'s track 1 with `edit` of it.
@@ -326,15 +369,16 @@ mod tests {
             edit_events(s, |e| e[0] = Event::new(0, 0, vec![0x90, 61, 100]));
         }),
         ("event mute", |s| edit_events(s, |e| e[0].set_muted(true))),
-        ("move value", |s| {
-            edit_events(s, |e| e[2] = param_at(10, 714, 0.75));
+        ("automation value", |s| {
+            automate(s, 714, &[(10, 0.25), (20, 0.75)]);
         }),
-        ("move parameter", |s| {
-            edit_events(s, |e| e[2] = param_at(10, 715, 0.25));
+        ("automation tick", |s| {
+            automate(s, 714, &[(10, 0.25), (21, 0.5)]);
         }),
-        ("move plugin", |s| {
-            edit_events(s, |e| e[2].set_param(PluginParam { plugin: 2, id: 714 }));
+        ("automation parameter", |s| {
+            automate(s, 715, &[(10, 0.25), (20, 0.5)]);
         }),
+        ("one move fewer", |s| automate(s, 714, &[(10, 0.25)])),
         ("one event fewer", |s| {
             edit_events(s, |e| {
                 e.pop();
@@ -497,6 +541,7 @@ mod tests {
                 color: _,
                 name: _,
                 knobs,
+                automation,
                 clips,
             } = track;
             match output {
@@ -509,6 +554,7 @@ mod tests {
                 } => {}
             }
             for KnobData { param: _ } in knobs {}
+            for AutomationData { param: _, moves: _ } in automation {}
             for clip in clips {
                 let ClipData {
                     start_tick: _,
@@ -523,15 +569,8 @@ mod tests {
                         tick: _,
                         length: _,
                         midi_message: _,
-                        param_move,
                         muted: _,
                     } = event;
-                    if let Some(ParamMoveData {
-                        param: _,
-                        plugin: _,
-                        value: _,
-                    }) = param_move
-                    {}
                 }
             }
         }

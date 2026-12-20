@@ -349,10 +349,15 @@ impl EventHandlers {
                 });
             }
 
-            InputEvent::ReleaseKnob { track_idx, knob } => {
+            InputEvent::ReleaseKnob {
+                track_idx,
+                knob,
+                tick,
+            } => {
                 self.send_sequencer(SequencerCommand::ReleaseKnob {
                     track_idx: *track_idx,
                     knob: *knob,
+                    tick: *tick,
                 });
             }
 
@@ -570,6 +575,20 @@ impl EventHandlers {
 
             InputEvent::ClearEventSelection => {
                 self.send_sequencer(SequencerCommand::ClearEventSelection);
+            }
+
+            InputEvent::ClearAutomationSpan {
+                track_idx,
+                param,
+                start,
+                end,
+            } => {
+                self.send_sequencer(SequencerCommand::ClearAutomationSpan {
+                    track_idx: *track_idx,
+                    param: *param,
+                    start: *start,
+                    end: *end,
+                });
             }
 
             InputEvent::ClearControllerSpan {

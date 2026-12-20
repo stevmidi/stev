@@ -48,8 +48,9 @@ pub(crate) enum ParameterGesture {
     /// the given [`monotonic_nanos`](crate::core::time::monotonic_nanos):
     /// a gesture is handled a frame later, and a take wants when it came.
     Move(ParamId, f64, u64),
-    /// A turn ended (VST3 `endEdit`).
-    End(ParamId),
+    /// A turn ended (VST3 `endEdit`), and when: a ride replaces the track's
+    /// old moves up to there (`730-track-automation.md` decision 11).
+    End(ParamId, u64),
     /// The plugin's state changed as a whole: its values (VST3
     /// `restartComponent` with `kParamValuesChanged`, a CLAP `rescan` of its
     /// values), a preset it loaded, or it says its state is dirty (CLAP

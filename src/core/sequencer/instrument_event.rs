@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use crate::core::midi::message::Midi3;
-use crate::models::event::ParamMove;
+use crate::models::knobs::ParamMove;
 
 /// When a clip event should sound, relative to when the CLAP host receives it.
 #[derive(Debug, Clone, Copy)]

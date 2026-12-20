@@ -22,6 +22,8 @@
 //! - `passes.rs` — the pass grid of a looping take, and one pass framed
 //!   into a new clip (the running `/`, and `,`/`.` after it,
 //!   `archive/540-earlier-pass.md`).
+//! - `ride.rs` — the knob moves of a take, kept beside the buffer and landed
+//!   on the track (`730-track-automation.md`).
 //! - `window.rs` — the pure `calculate_*` helpers that derive bar-aligned
 //!   capture / phrase windows (`100-running-capture.md`, `040-phrase-detection.md`).
 //! - `phrase_tokens.rs` — phrase-token detection: where the last phrase starts.
@@ -32,6 +34,7 @@
 mod capture_fixture;
 mod passes;
 mod phrase_tokens;
+mod ride;
 mod stopped_capture;
 pub(super) mod take_framing;
 mod window;
@@ -57,7 +60,9 @@ use crate::{
 
 use super::Sequencer;
 
-pub(crate) use passes::{InsertGrid, PassFraming, PassGrid};
+pub(crate) use passes::{InsertGrid, PassFraming, PassGrid, RidePasses};
+pub(super) use ride::Ride;
+pub(crate) use ride::TakenRide;
 
 /// A take's notes ready to insert into an existing clip — what
 /// [`Sequencer::build_running_capture_insert`] and a take session's Enter
@@ -120,6 +125,9 @@ pub(crate) enum MarqueeRefusal {
     /// Running into the lead clip, the marquee misses the clip, so the
     /// punch-in has nowhere to land (decision 9).
     OutsideClip,
+    /// The take is knob moves alone, none of them inside the marquee
+    /// (`730-track-automation.md` decision 14).
+    NoKnobTurned,
 }
 
 impl MarqueeRefusal {
@@ -134,6 +142,7 @@ impl MarqueeRefusal {
             ),
             Self::OverlapsClip => "The marquee overlaps a clip".to_owned(),
             Self::OutsideClip => "The marquee is outside the clip".to_owned(),
+            Self::NoKnobTurned => "No knob was turned inside the marquee".to_owned(),
         }
     }
 }
@@ -152,9 +161,18 @@ pub(crate) enum CaptureFraming {
     PunchIn {
         /// The span that lands.
         span: (i32, i32),
+        /// The marquee uncut, which limits the knob moves
+        /// (`730-track-automation.md` decision 14).
+        marquee: (i32, i32),
         /// The arrangement tick the footer counts bars from, as the
         /// framing pane's ruler does.
         ruler_origin: i32,
+    },
+    /// Running with a lead clip, the marquee misses the clip but the take is
+    /// knob moves alone, which land on the track inside it.
+    KnobMoves {
+        /// The marquee, in arrangement ticks.
+        marquee: (i32, i32),
     },
 }
 
@@ -172,6 +190,17 @@ impl CaptureFraming {
         match self {
             Self::PunchIn { span, .. } => Some(span),
             _ => None,
+        }
+    }
+
+    /// The marquee itself, in arrangement ticks, whatever it frames: the
+    /// span knob moves land inside (`730-track-automation.md` decision 14).
+    pub(crate) fn marquee(self) -> Option<(i32, i32)> {
+        match self {
+            Self::Unframed => None,
+            Self::NewClip(marquee)
+            | Self::PunchIn { marquee, .. }
+            | Self::KnobMoves { marquee } => Some(marquee),
         }
     }
 }
@@ -285,7 +314,8 @@ impl Sequencer {
     ///   a new clip ([`new_clip_refusal`](Self::new_clip_refusal)).
     /// - Running into the lead clip, the marquee or the clip view's span
     ///   (mapped from the clip's event ticks) punches in over its cut to the
-    ///   clip, refused when it misses the clip (decisions 9 and 11). Its
+    ///   clip, refused when it misses the clip (decisions 9 and 11), unless
+    ///   the take is knob moves alone, which need no clip. Its
     ///   `ruler_origin` is where the footer counts bars from: 0 for the
     ///   arranger, the bar line at or before the clip's window start for the
     ///   clip view, as that view's ruler counts.
@@ -331,9 +361,12 @@ impl Sequencer {
         if start < end {
             Ok(CaptureFraming::PunchIn {
                 span: (start, end),
+                marquee: span,
                 ruler_origin,
             })
-        } else if insert_lands(&self.kept_capture()) {
+        } else if !self.capture_clip.has_notes() && !self.taken_ride().is_empty() {
+            Ok(CaptureFraming::KnobMoves { marquee: span })
+        } else if insert_lands(&self.capture_clip) {
             Err(MarqueeRefusal::OutsideClip)
         } else {
             Ok(CaptureFraming::Unframed)
@@ -382,6 +415,7 @@ impl Sequencer {
         }
 
         self.mark_capture_clock(tick);
+        self.mark_ride_clock(tick);
         if is_note_on(message) {
             self.capture_last_note_at = Some(Instant::now());
         }
@@ -451,6 +485,7 @@ impl Sequencer {
         }
         self.capture_held_start = (!self.capture_clip.events().is_empty()).then_some(start_tick);
         self.ticks_into_take = 0;
+        self.ride.restart(start_tick);
     }
 
     /// On the take's first input while running, stamped `tick`: moves what
@@ -542,6 +577,9 @@ impl Sequencer {
     /// belongs to another pass (`archive/370-wheel-capture.md`). Not looping, they
     /// latch to the window's end. Either way never past the clip's end.
     ///
+    /// `ride` is the knob moves of the same take: without a note, the pass is
+    /// the one holding the last move of either (`730-track-automation.md`).
+    ///
     /// `punch_in` is a span of arrangement ticks inside the clip
     /// ([`CaptureFraming::PunchIn`]) when a marquee frames the `/` (`archive/470-marquee-capture.md` decision 9): the window is
     /// chosen as without it, then only what was played inside the span
@@ -556,8 +594,9 @@ impl Sequencer {
     pub(crate) fn build_running_capture_insert(
         &self,
         punch_in: Option<(i32, i32)>,
+        ride: &TakenRide,
     ) -> Option<(CaptureInsert, InsertGrid)> {
-        let capture = self.kept_capture();
+        let capture = self.capture_clip.clone();
         if !insert_lands(&capture) {
             return None;
         }
@@ -605,7 +644,7 @@ impl Sequencer {
             wheel_end: insert_at + wheel_room,
             punch_in,
         };
-        let last = grid.last_pass(&capture);
+        let last = grid.last_pass(&capture, ride);
         let events = grid.land(capture, last, last)?;
         let insert = CaptureInsert {
             track_idx,
@@ -678,10 +717,8 @@ impl Sequencer {
     /// Both carry the wheels off their rest where the kept span
     /// starts onto its start ([`Clip::carry_resting_onto`]): a wheel set in an
     /// earlier pass, or before the transport started, and held, is part of
-    /// the take (`archive/370-wheel-capture.md` § Decisions 7). A new clip also holds
-    /// each knob's start value there ([`Clip::hold_start_values`]), so the
-    /// stretch before a turn plays where the knob stood; an insert leaves
-    /// that to [`Clip::land_take`], which knows the clip's own data.
+    /// the take (`archive/370-wheel-capture.md` § Decisions 7). The knobs turned in
+    /// it are no part of the clip: they land on the track ([`TakenRide`]).
     ///
     /// A running insert frames its window through [`InsertGrid`] instead:
     /// `region_length` ticks pinned at the anchor's phase
@@ -692,7 +729,7 @@ impl Sequencer {
     /// Either way the result's tick origin is `0`. Returns `None` without a
     /// note.
     fn normalize_running_capture(&self, anchor_tick: i32, region_length: i32) -> Option<Clip> {
-        let mut capture = self.kept_capture();
+        let mut capture = self.capture_clip.clone();
         let bar = self.meter().bar_ticks();
 
         let transport_loop = self
@@ -711,7 +748,7 @@ impl Sequencer {
                 // and is relocated onto its downbeat (held length intact)
                 // before the fold, never dragging the previous pass along.
                 let grid = PassGrid::new(self.region_start(), loop_len, anchor_tick, region_length);
-                let pass = grid.last_pass(&capture);
+                let pass = grid.last_pass(&capture, &TakenRide::default());
                 capture = grid.frame(capture, pass);
             }
             None => {
@@ -725,7 +762,6 @@ impl Sequencer {
                 let retained_end =
                     anchor_tick + self.linear_content_length(anchor_tick).max(region_length);
                 capture.carry_resting_onto(retained_start);
-                capture.hold_start_values(retained_start);
 
                 capture
                     .region_mut()
@@ -804,7 +840,7 @@ impl Sequencer {
 
     /// The loop region's length, floored to `min_clip_length_ticks` (a beat)
     /// so a collapsed, zero-width region still gives a usable loop modulus.
-    fn capture_loop_length(&self) -> i32 {
+    pub(super) fn capture_loop_length(&self) -> i32 {
         (self.region_end() - self.region_start()).max(time::min_clip_length_ticks())
     }
 
@@ -836,20 +872,22 @@ mod tests {
             input_event::CaptureFrame,
             midi::{message::Controller, out_queue::MidiOutMessage},
             sequencer::edit::{
-                CommitClipEdit, EditResult, InsertCaptureEdit, ResizeClipEdit, SequencerEdit,
+                CommitClipEdit, EditResult, InsertCaptureEdit, LandRideEdit, ResizeClipEdit,
+                SequencerEdit,
             },
             sequencer::test_support::{
-                bend_at, cc_at, clip_at, instrument_track_0, mod_at, note_off, note_on, param_at,
-                param_moves, rect, sequencer_with_outputs, test_sequencer, wheel_moves,
+                bend_at, cc_at, clip_at, instrument_track_0, mod_at, note_off, note_on, rect,
+                ride_knob, sequencer_with_outputs, test_sequencer, wheel_moves, wrap_loop,
             },
             time::{self, Meter},
             view_state::ViewState,
         },
         metadata::clip_metadata::ClipMetadata,
         models::{
+            automation::Automation,
             clip::{Clip, ClipBounds},
             event::Event,
-            knobs::UNASSIGNED_KNOBS,
+            knobs::{PluginParam, UNASSIGNED_KNOBS},
         },
     };
     use undo::{Edit, Record};
@@ -891,7 +929,7 @@ mod tests {
         /// The running `/` with a lead clip, through the real
         /// [`InsertCaptureEdit`] path. `None` when nothing was inserted.
         fn insert_running_capture(&mut self) -> Option<()> {
-            let edit = InsertCaptureEdit::from_running_capture(self, None)?;
+            let edit = InsertCaptureEdit::from_running_capture(self, None, None)?;
             SequencerEdit::InsertCapture(edit).edit(self);
             Some(())
         }
@@ -1050,8 +1088,8 @@ mod tests {
             wheel_end: region_len,
             punch_in: None,
         };
-        let capture = seq.kept_capture();
-        let last = grid.last_pass(&capture);
+        let capture = seq.capture_clip.clone();
+        let last = grid.last_pass(&capture, &TakenRide::default());
         grid.frame(capture, last, last)
     }
 
@@ -2148,7 +2186,7 @@ mod tests {
         let mut seq = take_over_curve(curve.clone(), &[mod_at(400, 90), mod_at(800, 100)]);
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(
@@ -2291,7 +2329,7 @@ mod tests {
         }
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert!(selected_clip_note_on_ticks(&seq).is_empty());
@@ -2360,10 +2398,10 @@ mod tests {
         );
     }
 
-    /// Running with a lead clip, a take of a knob alone lands in it like a
+    /// Running with a lead clip, a take of a plain CC alone lands in it like a
     /// wheel-only one, and ⌘Z brings the old curve back.
     #[test]
-    fn a_running_take_of_a_knob_alone_lands_in_the_lead_clip() {
+    fn a_running_take_of_a_cc_alone_lands_in_the_lead_clip() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut seq = make_sequencer(0, bar * 2);
         add_and_select_clip(&mut seq, 0, bar * 2);
@@ -2376,7 +2414,7 @@ mod tests {
         }
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(
@@ -2410,35 +2448,6 @@ mod tests {
         assert!(!seq.open_take_framing(ViewState::Clip));
     }
 
-    /// A new clip from a pass where a knob was turned mid-way plays the
-    /// value the turn started from before it, so the loop's wrap doesn't
-    /// leave the knob where the pass ended (`archive/390-knob-panel.md` decision 9).
-    #[test]
-    fn a_new_clip_holds_where_a_knob_stood_before_its_turn() {
-        let bar = Meter::FOUR_FOUR.bar_ticks();
-        let mut seq = make_sequencer(0, bar * 2);
-        for event in [
-            note_on(100),
-            note_off(300),
-            cc_at(bar, 14, 20),
-            cc_at(bar, 14, 30),
-            cc_at(bar + 400, 14, 90),
-        ] {
-            seq.capture_clip.add_event(event);
-        }
-
-        let (_, clip, _) = seq.build_committed_capture(None).unwrap();
-
-        assert_eq!(
-            wheel_moves(clip.events()),
-            vec![
-                (0, vec![0xB0, 14, 20]),
-                (bar, vec![0xB0, 14, 30]),
-                (bar + 400, vec![0xB0, 14, 90]),
-            ]
-        );
-    }
-
     /// A knob's CC has no rest to be off: where the player left it is never
     /// carried into a take, as a wheel off its rest is.
     #[test]
@@ -2446,148 +2455,233 @@ mod tests {
         assert!(take_after_wheel(&[[0xB0, 14, 64]]).is_empty());
     }
 
-    // --- Parameter knobs (`archive/400-parameter-knobs.md` decision 10) ---
+    // --- Knob moves (`730-track-automation.md`) ---
 
     /// The parameter on knob 0 of the selected track.
-    const CUTOFF: u32 = 714;
+    const CUTOFF: PluginParam = test_param(714);
 
-    /// [`make_sequencer`] with knob 0 of track 0 on [`CUTOFF`].
-    fn sequencer_with_knob(region_len: i32) -> Sequencer {
+    /// Knob 0 of track 0, as [`ride_knob`] names it.
+    const KNOB: (usize, usize) = (0, 0);
+
+    /// [`make_sequencer`] running, with knob 0 of track 0 on [`CUTOFF`] and
+    /// `moves` of it on the track.
+    fn sequencer_with_knob(region_len: i32, moves: &[(i32, f64)]) -> Sequencer {
         let mut seq = make_sequencer(0, region_len);
+        seq.running.store(true, Ordering::Relaxed);
         let mut knobs = UNASSIGNED_KNOBS;
-        knobs[0] = Some(test_param(CUTOFF));
+        knobs[0] = Some(CUTOFF);
         seq.set_track_knobs(0, knobs);
+        seq.tracks_mut()[0].set_automation(Automation::from_saved([(CUTOFF, moves.to_vec())]));
         seq
     }
 
-    /// A turn of knob 0 from `start`, through `moves` as `(tick, value)`.
-    fn turn(seq: &mut Sequencer, start: f64, moves: &[(i32, f64)]) {
-        seq.hold_knob(0, 0, Some(start), moves[0].0);
-        for &(tick, value) in moves {
-            seq.turn_knob(0, 0, value, tick);
-        }
-        seq.release_knob(0, 0);
+    /// Track 0's moves of [`CUTOFF`].
+    fn cutoff(seq: &Sequencer) -> Vec<(i32, f64)> {
+        seq.tracks()[0].automation().moves(CUTOFF).to_vec()
     }
 
-    /// A turn over a clip's curve with notes lands by the latch rule, the
-    /// wheels and the other parameters left as they were, and undoes.
+    /// The running `/` for knob moves alone, inside `within`.
+    fn land_ride(
+        seq: &Sequencer,
+        within: Option<(i32, i32)>,
+    ) -> Result<Option<SequencerEdit>, MarqueeRefusal> {
+        Ok(LandRideEdit::from_running_capture(seq, within)?.map(SequencerEdit::from))
+    }
+
+    /// Notes and a ride in one take: the notes go into the clip, the ride
+    /// on the track, over only what the hand covered, and one undo takes
+    /// both back.
     #[test]
-    fn a_parameter_take_with_notes_lands_by_the_latch_rule() {
+    fn a_take_with_notes_lands_its_ride_on_the_track() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
-        let mut seq = sequencer_with_knob(bar * 2);
+        let old = [(0, 0.1), (500, 0.2), (1000, 0.6)];
+        let mut seq = sequencer_with_knob(bar * 2, &old);
         add_and_select_clip(&mut seq, 0, bar * 2);
-        let curve = vec![
-            param_at(0, CUTOFF, 0.1),
-            param_at(0, 9, 0.4),
-            mod_at(200, 50),
-            param_at(1000, CUTOFF, 0.6),
-        ];
-        seq.selected_clip_mut()
-            .unwrap()
-            .restore_events(curve.clone());
         seq.capture_clip.add_event(note_on(100));
         seq.capture_clip.add_event(note_off(300));
-        turn(&mut seq, 0.1, &[(400, 0.9), (800, 1.0)]);
+        ride_knob(&mut seq, KNOB, 0.1, &[(400, 0.9), (800, 1.0)], 0);
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(selected_clip_note_on_ticks(&seq), vec![100]);
-        let events = seq.selected_clip().unwrap().events();
-        assert_eq!(
-            param_moves(events),
-            vec![
-                (0, CUTOFF, 0.1),
-                (0, 9, 0.4),
-                (400, CUTOFF, 0.9),
-                (800, CUTOFF, 1.0)
-            ]
-        );
-        assert_eq!(
-            wheel_moves(events)
-                .into_iter()
-                .filter(|(_, message)| !message.is_empty())
-                .collect::<Vec<_>>(),
-            vec![(200, vec![0xB0, 0x01, 50])]
-        );
+        assert_eq!(seq.selected_clip().unwrap().events().len(), 2);
+        let landed = vec![(0, 0.1), (400, 0.9), (800, 1.0), (1000, 0.6)];
+        assert_eq!(cutoff(&seq), landed);
 
         record.undo(&mut seq);
-        assert_eq!(
-            param_moves(seq.selected_clip().unwrap().events()),
-            param_moves(&curve)
-        );
+        assert_eq!(cutoff(&seq), old);
+        assert!(seq.selected_clip().unwrap().events().is_empty());
+        record.redo(&mut seq);
+        assert_eq!(cutoff(&seq), landed);
     }
 
-    /// Running with a lead clip, a turn alone lands in it like a wheel-only
-    /// take.
+    /// The same without a lead clip: the new clip takes the notes.
     #[test]
-    fn a_running_take_of_a_parameter_alone_lands_in_the_lead_clip() {
+    fn a_new_clips_commit_lands_the_ride_too() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
-        let mut seq = sequencer_with_knob(bar * 2);
-        add_and_select_clip(&mut seq, 0, bar * 2);
-        seq.selected_clip_mut()
-            .unwrap()
-            .restore_events(vec![param_at(0, CUTOFF, 0.2)]);
-        turn(&mut seq, 0.2, &[(400, 0.9), (700, 1.0)]);
-
-        seq.insert_running_capture().unwrap();
-
-        assert_eq!(
-            param_moves(seq.selected_clip().unwrap().events()),
-            vec![(0, CUTOFF, 0.2), (400, CUTOFF, 0.9), (700, CUTOFF, 1.0)]
-        );
-    }
-
-    /// A turn with nothing played commits nothing stopped.
-    #[test]
-    fn a_stopped_take_of_a_parameter_alone_commits_nothing() {
-        let bar = Meter::FOUR_FOUR.bar_ticks();
-        let mut seq = sequencer_with_knob(bar * 2);
-        turn(&mut seq, 0.2, &[(100, 0.4), (400, 0.9)]);
-
-        assert!(seq.build_committed_capture(None).is_none());
-        assert!(seq.build_stopped_capture_clip(None).is_none());
-        add_and_select_clip(&mut seq, 0, bar * 2);
-        assert!(!seq.open_take_framing(ViewState::Clip));
-    }
-
-    /// A new clip plays the value the turn started from before the turn, so
-    /// a loop's wrap doesn't leave the parameter where the pass ended.
-    #[test]
-    fn a_new_clip_holds_where_a_parameter_stood_before_its_turn() {
-        let bar = Meter::FOUR_FOUR.bar_ticks();
-        let mut seq = sequencer_with_knob(bar * 2);
+        let mut seq = sequencer_with_knob(bar * 2, &[]);
         seq.capture_clip.add_event(note_on(100));
         seq.capture_clip.add_event(note_off(300));
-        turn(&mut seq, 0.2, &[(bar, 0.3), (bar + 400, 0.9)]);
+        ride_knob(&mut seq, KNOB, 0.2, &[(bar, 0.3), (bar + 400, 0.9)], 0);
+        let mut record = Record::new();
 
-        let (_, clip, _) = seq.build_committed_capture(None).unwrap();
+        let edit = CommitClipEdit::from_running_capture(&seq, None).unwrap();
+        record.edit(&mut seq, SequencerEdit::CommitClip(edit));
 
+        assert_eq!(seq.tracks()[0].clips().len(), 1);
         assert_eq!(
-            param_moves(clip.events()),
-            vec![
-                (0, CUTOFF, 0.2),
-                (bar, CUTOFF, 0.3),
-                (bar + 400, CUTOFF, 0.9)
-            ]
+            cutoff(&seq),
+            vec![(0, 0.2), (bar, 0.3), (bar + 400, 0.9)],
+            "the value from before the first turn holds from tick 0"
+        );
+        record.undo(&mut seq);
+        assert!(seq.tracks()[0].clips().is_empty());
+        assert!(cutoff(&seq).is_empty());
+    }
+
+    /// A ride alone needs no clip, and leaves the one it passes over alone.
+    /// Linear, it lands where it was heard, jumps included.
+    #[test]
+    fn a_ride_alone_lands_without_a_clip() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        for lead_clip in [false, true] {
+            let mut seq = sequencer_with_knob(0, &[]);
+            if lead_clip {
+                add_and_select_clip(&mut seq, 0, bar);
+            }
+            ride_knob(&mut seq, KNOB, 0.2, &[(400, 0.9)], 0);
+            seq.playback_tick.store(bar * 4, Ordering::Relaxed);
+            seq.mark_ride_jump(bar * 4);
+            ride_knob(&mut seq, KNOB, 0.9, &[(bar * 4 + 100, 0.5)], 0);
+            let mut record = Record::new();
+
+            let edit = land_ride(&seq, None).unwrap().unwrap();
+            record.edit(&mut seq, edit);
+
+            let landed = cutoff(&seq);
+            assert_eq!(
+                landed,
+                vec![(0, 0.2), (400, 0.9), (bar * 4, 0.9), (bar * 4 + 100, 0.5)],
+                "what the knob stood at was heard where playback jumped to"
+            );
+            assert_eq!(seq.tracks()[0].clips().len(), usize::from(lead_clip));
+            assert!(
+                land_ride(&seq, None).unwrap().is_none(),
+                "the commit spent the buffer"
+            );
+            record.undo(&mut seq);
+            assert!(cutoff(&seq).is_empty());
+            record.redo(&mut seq);
+            assert_eq!(cutoff(&seq), landed);
+        }
+    }
+
+    /// Looping, only the pass holding the last move lands, at the loop's
+    /// own ticks.
+    #[test]
+    fn a_looping_ride_alone_lands_its_last_pass() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = sequencer_with_knob(bar, &[(0, 0.5)]);
+        ride_knob(&mut seq, KNOB, 0.5, &[(400, 0.9)], 0);
+        wrap_loop(&mut seq);
+        ride_knob(&mut seq, KNOB, 0.5, &[(700, 0.1)], bar);
+
+        let mut edit = land_ride(&seq, None).unwrap().unwrap();
+        edit.edit(&mut seq);
+
+        assert_eq!(cutoff(&seq), vec![(0, 0.5), (700, 0.1)]);
+    }
+
+    /// A marquee limits the ride to what was heard inside it, over a clip or
+    /// not, and one over none of it is refused.
+    #[test]
+    fn a_marquee_limits_the_ride() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = sequencer_with_knob(bar * 4, &[(0, 0.5)]);
+        ride_knob(
+            &mut seq,
+            KNOB,
+            0.5,
+            &[(400, 0.6), (bar + 100, 0.7), (bar * 2 + 100, 0.8)],
+            0,
+        );
+
+        assert!(matches!(
+            land_ride(&seq, Some((bar * 3, bar * 4))),
+            Err(MarqueeRefusal::NoKnobTurned)
+        ));
+        let mut edit = land_ride(&seq, Some((bar, bar * 2))).unwrap().unwrap();
+        edit.edit(&mut seq);
+        assert_eq!(
+            cutoff(&seq),
+            vec![(0, 0.5), (bar, 0.6), (bar + 100, 0.7)],
+            "the value it was ridden into the marquee with starts it"
         );
     }
 
-    /// The stopped `/` keeps the turn along with the phrase.
+    /// A marquee that misses the lead clip still frames a ride alone: knob
+    /// moves need no clip.
     #[test]
-    fn a_stopped_take_with_notes_keeps_the_parameter_moves() {
+    fn a_marquee_outside_the_lead_clip_frames_a_ride_alone() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
-        let mut seq = sequencer_with_knob(bar * 2);
+        let mut seq = sequencer_with_knob(bar * 4, &[]);
+        add_and_select_clip(&mut seq, 0, bar);
+        ride_knob(&mut seq, KNOB, 0.5, &[(bar * 2, 0.6)], 0);
+        let marquee = (bar * 2, bar * 3);
+        let framed = |seq: &Sequencer| {
+            seq.capture_framing(Some(CaptureFrame::Marquee(rect(
+                marquee.0, marquee.1, 0, 0,
+            ))))
+        };
+        assert_eq!(framed(&seq), Ok(CaptureFraming::KnobMoves { marquee }));
+
+        seq.capture_clip.add_event(note_on(100));
+        assert_eq!(framed(&seq), Err(MarqueeRefusal::OutsideClip));
+    }
+
+    /// A take played while stopped has no place in time, so it drops its
+    /// knob turns; its wheels stay (decision 14).
+    #[test]
+    fn a_stopped_take_drops_its_knob_turns_and_keeps_its_wheels() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = sequencer_with_knob(bar * 2, &[]);
+        seq.running.store(false, Ordering::Relaxed);
         for tick in [0, bar / 2, bar, bar + bar / 2] {
             seq.capture_clip.add_event(note_on(tick));
+            seq.capture_clip.add_event(mod_at(tick + 100, 50));
             seq.capture_clip.add_event(note_off(tick + 200));
         }
-        turn(&mut seq, 0.2, &[(bar / 4, 0.5)]);
+        ride_knob(&mut seq, KNOB, 0.2, &[(bar / 4, 0.5)], 0);
+        assert!(seq.taken_ride().is_empty());
 
         let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        assert!(!wheel_moves(clip.events()).is_empty());
+        let mut edit: SequencerEdit = CommitClipEdit::from_stopped_capture(&seq, None)
+            .unwrap()
+            .into();
+        edit.edit(&mut seq);
+        assert!(cutoff(&seq).is_empty());
+    }
 
-        assert!(!param_moves(clip.events()).is_empty());
+    /// A turn lands where it was heard: its input stamp is a little behind
+    /// playback by the time it is read, and the clock loops ahead of it.
+    #[test]
+    fn a_turns_stamp_places_it_behind_playback() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = sequencer_with_knob(bar, &[(0, 0.5)]);
+        seq.begin_running_take(0);
+        wrap_loop(&mut seq);
+        wrap_loop(&mut seq);
+        seq.playback_tick.store(400, Ordering::Relaxed);
+        seq.hold_knob(0, 0, Some(0.5), bar * 2 + 395);
+        seq.turn_knob(0, 0, 0.8, bar * 2 + 397);
+        seq.release_knob(0, 0, bar * 2 + 398);
+
+        let mut edit = land_ride(&seq, None).unwrap().unwrap();
+        edit.edit(&mut seq);
+        assert_eq!(cutoff(&seq), vec![(0, 0.5), (395, 0.5), (397, 0.8)]);
     }
 
     /// A move outside a turn is a preset the plugin loaded, not the hand:
@@ -2595,9 +2689,9 @@ mod tests {
     /// keeps it.
     #[test]
     fn a_move_with_no_turn_is_counted_but_not_captured() {
-        let mut seq = sequencer_with_knob(1920);
+        let mut seq = sequencer_with_knob(1920, &[]);
         seq.turn_knob(0, 0, 0.5, 100);
-        assert!(seq.capture_clip.events().is_empty());
+        assert!(seq.taken_ride().is_empty());
         assert_eq!(seq.tracks()[0].knobs_by_hand()[0], Some(0.5));
     }
 
@@ -2605,48 +2699,32 @@ mod tests {
     /// sends a knob's turns, and a knob with no parameter records none.
     #[test]
     fn a_knob_with_no_parameter_records_nothing() {
-        let mut seq = sequencer_with_knob(1920);
+        let mut seq = sequencer_with_knob(1920, &[]);
         seq.hold_knob(0, 3, Some(0.1), 100);
         seq.turn_knob(0, 3, 0.5, 110);
-        assert!(seq.capture_clip.events().is_empty());
+        assert!(seq.taken_ride().is_empty());
     }
 
-    /// The buffer is the selected track's: another track's knob is left out.
+    /// What lands is the selected track's: another track's knob is left out.
     #[test]
-    fn another_tracks_turn_stays_out_of_the_buffer() {
-        let mut seq = sequencer_with_knob(1920);
+    fn another_tracks_turn_does_not_land() {
+        let mut seq = sequencer_with_knob(1920, &[]);
         let mut knobs = UNASSIGNED_KNOBS;
-        knobs[0] = Some(test_param(CUTOFF));
+        knobs[0] = Some(CUTOFF);
         seq.set_track_knobs(1, knobs);
         seq.hold_knob(1, 0, Some(0.1), 100);
         seq.turn_knob(1, 0, 0.5, 110);
-        assert!(seq.capture_clip.events().is_empty());
-    }
-
-    /// A turn is stamped when it happened and handled a frame later, behind
-    /// a note played since: the buffer stays in tick order.
-    #[test]
-    fn a_turn_that_arrives_late_keeps_the_buffer_in_order() {
-        let mut seq = sequencer_with_knob(1920);
-        seq.capture_clip.add_event(note_on(500));
-        turn(&mut seq, 0.1, &[(480, 0.5)]);
-        let ticks: Vec<i32> = seq.capture_clip.events().iter().map(Event::tick).collect();
-        assert_eq!(ticks, vec![480, 480, 500]);
+        assert!(seq.taken_ride().is_empty());
     }
 
     /// A knob reassigned since the turn: its old parameter lands nowhere.
     #[test]
-    fn a_turn_of_a_parameter_no_knob_holds_now_is_dropped_on_commit() {
-        let bar = Meter::FOUR_FOUR.bar_ticks();
-        let mut seq = sequencer_with_knob(bar * 2);
-        seq.capture_clip.add_event(note_on(100));
-        seq.capture_clip.add_event(note_off(300));
-        turn(&mut seq, 0.2, &[(400, 0.9)]);
+    fn a_turn_of_a_parameter_no_knob_holds_now_is_dropped() {
+        let mut seq = sequencer_with_knob(1920, &[]);
+        ride_knob(&mut seq, KNOB, 0.2, &[(400, 0.9)], 0);
+        assert!(!seq.taken_ride().is_empty());
         seq.set_track_knobs(0, UNASSIGNED_KNOBS);
-
-        let (_, clip, _) = seq.build_committed_capture(None).unwrap();
-
-        assert!(param_moves(clip.events()).is_empty());
+        assert!(seq.taken_ride().is_empty());
     }
 
     /// The capture buffer takes a wheel move off the input like a note.
@@ -2848,11 +2926,9 @@ mod tests {
         assert_eq!(
             wheel_moves(seq.selected_clip().unwrap().events()),
             vec![
-                (0, vec![0xB0, 14, 30]),
                 (bar + 100, vec![0xB0, 14, 30]),
                 (bar + 200, vec![0xB0, 14, 60])
-            ],
-            "the turn's start value held from the window's start (`390` decision 9)"
+            ]
         );
     }
 
@@ -2965,7 +3041,7 @@ mod tests {
         seq.capture_clip.add_event(note_off(clip_start + 900));
 
         let mut record: Record<SequencerEdit> = Record::new();
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
         assert_eq!(selected_clip_note_on_ticks(&seq), vec![600]);
 
@@ -3296,7 +3372,7 @@ mod tests {
         }
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, None).unwrap();
+        let edit = InsertCaptureEdit::from_running_capture(&seq, None, None).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(
@@ -3660,7 +3736,9 @@ mod tests {
         take.extend(pitched_note(65, 6000, 6200)); // after
         let seq = punch_into_lead_clip(&take);
 
-        let (insert, _) = seq.build_running_capture_insert(Some(marquee)).unwrap();
+        let (insert, _) = seq
+            .build_running_capture_insert(Some(marquee), &TakenRide::default())
+            .unwrap();
 
         let notes: Vec<(i32, Vec<u8>)> = insert
             .events
@@ -3697,7 +3775,8 @@ mod tests {
             .restore_events(vec![mod_at(0, 20)]);
         let mut record = Record::new();
 
-        let edit = InsertCaptureEdit::from_running_capture(&seq, Some(marquee)).unwrap();
+        let edit =
+            InsertCaptureEdit::from_running_capture(&seq, Some(marquee), Some(marquee)).unwrap();
         record.edit(&mut seq, SequencerEdit::InsertCapture(edit));
 
         assert_eq!(
@@ -3722,7 +3801,9 @@ mod tests {
     fn a_punch_in_with_nothing_inside_lands_nothing() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let seq = punch_into_lead_clip(&pitched_note(60, 100, 300));
-        assert!(InsertCaptureEdit::from_running_capture(&seq, Some((bar, bar * 2))).is_none());
+        assert!(
+            InsertCaptureEdit::from_running_capture(&seq, Some((bar, bar * 2)), None).is_none()
+        );
     }
 
     /// `/`'s refusal of an arranger marquee over `span`, if any.
@@ -3757,6 +3838,7 @@ mod tests {
             framing(&seq, bar, bar * 4),
             Ok(CaptureFraming::PunchIn {
                 span: (bar, bar * 2),
+                marquee: (bar, bar * 4),
                 ruler_origin: 0
             })
         );
@@ -3767,14 +3849,15 @@ mod tests {
         );
     }
 
-    /// A buffer holding only moves of a parameter no knob holds lands
-    /// nothing (they're dropped on the way, `kept_capture`), so a marquee
-    /// outside the lead clip isn't refused over it.
+    /// A ride of a parameter no knob holds any more lands nothing, so a
+    /// marquee outside the lead clip isn't refused over it.
     #[test]
     fn a_marquee_outside_the_lead_clip_over_unheld_knob_moves_is_not_refused() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
-        let seq = punch_into_lead_clip(&[param_at(400, CUTOFF, 0.5)]);
-        seq.running.store(true, Ordering::Relaxed);
+        let mut seq = sequencer_with_knob(bar * 4, &[]);
+        add_and_select_clip(&mut seq, 0, bar);
+        ride_knob(&mut seq, KNOB, 0.2, &[(400, 0.5)], 0);
+        seq.set_track_knobs(0, UNASSIGNED_KNOBS);
         let marquee = CaptureFrame::Marquee(rect(bar * 3, bar * 4, 0, 0));
         assert_eq!(
             seq.capture_framing(Some(marquee)),
@@ -3802,6 +3885,7 @@ mod tests {
             seq.capture_framing(span),
             Ok(CaptureFraming::PunchIn {
                 span: (bar * 2, bar * 3 - 960),
+                marquee: (bar * 2, bar * 3 - 960),
                 ruler_origin: bar * 2 - 960
             })
         );

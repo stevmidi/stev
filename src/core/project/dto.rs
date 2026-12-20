@@ -25,31 +25,17 @@ use crate::{
     core::{config, sequencer::Sequencer, time::Meter},
     metadata::clip_metadata::ClipMetadata,
     models::{
+        automation::{Automation, AutomationMove},
         clip::Clip,
-        event::{Event, ParamMove},
-        knobs::{ParamId, PluginParam, PluginTag, knobs_from_saved},
+        event::Event,
+        knobs::{ParamId, PluginParam, knob_holding, knobs_from_saved},
         markers::{Marker, Markers},
         performance_lane::KeyLength,
         track::{InstrumentRef, Track, TrackOutput, track_name_from_input},
     },
 };
 
-/// A plugin parameter's recorded move, on disk (`archive/400-parameter-knobs.md`
-/// decision 11).
-#[derive(Serialize, Deserialize, Clone, Copy)]
-pub(crate) struct ParamMoveData {
-    /// The parameter's ID in its plugin.
-    pub(crate) param: ParamId,
-    /// The plugin it was recorded on ([`plugin_tag`](crate::models::knobs::plugin_tag)),
-    /// which a clip moved to another track keeps. Absent means the track's
-    /// own plugin, as in a project saved before moves named one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) plugin: Option<PluginTag>,
-    /// Its normalized value, `0.0..=1.0`.
-    pub(crate) value: f64,
-}
-
-/// One event, on disk: MIDI, or a parameter move. `tick` is an event-tick
+/// One event, on disk. `tick` is an event-tick
 /// position; `length` an amount (ticks to the paired `NoteOff`).
 #[derive(Serialize, Deserialize, Clone)]
 pub(crate) struct EventData {
@@ -57,13 +43,8 @@ pub(crate) struct EventData {
     pub(crate) tick: i32,
     /// Note length in ticks (`NoteOn` only; `0` otherwise).
     pub(crate) length: i32,
-    /// Raw MIDI bytes; none for a parameter move.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Raw MIDI bytes.
     pub(crate) midi_message: Vec<u8>,
-    /// The parameter move this event is. Absent on every MIDI event, and so
-    /// in every project saved before parameter moves.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) param_move: Option<ParamMoveData>,
     /// Whether the event is muted. Absent in projects saved before per-event
     /// mute existed — `#[serde(default)]` gives them the unmuted default.
     #[serde(default)]
@@ -77,11 +58,6 @@ impl EventData {
             tick: event.tick(),
             length: event.end_tick() - event.tick(),
             midi_message: event.midi_message().to_vec(),
-            param_move: event.param_move().map(|moved| ParamMoveData {
-                param: moved.param.id,
-                plugin: Some(moved.param.plugin),
-                value: moved.value,
-            }),
             muted: event.is_muted(),
         }
     }
@@ -121,9 +97,8 @@ impl ClipData {
         }
     }
 
-    /// The clip this saved one is, a parameter move with no plugin named
-    /// being `own_plugin`'s.
-    fn into_clip(self, own_plugin: PluginTag) -> Clip {
+    /// The clip this saved one is.
+    fn into_clip(self) -> Clip {
         let mut clip = Clip::new();
         clip.set_start_tick(self.start_tick);
         clip.region_mut()
@@ -133,20 +108,7 @@ impl ClipData {
 
         // Add events (delta_ticks recalculated by add_event)
         for event_data in self.events {
-            let mut event = match event_data.param_move {
-                Some(ParamMoveData {
-                    param,
-                    plugin,
-                    value,
-                }) => {
-                    let param = PluginParam {
-                        plugin: plugin.unwrap_or(own_plugin),
-                        id: param,
-                    };
-                    Event::from_param_move(event_data.tick, ParamMove { param, value })
-                }
-                None => Event::new(event_data.tick, event_data.length, event_data.midi_message),
-            };
+            let mut event = Event::new(event_data.tick, event_data.length, event_data.midi_message);
             event.set_muted(event_data.muted);
             clip.add_event(event);
         }
@@ -264,6 +226,11 @@ pub(crate) struct TrackData {
     /// decision 13).
     #[serde(default, skip_serializing_if = "no_knob_assigned")]
     pub(crate) knobs: Vec<KnobData>,
+    /// The recorded moves of the knobs' parameters, in arrangement ticks
+    /// (`Track::automation`, `730-track-automation.md` decision 23, format 3
+    /// on). Not written while there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) automation: Vec<AutomationData>,
     /// The track's clips.
     pub(crate) clips: Vec<ClipData>,
 }
@@ -295,6 +262,7 @@ impl TrackData {
                     param: param.map(|param| param.id),
                 })
                 .collect(),
+            automation: AutomationData::list_for(track.automation()),
             clips: clips
                 .iter()
                 .map(|clip| ClipData::of(clip, Vec::new()))
@@ -316,6 +284,29 @@ pub(crate) struct KnobData {
     /// The plugin parameter it drives, by ID; absent while unassigned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) param: Option<ParamId>,
+}
+
+/// One parameter's recorded moves, on disk. The parameter is the track's own
+/// plugin's: a plugin swap takes the automation with it, so none is named.
+#[derive(Serialize, Deserialize, Clone)]
+pub(crate) struct AutomationData {
+    /// The parameter's ID in the plugin.
+    pub(crate) param: ParamId,
+    /// Its moves, `[tick, value]`, the value normalized `0.0..=1.0`.
+    pub(crate) moves: Vec<AutomationMove>,
+}
+
+impl AutomationData {
+    /// `automation`, as saved.
+    fn list_for(automation: &Automation) -> Vec<AutomationData> {
+        automation
+            .curves()
+            .map(|(param, moves)| AutomationData {
+                param: param.id,
+                moves: moves.to_vec(),
+            })
+            .collect()
+    }
 }
 
 /// Whether no knob in `knobs` is assigned — the list isn't written then.
@@ -509,6 +500,7 @@ impl Default for ProjectData {
                     color: Some(i),
                     name: None,
                     knobs: Vec::new(),
+                    automation: Vec::new(),
                     clips: Vec::new(),
                 })
                 .collect(),
@@ -612,8 +604,8 @@ impl ProjectData {
     /// This project as a template: what describes the instruments kept (each
     /// track's output and plugin state, name, colour, volume and pan; the
     /// track count, meter and tempo), what describes a performance or a
-    /// passing state reset — no clips, no markers (`600-markers.md` decision
-    /// 10), no track muted, the default loop region, the performance lane at
+    /// passing state reset — no clips, no automation, no markers
+    /// (`600-markers.md` decision 10), no track muted, the default loop region, the performance lane at
     /// a beat a key (it belongs to the piece,
     /// `archive/510-performance-lane-keyboard.md` § Step 1b decision 5). Applied when a template opens, so one holding clips (a project
     /// copied into the folder by hand) still opens empty, and when one is
@@ -626,6 +618,7 @@ impl ProjectData {
         self.markers.clear();
         for track in &mut self.tracks {
             track.muted = false;
+            track.automation.clear();
             track.clips.clear();
         }
         self
@@ -686,10 +679,20 @@ impl ProjectData {
                 let own_plugin = track.output().plugin_tag();
                 let saved_knobs: Vec<Option<ParamId>> =
                     track_data.knobs.iter().map(|knob| knob.param).collect();
-                track.set_knobs(knobs_from_saved(&saved_knobs, own_plugin));
+                let knobs = knobs_from_saved(&saved_knobs, own_plugin);
+                track.set_knobs(knobs);
+                // A parameter no knob holds could never be played or shown.
+                let held = track_data.automation.into_iter().filter_map(|curve| {
+                    let param = PluginParam {
+                        plugin: own_plugin,
+                        id: curve.param,
+                    };
+                    knob_holding(&knobs, param).map(|_| (param, curve.moves))
+                });
+                track.set_automation(Automation::from_saved(held));
 
                 for clip_data in track_data.clips {
-                    let clip = clip_data.into_clip(own_plugin);
+                    let clip = clip_data.into_clip();
                     track.add_clip(&clip);
                     all_metadata.push(ClipMetadata::from_clip(track_idx, &clip));
                 }
@@ -704,8 +707,7 @@ impl ProjectData {
 mod tests {
     use super::*;
     use crate::core::sequencer::test_support::{
-        clip_at, note_off, note_on, param_at, param_moves, stub_instrument, test_sequencer,
-        track_colors,
+        clip_at, note_off, note_on, stub_instrument, test_sequencer, track_colors,
     };
     use crate::models::knobs::{KnobParams, UNASSIGNED_KNOBS, test_param};
 
@@ -866,67 +868,32 @@ mod tests {
         assert_eq!(*sequencer.tracks()[0].knobs(), UNASSIGNED_KNOBS);
     }
 
-    /// A clip's parameter moves survive a save and a load, muted ones too;
-    /// the notes beside them keep their bytes.
+    /// A track's automation survives a save and a load, tied to the plugin
+    /// the track has; a new project has none, and a track without any
+    /// writes no list. A parameter no knob holds is dropped.
     #[test]
-    fn a_parameter_move_round_trips() {
+    fn automation_survives_a_save_and_load() {
         let mut sequencer = test_sequencer();
-        let mut clip = clip_at(0, 1920);
-        let mut muted = param_at(40, 714, 0.5);
-        muted.set_muted(true);
-        clip.restore_events(vec![param_at(10, 714, 0.25), muted, note_on(20)]);
-        sequencer.tracks_mut()[0].add_clip(&clip);
-
+        sequencer.tracks_mut()[0].set_output(stub_instrument(Vec::new()));
+        let plugin = sequencer.tracks()[0].output().plugin_tag();
+        let of = |id| PluginParam { plugin, id };
+        let mut knobs = UNASSIGNED_KNOBS;
+        knobs[3] = Some(of(714));
+        sequencer.set_track_knobs(0, knobs);
+        sequencer.tracks_mut()[0].set_automation(Automation::from_saved([
+            (of(714), vec![(0, 0.25), (9600, 0.1)]),
+            (of(9), vec![(40, 0.5)]),
+        ]));
         let json = serde_json::to_string(&ProjectData::from_sequencer(&sequencer)).unwrap();
+        assert_eq!(json.matches("\"automation\"").count(), 1);
+
+        sequencer.new_project();
+        assert_eq!(*sequencer.tracks()[0].automation(), Automation::default());
         let data: ProjectData = serde_json::from_str(&json).unwrap();
-        let mut loaded = test_sequencer();
-        data.apply_to_sequencer(&mut loaded);
-
-        let events = loaded.tracks()[0].clips()[0].events();
-        assert_eq!(param_moves(events), vec![(10, 714, 0.25), (40, 714, 0.5)]);
-        assert!(events[2].is_muted());
-        assert_eq!(events[1].midi_message(), &[0x90, 60, 100]);
-    }
-
-    /// A move keeps the plugin it was recorded on through a save, on a track
-    /// with another; one saved naming none is the track's own plugin's.
-    #[test]
-    fn a_parameter_move_loads_with_its_plugin() {
-        let mut sequencer = test_sequencer();
-        let mut clip = clip_at(0, 1920);
-        clip.restore_events(vec![param_at(10, 714, 0.25)]);
-        sequencer.tracks_mut()[0].add_clip(&clip);
-        let plugin_after_load = |data: ProjectData| {
-            let mut loaded = test_sequencer();
-            data.apply_to_sequencer(&mut loaded);
-            let event = &loaded.tracks()[0].clips()[0].events()[0];
-            event.param_move().unwrap().param.plugin
-        };
-
-        let data = ProjectData::from_sequencer(&sequencer);
-        assert_eq!(plugin_after_load(data), test_param(714).plugin);
-
-        let mut unnamed = ProjectData::from_sequencer(&sequencer);
-        let event = &mut unnamed.tracks[0].clips[0].events[0];
-        event.param_move.as_mut().unwrap().plugin = None;
-        assert_eq!(
-            plugin_after_load(unnamed),
-            sequencer.tracks()[0].output().plugin_tag()
-        );
-    }
-
-    /// A MIDI event writes no `param_move`, so a project with none reads as
-    /// it always did.
-    #[test]
-    fn a_midi_event_writes_no_param_move() {
-        let event: EventData =
-            serde_json::from_str(r#"{"tick":0,"length":240,"midi_message":[144,60,100]}"#).unwrap();
-        assert!(event.param_move.is_none());
-        assert!(
-            !serde_json::to_string(&event)
-                .unwrap()
-                .contains("param_move")
-        );
+        data.apply_to_sequencer(&mut sequencer);
+        let loaded = sequencer.tracks()[0].automation();
+        assert_eq!(loaded.moves(of(714)), [(0, 0.25), (9600, 0.1)]);
+        assert!(!loaded.has_moves(of(9)));
     }
 
     /// A track with no knob assigned writes no knob list, and an assigned
@@ -1355,6 +1322,7 @@ mod tests {
             color: None,
             name: None,
             knobs: Vec::new(),
+            automation: Vec::new(),
             clips: Vec::new(),
         };
         let json = serde_json::to_string(&track).unwrap();
@@ -1422,7 +1390,6 @@ mod tests {
                 tick: 480,
                 length: 240,
                 midi_message: vec![0x90, 60, 100],
-                param_move: None,
                 muted: false,
             }],
         };
@@ -1457,7 +1424,6 @@ mod tests {
             tick: 0,
             length: 240,
             midi_message: vec![0x90, 60, 100],
-            param_move: None,
             muted: true,
         };
         let json = serde_json::to_string(&event).unwrap();

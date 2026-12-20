@@ -25,8 +25,9 @@ use crate::models::{
     event::{Event, EventType},
 };
 
-use super::super::capture::InsertGrid;
+use super::super::capture::{InsertGrid, PassFraming};
 use super::super::{CaptureInsert, Sequencer};
+use super::automation_edits::RideLanding;
 use super::pass_steps::{PassRefusal, PassStep, PassStepEdit, Passes};
 use super::{EditResult, SequencerEdit};
 
@@ -64,6 +65,9 @@ pub(crate) struct InsertCaptureEdit {
     /// Where the take's wheel span ends, in the clip's event ticks
     /// ([`Clip::land_take`]).
     wheel_end: i32,
+    /// The knob moves that land on the track with it
+    /// (`730-track-automation.md` decision 8).
+    ride: Option<RideLanding>,
     /// `true` until the first `edit()` has cleared the capture buffer.
     consume_capture: bool,
     /// What `,`/`.` can step the take through.
@@ -72,30 +76,39 @@ pub(crate) struct InsertCaptureEdit {
 
 impl InsertCaptureEdit {
     /// The running `/` with a lead clip, punched in over `punch_in` when a
-    /// marquee frames it ([`Sequencer::build_running_capture_insert`]).
+    /// marquee frames it ([`Sequencer::build_running_capture_insert`]), the
+    /// knob moves of the same pass inside `ridden_in`, that marquee uncut.
     /// `None` when nothing would land in the clip, so nothing enters the
     /// record.
     pub(crate) fn from_running_capture(
         sequencer: &Sequencer,
         punch_in: Option<(i32, i32)>,
+        ridden_in: Option<(i32, i32)>,
     ) -> Option<Self> {
-        let (insert, grid) = sequencer.build_running_capture_insert(punch_in)?;
-        let passes = Passes::running(grid.loops().then_some(grid));
-        Self::consuming(sequencer, insert, passes)
+        let ride = sequencer.taken_ride();
+        let (insert, grid) = sequencer.build_running_capture_insert(punch_in, &ride)?;
+        let grid = grid.loops().then_some(grid);
+        let pass = grid.map(|grid| {
+            let last = grid.last_pass(&sequencer.capture_clip, &ride);
+            grid.ride_pass(&ride, last)
+        });
+        let landing = RideLanding::new(sequencer, insert.track_idx, &ride, pass, ridden_in);
+        Self::consuming(sequencer, insert, landing, Passes::running(grid, ride))
     }
 
     /// Enter in a take session (`archive/290-framing-a-take.md`): the framed notes
     /// [`Sequencer::finish_take_framing`] returned, inserted at the target's
     /// clip cursor. `None` when the target clip is gone.
     pub(crate) fn from_insert(sequencer: &Sequencer, insert: CaptureInsert) -> Option<Self> {
-        Self::consuming(sequencer, insert, Passes::None)
+        Self::consuming(sequencer, insert, None, Passes::None)
     }
 
-    /// An insert of `insert` into its clip, armed to clear the capture
-    /// buffer it came from, `passes` to step through.
+    /// An insert of `insert` into its clip and `ride` on its track, armed to
+    /// clear the capture buffer they came from, `passes` to step through.
     fn consuming(
         sequencer: &Sequencer,
         insert: CaptureInsert,
+        ride: Option<RideLanding>,
         passes: Passes<InsertGrid>,
     ) -> Option<Self> {
         let selected_event_ids = sequencer
@@ -110,6 +123,7 @@ impl InsertCaptureEdit {
             },
             events: insert.events,
             wheel_end: insert.wheel_end,
+            ride,
             consume_capture: true,
             passes,
         })
@@ -142,6 +156,10 @@ impl InsertCaptureEdit {
             *inserted_take = self.take_pitch_range();
         }
 
+        if let Some(ride) = &self.ride {
+            ride.apply(sequencer);
+        }
+
         if self.consume_capture && !matches!(result, EditResult::NoOp) {
             self.passes.keep(sequencer);
             sequencer.reset_capture();
@@ -150,8 +168,12 @@ impl InsertCaptureEdit {
         result
     }
 
-    /// Restores the clip's events from before the insert.
+    /// Restores the clip's events from before the insert, and the track's
+    /// automation.
     pub(super) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        if let Some(ride) = &self.ride {
+            ride.revert(sequencer);
+        }
         self.state.undo(sequencer)
     }
 
@@ -181,7 +203,13 @@ impl InsertCaptureEdit {
         stepped.restore_shared_events(Arc::clone(pre_events));
         stepped.restore_event_selection(&clip.selected_event_ids());
         stepped.land_take(&events, kept.grid.wheel_end());
-        let edit = PassStepEdit::new(self.state.track_idx, clip, &stepped, index, events);
+        let ride_pass = kept.grid.ride_pass(&kept.ride, kept.pass(index));
+        let automation = self
+            .ride
+            .as_ref()
+            .map(|ride| ride.step(&kept.ride, ride_pass));
+        let track_idx = self.state.track_idx;
+        let edit = PassStepEdit::new(track_idx, clip, &stepped, automation, index, events);
         Ok((edit, kept.label(index)))
     }
 
@@ -190,10 +218,11 @@ impl InsertCaptureEdit {
     /// 4), so a redo lands the pass it shows, and anything else drops the
     /// kept buffer. Whether the step was taken in.
     pub(super) fn absorb(&mut self, step: Option<&PassStepEdit>) -> bool {
-        let Some(step) = self.passes.absorb(step, self.state.clip_id) else {
+        let Some(step) = self.passes.absorb(step, Some(self.state.clip_id)) else {
             return false;
         };
         self.events.clone_from(&step.take);
+        step.put_in_ride(self.ride.as_mut());
         true
     }
 
@@ -694,11 +723,10 @@ impl NudgeNotesEdit {
 // refuses a span that would change nothing, so no empty step enters the record.
 // ---------------------------------------------------------------------------
 
-/// A controller lane's `Delete` (`archive/380-wheel-lane.md` decision 18,
-/// `archive/390-knob-panel.md` decision 13): `controller` cleared over the
-/// event-tick span `start..end` of the lead clip — a wheel back to rest, a
-/// knob's parameter held at the value before the span
-/// ([`Clip::clear_controller_span`]). `undo()` restores the clip's events
+/// A wheel lane's `Delete` (`archive/380-wheel-lane.md` decision 18):
+/// `controller` cleared over the event-tick span `start..end` of the lead
+/// clip, back to rest ([`Clip::clear_controller_span`]); a knob lane's is
+/// [`ClearAutomationSpanEdit`](super::ClearAutomationSpanEdit). `undo()` restores the clip's events
 /// from before, as the controller takes' undo does. The note selection is
 /// kept.
 pub(crate) struct ClearControllerSpanEdit {

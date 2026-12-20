@@ -3,15 +3,18 @@
 //! Turning a knob is not undoable, like volume and pan; assigning one is
 //! (`SetKnobParamEdit`). The parameter itself is set by the view, straight on
 //! the plugin; here a turn counts for the unsaved prompt, holds off playback
-//! and goes into the capture buffer, where `/` keeps it.
+//! and goes into the [`Ride`](super::capture::Ride), which `/` lands on the
+//! track (`730-track-automation.md`).
 
-use crate::models::clip::Clip;
-use crate::models::event::{Event, ParamMove};
+use uuid::Uuid;
+
+use crate::core::time;
 #[cfg(test)]
 use crate::models::knobs::KnobParams;
-use crate::models::knobs::{UNASSIGNED_KNOBS, knob_holding};
+use crate::models::knobs::PluginParam;
 
 use super::Sequencer;
+use super::capture::TakenRide;
 
 impl Sequencer {
     /// Gives the track at `track_idx` `knobs`. Out-of-range indices are
@@ -24,12 +27,13 @@ impl Sequencer {
     }
 
     /// The hand took hold of knob `knob` of the track at `track_idx`, which
-    /// stood at `start` (normalized, if known): a drag in the knob panel, or
-    /// a turn beginning in the plugin's editor. Playback lets go of its
-    /// parameter until [`release_knob`](Self::release_knob) (decision 6),
-    /// and the turn's start value goes ahead of its first move, stamped
-    /// `tick`, for a landing to hold the stretch before the turn at
-    /// (decision 10). Out-of-range indices are ignored.
+    /// stood at `start` (normalized, if known), at `tick`, its `clock_tick`:
+    /// a drag in the knob panel, or a turn beginning in the plugin's editor.
+    /// Playback lets go of its parameter until
+    /// [`release_knob`](Self::release_knob) (`400` decision 6), and while
+    /// running the ride counts it as replacing what the track holds from
+    /// here (`730-track-automation.md` decision 11). Out-of-range indices
+    /// are ignored.
     pub(crate) fn hold_knob(
         &mut self,
         track_idx: usize,
@@ -41,16 +45,21 @@ impl Sequencer {
             return;
         };
         track.hold_knob(knob);
-        if let Some(start) = start {
-            self.capture_knob_move(track_idx, knob, start, tick);
+        if let Some((track_id, param)) = self.ridden_param(track_idx, knob) {
+            let at = self.mark_ride_clock(tick);
+            self.ride.hold(track_id, param, start, at);
         }
     }
 
-    /// The hand let go of knob `knob` of the track at `track_idx`.
-    /// Out-of-range indices are ignored.
-    pub(crate) fn release_knob(&mut self, track_idx: usize, knob: usize) {
+    /// The hand let go of knob `knob` of the track at `track_idx` at `tick`,
+    /// its `clock_tick`. Out-of-range indices are ignored.
+    pub(crate) fn release_knob(&mut self, track_idx: usize, knob: usize, tick: i32) {
         if let Some(track) = self.tracks.get_mut(track_idx) {
             track.release_knob(knob);
+        }
+        if let Some((track_id, param)) = self.ridden_param(track_idx, knob) {
+            let at = self.mark_ride_clock(tick);
+            self.ride.release(track_id, param, at);
         }
     }
 
@@ -59,17 +68,20 @@ impl Sequencer {
     /// drag in the knob panel, or the parameter's control turned in the
     /// plugin's editor. Counts toward the unsaved prompt
     /// (`archive/400-parameter-knobs.md` decision 9), and a held knob's turn goes
-    /// into the capture buffer (decision 10): a move outside a turn is the
-    /// plugin's own doing, a preset it loaded. Out-of-range indices are
-    /// ignored.
+    /// into the ride: a move outside a turn is the plugin's own doing, a
+    /// preset it loaded. Out-of-range indices are ignored.
     pub(crate) fn turn_knob(&mut self, track_idx: usize, knob: usize, value: f64, tick: i32) {
         let value = value.clamp(0.0, 1.0);
         let Some(track) = self.tracks.get_mut(track_idx) else {
             return;
         };
         track.set_knob_by_hand(knob, value);
-        if track.is_knob_held(knob) {
-            self.capture_knob_move(track_idx, knob, value, tick);
+        if !track.is_knob_held(knob) {
+            return;
+        }
+        if let Some((track_id, param)) = self.ridden_param(track_idx, knob) {
+            let at = self.mark_ride_clock(tick);
+            self.ride.turn(track_id, param, value, at);
         }
     }
 
@@ -81,44 +93,49 @@ impl Sequencer {
         }
     }
 
-    /// Puts knob `knob`'s parameter at `value` in the capture buffer, at
-    /// `tick`. The buffer is the selected track's, as the live keyboard is:
-    /// another track's turn is left out, its parameter meaningless to the
-    /// clip a commit lands in.
-    fn capture_knob_move(&mut self, track_idx: usize, knob: usize, value: f64, tick: i32) {
-        if self.selected_track_index() != Some(track_idx) {
-            return;
+    /// The track at `track_idx` and the parameter its knob `knob` drives, as
+    /// the ride names them.
+    fn ridden_param(&self, track_idx: usize, knob: usize) -> Option<(Uuid, PluginParam)> {
+        let track = self.tracks.get(track_idx)?;
+        Some((track.id(), (*track.knobs().get(knob)?)?))
+    }
+
+    /// The take tick of input stamped `tick` by the capture clock, telling
+    /// the ride how the two numberings sit. A stamp is when the input
+    /// happened and it is read a little later, so the take tick is
+    /// playback's now less that lag: the clock agrees with playback in phase
+    /// only (`150-clock-position-sync.md`), and the lag is far under half a
+    /// loop. `None` while stopped, where a turn has no place in time.
+    pub(super) fn mark_ride_clock(&mut self, tick: i32) -> Option<i32> {
+        if !self.is_running() {
+            return None;
         }
-        let Some(&Some(param)) = self.tracks[track_idx].knobs().get(knob) else {
-            return;
-        };
-        self.mark_capture_clock(tick);
-        let param_move = ParamMove {
-            param,
-            value: value.clamp(0.0, 1.0),
-        };
-        // A turn is stamped when it happened but reaches the buffer a frame
-        // later, maybe behind a note played since.
-        self.capture_clip
-            .add_late_event(Event::from_param_move(tick, param_move));
+        let playback = self.playback_tick();
+        let now = self.ride.now(playback);
+        let apart = playback - tick;
+        let lag = apart - time::snap_to_grid(apart, self.capture_loop_length());
+        let at = (now - lag.max(0)).max(0);
+        self.ride.mark_clock(tick, at);
+        Some(at)
     }
 
-    /// The capture buffer as a running take reads it: a copy, holding only
-    /// what [`keep_knob_moves`](Self::keep_knob_moves) keeps.
-    pub(super) fn kept_capture(&self) -> Clip {
-        let mut capture = self.capture_clip.clone();
-        self.keep_knob_moves(&mut capture);
-        capture
+    /// Playback moved to `tick` (a wrap, a jump, a start): the ride's next
+    /// moves are heard from there.
+    pub(crate) fn mark_ride_jump(&mut self, tick: i32) {
+        self.ride.jump(tick);
     }
 
-    /// Drops from `capture` — a copy of the capture buffer on its way to a
-    /// commit — the parameter moves no knob of the selected track holds now:
-    /// turned on a knob reassigned since, or before the track changed. They
-    /// could only sit in the clip unheard.
-    pub(super) fn keep_knob_moves(&self, capture: &mut Clip) {
-        let knobs = self
-            .selected_track()
-            .map_or(UNASSIGNED_KNOBS, |track| *track.knobs());
-        capture.rewrite_param_moves(|param| knob_holding(&knobs, param).is_none(), None);
+    /// The knob moves a `/` would land on the selected track now; none
+    /// without one.
+    pub(super) fn taken_ride(&self) -> TakenRide {
+        self.selected_track()
+            .map_or_else(TakenRide::default, |track| {
+                self.ride.taken(
+                    track.id(),
+                    track.knobs(),
+                    track.automation(),
+                    self.playback_tick(),
+                )
+            })
     }
 }

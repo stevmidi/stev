@@ -11,12 +11,18 @@
 //! re-triggers a note that is already sounding when playback arrives at a
 //! clip's start — the counterpart case, where the `NoteOn` is hidden just
 //! *before* the region. Its [`ControllerTracker`] does the same for the
-//! pitch bend and mod wheels, which have no release, and the parameters its
-//! knobs drive: every [`seek`](Track::seek) and clip-start arrival chases the
+//! pitch bend and mod wheels and the sustain pedal, which have no release:
+//! every [`seek`](Track::seek) and clip-start arrival chases the
 //! value in force where playback lands (a wheel's rest in a gap), so a clip
 //! end, a loop wrap or a jump never leaves the synth bent. Clips are kept sorted
 //! by start tick and rejected on overlap. Pure data — the sequencer drives it
 //! one [`tick`](Track::tick) at a time.
+//!
+//! The parameters its knobs drive are the track's own
+//! ([`Automation`], `730-track-automation.md`), whatever the clips do: each
+//! tick [`due_param`](Track::due_param) compares the move in force there with
+//! the last one played, so a start, a jump, a loop wrap and an edit under
+//! the playhead need no code of their own.
 //!
 //! A track has two indices. Its **position** (where it sits in
 //! `Sequencer::tracks`, which lane it draws in) changes when a track above it
@@ -33,13 +39,13 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::core::config::TRACK_NAME_MAX_CHARS;
-use crate::core::midi::message::Controller;
 use crate::models::{
+    automation::{Automation, AutomationMove},
     clip::{Clip, ClipBounds, EventSpaceRetime},
     controllers::{ControllerTracker, ControllerValues},
     event::Event,
     knobs::{
-        KNOB_COUNT, KnobParams, PluginParam, PluginTag, UNASSIGNED_KNOBS, knob_holding, plugin_tag,
+        KNOB_COUNT, KnobParams, ParamMove, PluginParam, PluginTag, UNASSIGNED_KNOBS, plugin_tag,
     },
 };
 
@@ -90,7 +96,7 @@ impl TrackOutput {
         }
     }
 
-    /// The tag parameter moves on this output carry: the plugin's, any
+    /// The tag the parameters of this output carry: the plugin's, any
     /// value for no plugin, which has no parameters.
     pub(crate) fn plugin_tag(&self) -> PluginTag {
         self.instrument()
@@ -206,8 +212,7 @@ pub(crate) struct Track {
     /// Which controllers the track's playback has moved, and the values due
     /// at the next [`tick`](Self::tick) — drained after
     /// `pending_note_offs`, before `pending_note_ons`, so a chased note
-    /// sounds at the chased bend. Only the wheels, the pedal and the knobs'
-    /// parameters are chased
+    /// sounds at the chased bend. Only the wheels and the pedal are chased
     /// ([`chase_controllers`](Self::chase_controllers)). See
     /// `models::controllers`.
     controllers: ControllerTracker,
@@ -240,6 +245,14 @@ pub(crate) struct Track {
     /// a parameter of its plugin each, or none — persisted
     /// (`TrackData::knobs`). See `models::knobs`.
     knobs: KnobParams,
+    /// The recorded moves of those parameters, at arrangement ticks —
+    /// persisted (`TrackData::automation`). See `models::automation`.
+    automation: Automation,
+    /// Per knob, the move of its parameter playback last had in force:
+    /// another one in force at the playhead is due
+    /// ([`due_param`](Self::due_param)). `None` until playback meets one, and
+    /// after a jump, so the value where it lands always goes out.
+    played_moves: [Option<AutomationMove>; KNOB_COUNT],
     /// Per knob, whether the hand holds it — a drag, or its parameter's
     /// control turned in the plugin's editor: the hand wins, and playback
     /// drops the parameter's moves until the turn ends
@@ -276,6 +289,8 @@ impl Track {
             current_tick: 0,
             output,
             knobs: UNASSIGNED_KNOBS,
+            automation: Automation::default(),
+            played_moves: [None; KNOB_COUNT],
             held_knobs: [false; KNOB_COUNT],
             knobs_by_hand: [None; KNOB_COUNT],
             plugin_changes: 0,
@@ -351,6 +366,7 @@ impl Track {
         self.knobs = knobs;
         self.knobs_by_hand = [None; KNOB_COUNT];
         self.held_knobs = [false; KNOB_COUNT];
+        self.played_moves = [None; KNOB_COUNT];
     }
 
     /// Puts knob `knob` on `param`. Returns whether there is such a knob.
@@ -360,25 +376,37 @@ impl Track {
         };
         *slot = param;
         self.held_knobs[knob] = false;
+        self.played_moves[knob] = None;
         true
+    }
+
+    /// The recorded moves of the knobs' parameters — see the field.
+    pub(crate) fn automation(&self) -> &Automation {
+        &self.automation
+    }
+
+    /// Replaces the recorded moves (an edit, its undo, a project load).
+    /// Playback follows at the next tick.
+    pub(crate) fn set_automation(&mut self, automation: Automation) {
+        self.automation = automation;
+    }
+
+    /// The recorded moves, for the time edits that shift them.
+    pub(crate) fn automation_mut(&mut self) -> &mut Automation {
+        &mut self.automation
     }
 
     /// The hand takes hold of knob `knob`: until
     /// [`release_knob`](Self::release_knob) playback drops its parameter's
-    /// moves, and from here on the plugin is where the hand put it, so a
-    /// stop or a seek treats it as the player's
-    /// ([`ControllerTracker::hand_over`]).
+    /// moves.
     pub(crate) fn hold_knob(&mut self, knob: usize) {
         if let Some(held) = self.held_knobs.get_mut(knob) {
             *held = true;
         }
-        if let Some(&Some(param)) = self.knobs.get(knob) {
-            self.controllers.hand_over(Controller::Param(param));
-        }
     }
 
     /// The hand let go of knob `knob`: playback has its parameter back from
-    /// the clip's next move or chase.
+    /// the next move on, or the next jump.
     pub(crate) fn release_knob(&mut self, knob: usize) {
         if let Some(held) = self.held_knobs.get_mut(knob) {
             *held = false;
@@ -390,31 +418,22 @@ impl Track {
         self.held_knobs.get(knob).copied().unwrap_or(false)
     }
 
-    /// Whether playback sends `controller` on this track. Anything MIDI
-    /// does. A parameter takes a plugin and a knob: one no knob of this track
-    /// holds — pasted from a track with another plugin, even with an ID a
-    /// knob here has — means nothing to this track's plugin, and one the
-    /// hand holds is the hand's.
-    fn plays(&self, controller: Controller) -> bool {
-        let Controller::Param(param) = controller else {
-            return true;
-        };
-        matches!(self.output, TrackOutput::Instrument(_))
-            && knob_holding(&self.knobs, param).is_some_and(|knob| !self.held_knobs[knob])
-    }
-
-    /// The ids and event lists of the clips holding a move of a parameter
-    /// `matches` accepts — what an edit that rewrites those moves keeps for
-    /// its undo.
-    pub(crate) fn clips_with_param_moves(
-        &self,
-        matches: impl Fn(PluginParam) -> bool,
-    ) -> Vec<(Uuid, Arc<Vec<Event>>)> {
-        self.clips
-            .iter()
-            .filter(|clip| clip.has_param_moves(&matches))
-            .map(|clip| (clip.id(), Arc::clone(clip.shared_events())))
-            .collect()
+    /// The value knob `knob`'s parameter moves to at the playhead, for the
+    /// sequencer to send ahead of [`tick`](Self::tick)'s notes: the move in
+    /// force there, when it isn't the one playback had in force before.
+    /// Called once per knob and tick. `None` with nothing new to say — on a
+    /// MIDI Out track always, and while the hand holds the knob. The moves
+    /// passed meanwhile are gone: after the release the value holds until
+    /// the next one (`730-track-automation.md` decisions 5–7, 12).
+    pub(crate) fn due_param(&mut self, knob: usize) -> Option<ParamMove> {
+        let param = self.knobs[knob]?;
+        if !matches!(self.output, TrackOutput::Instrument(_)) {
+            return None;
+        }
+        let in_force = self.automation.in_force(param, self.current_tick);
+        let last = std::mem::replace(&mut self.played_moves[knob], in_force);
+        let (_, value) = in_force.filter(|_| last != in_force && !self.held_knobs[knob])?;
+        Some(ParamMove { param, value })
     }
 
     /// Where the hand last put each knob — see the field.
@@ -444,20 +463,15 @@ impl Track {
     }
 
     /// Chases `target` — the values in force where playback lands — on the
-    /// controllers this track follows: those with a rest (the two wheels and
-    /// the sustain pedal, [`Controller::RESTING`]) and its knobs'
-    /// parameters. Any other CC in a clip (pasted, imported, a CC knob's from
-    /// an older project) plays as it comes and is never chased: with no rest
-    /// to return to, a stop could never let go of it. The pedal can be
-    /// chased because a stop lifts it after releasing the notes, and a jump
-    /// lifts it before the chase presses it again
+    /// controllers with a rest: the two wheels and the sustain pedal
+    /// ([`Controller::RESTING`](crate::core::midi::message::Controller::RESTING)). Any other CC in a clip (pasted, imported,
+    /// a CC knob's from an older project) plays as it comes and is never
+    /// chased: with no rest to return to, a stop could never let go of it.
+    /// The pedal can be chased because a stop lifts it after releasing the
+    /// notes, and a jump lifts it before the chase presses it again
     /// ([`jump_controllers`](Self::jump_controllers)).
     fn chase_controllers(&mut self, target: &ControllerValues) {
-        let params = self.knobs.iter().flatten().copied();
-        let followed = Controller::RESTING
-            .into_iter()
-            .chain(params.map(Controller::Param));
-        self.controllers.chase(target, followed);
+        self.controllers.chase(target);
     }
 
     /// Returns the MIDI channel for this track. Instrument tracks play into the
@@ -516,9 +530,11 @@ impl Track {
         Some(self.clips.remove(idx))
     }
 
-    /// Drops every clip and resets playback state to the start.
-    pub(crate) fn clear_clips(&mut self) {
+    /// Drops every clip and all automation, and resets playback state to the
+    /// start.
+    pub(crate) fn clear(&mut self) {
         self.clips.clear();
+        self.automation = Automation::default();
         self.current_clip_idx = None;
         self.current_tick = 0;
     }
@@ -588,13 +604,16 @@ impl Track {
     /// Drains staged [`pending_note_offs`](Self::pending_note_offs) then
     /// `pending_note_ons` first, then re-seeks if the current clip went away
     /// or another unmuted clip now covers the position, then plays the
-    /// current clip. `None` when nothing sounds this tick.
+    /// current clip. `None` when nothing (more) sounds this tick: the
+    /// position then moves on, clips or not, since the track's automation
+    /// plays through gaps and on a track with no clips.
     pub(crate) fn tick(&mut self) -> Option<Event> {
         if let Some(event) = self.drain_pending() {
             return Some(event);
         }
 
         if self.clips.is_empty() {
+            self.current_tick += 1;
             return None;
         }
 
@@ -681,15 +700,11 @@ impl Track {
                 if let Some(event) = self.drain_pending() {
                     return Some(event);
                 }
-                // Play clip (its events). A parameter move playback doesn't
-                // send is dropped here, the next event on the tick after it.
-                while let Some(event) = self.clips.get_mut(clip_idx).and_then(Clip::tick) {
+                // Play clip (its events).
+                if let Some(event) = self.clips.get_mut(clip_idx).and_then(Clip::tick) {
                     if !event.is_muted()
                         && let Some((controller, value)) = event.controller_move()
                     {
-                        if !self.plays(controller) {
-                            continue;
-                        }
                         self.controllers.observe(controller, value);
                     }
                     return Some(event);
@@ -717,18 +732,14 @@ impl Track {
 
     /// Pops one staged event: note-offs queued from a clip that was muted,
     /// removed, or reached its own region end mid-playback go first, then
-    /// the due controller values (a seek's chase; not a knob the hand holds),
-    /// then the chased note-ons queued when playback arrived at a clip whose
+    /// the due controller values (a seek's chase), then the chased note-ons queued when playback arrived at a clip whose
     /// content has a note already "in flight" at its start. `None` once
     /// nothing is staged.
     fn drain_pending(&mut self) -> Option<Event> {
         if let Some(off) = self.pending_note_offs.pop() {
             return Some(off);
         }
-        while let Some((controller, value)) = self.controllers.next_due() {
-            if !self.plays(controller) {
-                continue;
-            }
+        if let Some((controller, value)) = self.controllers.next_due() {
             self.controllers.observe(controller, value);
             return Some(Event::controller_move_at(0, controller, value, 0));
         }
@@ -772,8 +783,10 @@ impl Track {
     /// the pedal-up (channel 0) for the sequencer to send now, if the
     /// track's playback may have the pedal down, and the next [`seek`](Self::seek)
     /// resends the controller values the synth may not have heard — see
-    /// [`ControllerTracker::jump`].
+    /// [`ControllerTracker::jump`]. Every knob's parameter goes to the value
+    /// in force where playback lands, wherever the hand left it.
     pub(crate) fn jump_controllers(&mut self) -> Vec<Vec<u8>> {
+        self.played_moves = [None; KNOB_COUNT];
         self.controllers.jump()
     }
 
@@ -2122,14 +2135,11 @@ mod tests {
         );
     }
 
-    /// A `NoteOn` at `tick`.
-    fn note_on_at(tick: i32) -> Event {
-        Event::new(tick, 0, vec![0x90, 60, 100])
-    }
+    const CUTOFF: PluginParam = test_param(714);
 
-    /// A plugin's track with knob 0 on parameter 714 and `events` in a clip
-    /// from tick 0.
-    fn track_with_knob_clip(events: Vec<Event>) -> Track {
+    /// A plugin's track with knob 0 on parameter 714, its automation
+    /// `moves`, and no clip.
+    fn automated_track(moves: &[AutomationMove]) -> Track {
         let plugin = TrackOutput::Instrument(InstrumentRef {
             bundle_path: "/x.vst3".into(),
             plugin_id: "com.example.synth".into(),
@@ -2138,117 +2148,121 @@ mod tests {
         });
         let mut track = Track::new(plugin, 0, 0);
         let mut knobs = UNASSIGNED_KNOBS;
-        knobs[0] = Some(test_param(714));
+        knobs[0] = Some(CUTOFF);
         track.set_knobs(knobs);
-        let mut clip = clip_at(0, 1000);
-        clip.restore_events(events);
-        track.add_clip(&clip);
+        track.set_automation(Automation::from_saved([(CUTOFF, moves.to_vec())]));
         track.seek(0);
         track
     }
 
-    /// A move of parameter 714 to `value` at `tick`.
-    fn cutoff(tick: i32, value: f64) -> Event {
-        Event::controller_move_at(tick, Controller::Param(test_param(714)), value, 0)
-    }
-
-    /// The parameter values played by tick `until`.
-    fn params_until(track: &mut Track, until: i32) -> Vec<f64> {
+    /// The `(tick, value)` knob 0's parameter is sent up to tick `until`,
+    /// played as the sequencer plays it.
+    fn params_until(track: &mut Track, until: i32) -> Vec<(i32, f64)> {
         let mut played = Vec::new();
         while track.current_tick < until {
-            if let Some(event) = track.tick() {
-                played.extend(event.param_move().map(|moved| moved.value));
-            }
+            let tick = track.current_tick;
+            played.extend(track.due_param(0).map(|moved| (tick, moved.value)));
+            while track.tick().is_some() {}
         }
         played
     }
 
+    /// Automation is the track's: it plays with no clip there, through a
+    /// gap and past the last clip.
     #[test]
-    fn a_loop_wrap_chases_a_parameter_back_to_the_value_in_force() {
-        let mut track = track_with_knob_clip(vec![cutoff(0, 0.2), cutoff(300, 0.8)]);
-        assert_eq!(params_until(&mut track, 400), vec![0.2, 0.8]);
-        track.seek(100);
-        assert_eq!(params_until(&mut track, 200), vec![0.2]);
+    fn automation_plays_with_and_without_clips() {
+        let moves = [(0, 0.2), (300, 0.4), (700, 0.6)];
+        let mut empty = automated_track(&moves);
+        assert_eq!(params_until(&mut empty, 800), moves);
+
+        let mut track = automated_track(&moves);
+        track.add_clip(&clip_at(100, 100));
+        track.add_clip(&clip_at(400, 100));
+        track.seek(0);
+        assert_eq!(params_until(&mut track, 800), moves);
     }
 
-    /// A clip pasted from another plugin's track can hold an ID a knob here
-    /// has: it is another control, so neither playback nor a chase sends it.
+    /// The same place in the song always has the same sound: a jump sends
+    /// the value in force where it lands, in a gap and past the last clip
+    /// too, even when it is the one sent last.
     #[test]
-    fn another_plugins_parameter_stays_silent_whatever_its_id() {
-        let foreign = Controller::Param(PluginParam { plugin: 2, id: 714 });
-        let mut track = track_with_knob_clip(vec![
-            Event::controller_move_at(0, foreign, 0.2, 0),
-            Event::controller_move_at(300, foreign, 0.8, 0),
-        ]);
-        assert!(params_until(&mut track, 400).is_empty());
-        track.seek(100);
+    fn a_jump_chases_the_value_in_force_wherever_it_lands() {
+        let mut track = automated_track(&[(0, 0.2), (300, 0.8)]);
+        track.add_clip(&clip_at(0, 100));
+        assert_eq!(params_until(&mut track, 400), vec![(0, 0.2), (300, 0.8)]);
+        for (to, value) in [(100, 0.2), (5000, 0.8), (5000, 0.8), (200, 0.2)] {
+            track.jump_controllers();
+            track.seek(to);
+            assert_eq!(params_until(&mut track, to + 10), vec![(to, value)]);
+        }
+    }
+
+    /// Nothing is sent before a parameter's first move.
+    #[test]
+    fn before_the_first_move_nothing_is_sent() {
+        let mut track = automated_track(&[(300, 0.8)]);
+        assert!(params_until(&mut track, 300).is_empty());
+        assert_eq!(params_until(&mut track, 301), vec![(300, 0.8)]);
+    }
+
+    /// An edit under the playhead is heard at once; one elsewhere isn't
+    /// resent.
+    #[test]
+    fn an_edit_of_the_value_in_force_goes_out_at_the_next_tick() {
+        let mut track = automated_track(&[(0, 0.2), (300, 0.8)]);
+        params_until(&mut track, 100);
+        track.set_automation(Automation::from_saved([(
+            CUTOFF,
+            vec![(0, 0.2), (300, 0.5)],
+        )]));
         assert!(params_until(&mut track, 200).is_empty());
+        track.set_automation(Automation::from_saved([(CUTOFF, vec![(0, 0.6)])]));
+        assert_eq!(params_until(&mut track, 400), vec![(200, 0.6)]);
     }
 
-    /// In a gap a parameter stays where it was: it has no rest to go to.
+    /// The hand wins from the hold to the release, jumps included. After
+    /// it the value holds until the next move or jump.
     #[test]
-    fn a_seek_into_a_gap_leaves_a_parameter_where_it_was() {
-        let mut track = track_with_knob_clip(vec![cutoff(0, 0.2)]);
-        params_until(&mut track, 10);
-        track.seek(5000);
-        assert!(params_until(&mut track, 5010).is_empty());
-    }
-
-    /// The hand wins from the hold to the release, chase and clip alike,
-    /// and the clip has the parameter back after it.
-    #[test]
-    fn a_held_knob_drops_its_moves_and_chases_until_released() {
-        let mut track = track_with_knob_clip(vec![cutoff(0, 0.2), cutoff(300, 0.8)]);
+    fn a_held_knob_drops_its_moves_until_released() {
+        let mut track = automated_track(&[(0, 0.2), (50, 0.3), (300, 0.8)]);
         track.hold_knob(0);
         assert!(track.is_knob_held(0));
-        assert!(params_until(&mut track, 400).is_empty());
-        track.seek(100);
-        assert!(params_until(&mut track, 200).is_empty());
+        assert!(params_until(&mut track, 100).is_empty());
+        track.jump_controllers();
+        track.seek(0);
+        assert!(params_until(&mut track, 100).is_empty());
 
         track.release_knob(0);
-        assert_eq!(params_until(&mut track, 400), vec![0.8]);
+        assert_eq!(params_until(&mut track, 400), vec![(300, 0.8)]);
+        track.jump_controllers();
         track.seek(100);
-        assert_eq!(params_until(&mut track, 200), vec![0.2]);
+        assert_eq!(params_until(&mut track, 200), vec![(100, 0.3)]);
     }
 
-    /// A move on a held knob doesn't swallow the note on its tick.
+    /// Neither a MIDI Out track nor a knob on another parameter sends it.
     #[test]
-    fn a_dropped_move_lets_the_next_event_on_its_tick_play() {
-        let mut track = track_with_knob_clip(vec![cutoff(5, 0.2), note_on_at(5)]);
-        track.hold_knob(0);
-        let mut played = Vec::new();
-        while track.current_tick < 10 {
-            played.extend(track.tick());
-        }
-        assert_eq!(played.len(), 1);
-        assert!(played[0].is_note_edge());
-    }
-
-    /// A parameter no knob holds is neither played nor chased.
-    #[test]
-    fn a_parameter_no_knob_holds_stays_silent() {
-        let mut track = track_with_knob_clip(vec![
-            Event::controller_move_at(0, Controller::Param(test_param(1)), 0.5, 0),
-            Event::controller_move_at(5, Controller::Param(test_param(1)), 0.6, 0),
-        ]);
+    fn a_parameter_without_its_knob_or_plugin_stays_silent() {
+        let mut track = automated_track(&[(0, 0.2)]);
+        track.set_output(TrackOutput::MidiOut { channel: 0 });
         assert!(params_until(&mut track, 10).is_empty());
-        track.seek(8);
-        assert!(params_until(&mut track, 12).is_empty());
+        let mut track = automated_track(&[(0, 0.2)]);
+        track.set_knob(0, Some(test_param(1)));
+        assert!(params_until(&mut track, 10).is_empty());
     }
 
     /// A knob put on another parameter follows it, and lets go of the hold.
     #[test]
     fn reassigning_a_knob_follows_the_new_parameter() {
-        let mut track = track_with_knob_clip(vec![
-            Event::controller_move_at(0, Controller::Param(test_param(1)), 0.5, 0),
-            cutoff(0, 0.2),
-        ]);
+        let mut track = automated_track(&[(0, 0.2)]);
+        track
+            .automation_mut()
+            .replace(test_param(1), 0, 1, &[(0, 0.5)]);
+        params_until(&mut track, 10);
         track.hold_knob(0);
         assert!(track.set_knob(0, Some(test_param(1))));
         assert!(!track.is_knob_held(0));
         assert!(!track.set_knob(KNOB_COUNT, Some(test_param(1))));
-        track.seek(100);
-        assert_eq!(params_until(&mut track, 110), vec![0.5]);
+        assert_eq!(params_until(&mut track, 20), vec![(10, 0.5)]);
     }
 
     /// The hand's knob values are what the unsaved check reads; a load or a

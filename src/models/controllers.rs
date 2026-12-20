@@ -1,7 +1,6 @@
 //! What a track's clip playback has done to the synth's performance
-//! controllers — pitch bend, the mod wheel (CC1), the sustain pedal (CC64)
-//! and the parameters its knobs drive — so that no discontinuity leaves one
-//! where the last message happened to put it.
+//! controllers — pitch bend, the mod wheel (CC1) and the sustain pedal
+//! (CC64) — so that no discontinuity leaves one where the last message happened to put it.
 //!
 //! Notes have a release (a `NoteOff`); a controller has none, so a take that
 //! ends mid-bend would leave the synth detuned after a stop, a seek, a loop
@@ -14,20 +13,17 @@
 //! [`take_resets`](ControllerTracker::take_resets) them there. A jump lifts
 //! the pedal at once ([`jump`](ControllerTracker::jump)), so the notes it
 //! releases stop ringing even where the pedal is down on both sides of it
-//! (`archive/530-sustain-capture.md` decision 4). A
-//! parameter has none (`archive/400-parameter-knobs.md` decision 9): it is chased
-//! where a clip has data for it and otherwise left where it was, a stop
-//! included. Values are `f64`: a MIDI controller's in its own units, a
-//! parameter's normalized. Pure data, unit-tested at the bottom of the file.
-//! See `050-undo-redo.md` § Invariants.
+//! (`archive/530-sustain-capture.md` decision 4). Any other CC has no rest
+//! and is never chased. A knob's parameter is chased by the track itself,
+//! from its automation (`Track::due_param`). Pure data, unit-tested at the
+//! bottom of the file. See `050-undo-redo.md` § Invariants.
 
 use crate::core::midi::message::{Controller, parse_controller};
 use crate::models::event::Event;
 
 /// The value in force per controller, in [`Controller`] order: a wheel's
 /// rest where nothing moved it, nothing for anything else nothing moved. A
-/// list, since a parameter's ID is an arbitrary number and a clip moves few
-/// controllers.
+/// list, since a clip moves few controllers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ControllerValues(Vec<(Controller, f64)>);
 
@@ -104,19 +100,13 @@ impl ControllerTracker {
 
     /// Playback moved to where `target` is in force (a seek, a re-seek onto
     /// another clip or into a gap, the arrival at a clip's start): due is
-    /// every controller of `followed` with a value there not already at it,
-    /// and nothing else. A wheel the track never sent counts as at rest, so a
+    /// every wheel or pedal ([`Controller::RESTING`]) not already at its
+    /// value there, and nothing else. A wheel the track never sent counts as at rest, so a
     /// plain note track sends nothing, and a wheel the player moved is only
-    /// taken over by a clip value. A controller with no value in `target` is
-    /// left where it is. Only `followed` is visited — a seek runs every tick
-    /// once playback is past a track's last clip.
-    pub(crate) fn chase(
-        &mut self,
-        target: &ControllerValues,
-        followed: impl IntoIterator<Item = Controller>,
-    ) {
+    /// taken over by a clip value.
+    pub(crate) fn chase(&mut self, target: &ControllerValues) {
         self.due.clear();
-        for controller in followed {
+        for controller in Controller::RESTING {
             let known = self.sent.get(controller);
             if let Some(value) = target.get(controller).filter(|&value| known != Some(value)) {
                 self.due.push((controller, value));
@@ -159,8 +149,7 @@ impl ControllerTracker {
     }
 
     /// The next due controller and its value, taken off the due list —
-    /// recorded as sent once the caller [`observe`](Self::observe)s it, which
-    /// it skips for a value it drops (a knob the hand holds). `None` when
+    /// recorded as sent once the caller [`observe`](Self::observe)s it. `None` when
     /// nothing is due.
     pub(crate) fn next_due(&mut self) -> Option<(Controller, f64)> {
         (!self.due.is_empty()).then(|| self.due.remove(0))
@@ -202,23 +191,13 @@ impl ControllerTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::knobs::test_param;
 
     const BEND_UP: [u8; 3] = [0xE0, 0x00, 0x60];
     const BEND_CENTRE: [u8; 3] = [0xE0, 0x00, 0x40];
     const MOD_HALF: [u8; 3] = [0xB0, 0x01, 64];
 
-    /// A parameter a knob holds.
-    const CUTOFF: Controller = Controller::Param(test_param(714));
-
-    /// The wheels, the pedal and one knob's parameter, as a track with a
-    /// knob on it follows them.
-    const FOLLOWED: [Controller; 4] = [
-        Controller::PitchBend,
-        Controller::MOD_WHEEL,
-        Controller::SUSTAIN,
-        CUTOFF,
-    ];
+    /// A controller with no rest.
+    const CUTOFF: Controller = Controller::Cc(74);
 
     const PEDAL_DOWN: [u8; 3] = [0xB0, 64, 127];
     const PEDAL_UP: [u8; 3] = [0xB0, 64, 0];
@@ -259,7 +238,7 @@ mod tests {
     fn an_untouched_track_chased_to_rest_sends_nothing() {
         let mut tracker = ControllerTracker::default();
         observe(&mut tracker, &[0x90, 60, 100]);
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
         assert!(drain(&mut tracker).is_empty());
         assert!(tracker.take_resets().is_empty());
     }
@@ -269,14 +248,14 @@ mod tests {
         let mut tracker = ControllerTracker::default();
         observe(&mut tracker, &MOD_HALF);
         // Land where the clip holds a bend and the mod wheel is at rest.
-        tracker.chase(&wheels(0x3000, 0), FOLLOWED);
+        tracker.chase(&wheels(0x3000, 0));
         assert_eq!(
             drain(&mut tracker),
             vec![BEND_UP.to_vec(), vec![0xB0, 0x01, 0]]
         );
 
         // Already there: nothing, however often playback re-seeks.
-        tracker.chase(&wheels(0x3000, 0), FOLLOWED);
+        tracker.chase(&wheels(0x3000, 0));
         assert!(drain(&mut tracker).is_empty());
     }
 
@@ -284,10 +263,10 @@ mod tests {
     fn a_later_chase_replaces_what_an_earlier_one_left_due() {
         let mut tracker = ControllerTracker::default();
         observe(&mut tracker, &BEND_UP);
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
-        tracker.chase(&wheels(0x3000, 0), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
+        tracker.chase(&wheels(0x3000, 0));
         assert!(drain(&mut tracker).is_empty());
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
         assert_eq!(drain(&mut tracker), vec![BEND_CENTRE.to_vec()]);
     }
 
@@ -297,11 +276,11 @@ mod tests {
         observe(&mut tracker, &BEND_UP);
         observe(&mut tracker, &BEND_CENTRE);
         tracker.jump();
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
         assert_eq!(drain(&mut tracker), vec![BEND_CENTRE.to_vec()]);
         // A wheel it never sent stays untouched.
         tracker.jump();
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
         assert_eq!(drain(&mut tracker), vec![BEND_CENTRE.to_vec()]);
     }
 
@@ -310,7 +289,7 @@ mod tests {
         let mut tracker = ControllerTracker::default();
         observe(&mut tracker, &BEND_UP);
         observe(&mut tracker, &BEND_CENTRE);
-        tracker.chase(&wheels(0x2000, 90), FOLLOWED);
+        tracker.chase(&wheels(0x2000, 90));
         assert_eq!(tracker.take_resets(), vec![BEND_CENTRE.to_vec()]);
         assert!(tracker.next_due().is_none());
         assert!(tracker.take_resets().is_empty());
@@ -319,7 +298,7 @@ mod tests {
     #[test]
     fn a_sent_chase_counts_as_sent() {
         let mut tracker = ControllerTracker::default();
-        tracker.chase(&wheels(0x2000, 90), FOLLOWED);
+        tracker.chase(&wheels(0x2000, 90));
         drain(&mut tracker);
         assert_eq!(tracker.take_resets(), vec![vec![0xB0, 0x01, 0]]);
     }
@@ -336,104 +315,44 @@ mod tests {
         observe(&mut tracker, &MOD_HALF);
         tracker.hand_to_player(&[0xB0, 0x01, 20]);
         // A seek to rest doesn't pull it back either; a clip value does.
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
         assert!(drain(&mut tracker).is_empty());
-        tracker.chase(&wheels(0x2000, 64), FOLLOWED);
+        tracker.chase(&wheels(0x2000, 64));
         assert_eq!(drain(&mut tracker), vec![MOD_HALF.to_vec()]);
     }
 
-    /// The next due move, as `(controller, value)`, recorded as sent.
-    fn next_sent(tracker: &mut ControllerTracker) -> Option<(Controller, f64)> {
-        let (controller, value) = tracker.next_due()?;
-        tracker.observe(controller, value);
-        Some((controller, value))
-    }
-
-    /// A parameter has no rest: a stop leaves it, a chase with no data for
-    /// it leaves it, and one with data moves it
-    /// (`archive/400-parameter-knobs.md` decision 9).
     #[test]
-    fn a_parameter_is_never_reset_and_only_chased_to_data() {
-        let mut tracker = ControllerTracker::default();
-        tracker.observe(CUTOFF, 0.5);
-        observe(&mut tracker, &BEND_UP);
-        assert_eq!(tracker.take_resets(), vec![BEND_CENTRE.to_vec()]);
-
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
-        assert!(tracker.next_due().is_none());
-
-        let mut target = ControllerValues::default();
-        target.set(CUTOFF, 0.75);
-        tracker.chase(&target, FOLLOWED);
-        assert_eq!(next_sent(&mut tracker), Some((CUTOFF, 0.75)));
-        tracker.chase(&target, FOLLOWED);
-        assert!(tracker.next_due().is_none());
-
-        // A parameter the track never sent goes out when a clip has data.
-        let mut fresh = ControllerTracker::default();
-        fresh.chase(&target, FOLLOWED);
-        assert_eq!(next_sent(&mut fresh), Some((CUTOFF, 0.75)));
-    }
-
-    /// Once the hand has had a parameter, the track no longer knows where
-    /// it stands: the next chase sends the clip's value, even the one it
-    /// sent last.
-    #[test]
-    fn a_parameter_handed_over_is_chased_back_to_the_clip() {
-        let mut tracker = ControllerTracker::default();
-        tracker.observe(CUTOFF, 0.75);
-        tracker.hand_over(CUTOFF);
-        let mut target = ControllerValues::default();
-        target.set(CUTOFF, 0.75);
-        tracker.chase(&target, FOLLOWED);
-        assert_eq!(next_sent(&mut tracker), Some((CUTOFF, 0.75)));
-    }
-
-    #[test]
-    fn after_a_jump_a_chase_resends_a_parameter() {
-        let mut tracker = ControllerTracker::default();
-        tracker.observe(CUTOFF, 0.75);
-        tracker.jump();
-        let mut target = ControllerValues::default();
-        target.set(CUTOFF, 0.75);
-        tracker.chase(&target, FOLLOWED);
-        assert_eq!(next_sent(&mut tracker), Some((CUTOFF, 0.75)));
-    }
-
-    #[test]
-    fn values_keep_a_wheels_rest_and_a_parameters_last_move() {
+    fn values_keep_a_wheels_rest_and_any_controllers_last_move() {
         let mut values = ControllerValues::default();
         assert_eq!(values.get(Controller::PitchBend), Some(8192.0));
         assert_eq!(values.get(CUTOFF), None);
-        values.apply(&Event::controller_move_at(0, CUTOFF, 0.25, 0));
+        values.apply(&Event::controller_move_at(0, CUTOFF, 25.0, 0));
         values.apply(&Event::new(0, 0, MOD_HALF.to_vec()));
-        assert_eq!(values.get(CUTOFF), Some(0.25));
+        assert_eq!(values.get(CUTOFF), Some(25.0));
         assert_eq!(
             values.moved().collect::<Vec<_>>(),
-            vec![(Controller::MOD_WHEEL, 64.0), (CUTOFF, 0.25)]
+            vec![(Controller::MOD_WHEEL, 64.0), (CUTOFF, 25.0)]
         );
     }
 
     #[test]
-    fn a_muted_parameter_move_moves_nothing() {
-        let mut muted = Event::controller_move_at(0, CUTOFF, 0.25, 0);
+    fn a_muted_move_moves_nothing() {
+        let mut muted = Event::controller_move_at(0, CUTOFF, 25.0, 0);
         muted.set_muted(true);
         let mut values = ControllerValues::default();
         values.apply(&muted);
         assert_eq!(values.get(CUTOFF), None);
     }
 
-    /// A controller the track doesn't follow (a sostenuto pedal in an
-    /// imported clip, a parameter no knob holds) is never chased.
+    /// A controller with no rest (a sostenuto pedal in an imported clip) is
+    /// never chased.
     #[test]
-    fn a_chase_visits_only_the_followed_controllers() {
+    fn a_chase_visits_only_the_controllers_with_a_rest() {
         let mut tracker = ControllerTracker::default();
         let mut target = ControllerValues::default();
-        target.set(CUTOFF, 0.5);
+        target.set(CUTOFF, 64.0);
         target.set(Controller::Cc(66), 127.0);
-        target.set(Controller::Param(test_param(1)), 0.5);
-        tracker.chase(&target, FOLLOWED);
-        assert_eq!(next_sent(&mut tracker), Some((CUTOFF, 0.5)));
+        tracker.chase(&target);
         assert!(tracker.next_due().is_none());
     }
 
@@ -444,11 +363,11 @@ mod tests {
     #[test]
     fn the_pedal_is_chased_and_lifted_on_a_stop() {
         let mut tracker = ControllerTracker::default();
-        tracker.chase(&pedal(127), FOLLOWED);
+        tracker.chase(&pedal(127));
         assert_eq!(drain(&mut tracker), vec![PEDAL_DOWN.to_vec()]);
-        tracker.chase(&pedal(127), FOLLOWED);
+        tracker.chase(&pedal(127));
         assert!(drain(&mut tracker).is_empty(), "held across a re-seek");
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
         assert_eq!(drain(&mut tracker), vec![PEDAL_UP.to_vec()]);
 
         observe(&mut tracker, &PEDAL_DOWN);
@@ -463,7 +382,7 @@ mod tests {
         let mut tracker = ControllerTracker::default();
         observe(&mut tracker, &PEDAL_DOWN);
         assert_eq!(tracker.jump(), vec![PEDAL_UP.to_vec()]);
-        tracker.chase(&pedal(127), FOLLOWED);
+        tracker.chase(&pedal(127));
         assert_eq!(drain(&mut tracker), vec![PEDAL_DOWN.to_vec()]);
     }
 
@@ -473,7 +392,7 @@ mod tests {
         let mut tracker = ControllerTracker::default();
         observe(&mut tracker, &PEDAL_DOWN);
         assert_eq!(tracker.jump(), vec![PEDAL_UP.to_vec()]);
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
         assert!(drain(&mut tracker).is_empty());
     }
 
@@ -485,7 +404,7 @@ mod tests {
         observe(&mut tracker, &PEDAL_DOWN);
         observe(&mut tracker, &PEDAL_UP);
         assert!(tracker.jump().is_empty());
-        tracker.chase(&ControllerValues::default(), FOLLOWED);
+        tracker.chase(&ControllerValues::default());
         assert_eq!(drain(&mut tracker), vec![PEDAL_UP.to_vec()]);
     }
 
@@ -506,7 +425,7 @@ mod tests {
         let mut tracker = ControllerTracker::default();
         observe(&mut tracker, &BEND_UP);
         assert!(tracker.jump().is_empty());
-        tracker.chase(&wheels(0x3000, 0), FOLLOWED);
+        tracker.chase(&wheels(0x3000, 0));
         assert_eq!(drain(&mut tracker), vec![BEND_UP.to_vec()]);
     }
 

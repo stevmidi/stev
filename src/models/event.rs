@@ -1,23 +1,19 @@
-//! One MIDI message or plugin parameter move placed on a clip's timeline.
+//! One MIDI message placed on a clip's timeline.
 //!
 //! An `Event` is the atom the piano roll draws and the edit operations move,
-//! transpose and delete. It carries its payload — raw MIDI bytes, or a
-//! [`ParamMove`] (`archive/400-parameter-knobs.md` decision 11) — plus the timeline
+//! transpose and delete. It carries the raw MIDI bytes plus the timeline
 //! bookkeeping the sequencer needs: an absolute `tick` (a position, in the
 //! clip's event-tick space), a `delta_ticks` gap from the previous event (kept
 //! so playback can step the list without re-scanning), and a `length` giving a
 //! `NoteOn` its paired `NoteOff` distance for rendering. Pure data — no I/O, no
 //! channels — and unit-tested at the bottom of the file.
 //!
-//! Keeping parameter moves in the same list is what lets every clip edit
-//! carry them with no code of its own. Whatever reads MIDI skips them by
-//! type: a parameter move's [`midi_message`](Event::midi_message) is empty,
-//! so it is no note, no controller message and no channel message.
+//! A knob's parameter moves are no events: they belong to the track, not a
+//! clip ([`Automation`](crate::models::automation::Automation)).
 
 use uuid::Uuid;
 
 use crate::core::midi::message::{Controller, parse_controller, rewrite_channel};
-use crate::models::knobs::PluginParam;
 
 /// The two note edges the sequencer cares about. Derived from the MIDI status
 /// byte and velocity by [`Event::event_type`]; everything else (CC, sysex,
@@ -28,26 +24,6 @@ pub(crate) enum EventType {
     NoteOn,
     /// A `0x80` status, or a `0x90` with velocity 0 (running-status note off).
     NoteOff,
-}
-
-/// A plugin parameter moved to a value: what a knob records
-/// (`archive/400-parameter-knobs.md` decision 11).
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub(crate) struct ParamMove {
-    /// The parameter, with the plugin it was recorded on.
-    pub(crate) param: PluginParam,
-    /// Where it moved to, normalized to `0.0..=1.0`.
-    pub(crate) value: f64,
-}
-
-/// What an [`Event`] carries.
-#[derive(Debug, Clone)]
-enum Payload {
-    /// The raw MIDI message. `[status, data1, data2]` for note events; kept
-    /// as a `Vec` because CC / sysex / realtime also pass through here.
-    Midi(Vec<u8>),
-    /// A plugin parameter's move.
-    Param(ParamMove),
 }
 
 /// A single timed event within a clip. See the module docs.
@@ -73,8 +49,9 @@ pub(crate) struct Event {
     length: i32,
 
     // --- Data ---
-    /// What the event plays.
-    payload: Payload,
+    /// The raw MIDI message. `[status, data1, data2]` for note events; kept
+    /// as a `Vec` because CC / sysex / realtime also pass through here.
+    midi_message: Vec<u8>,
 
     // --- Editing ---
     /// Whether this event is muted — set on a `NoteOn` and its paired
@@ -89,17 +66,12 @@ impl Event {
     /// and is filled in by the clip's sort pass; `length` is supplied by the
     /// caller (usually `0`, then filled in by the clip's length pass).
     pub(crate) fn new(tick: i32, length: i32, midi_message: Vec<u8>) -> Self {
-        Event::with_payload(tick, length, Payload::Midi(midi_message))
-    }
-
-    /// [`new`](Self::new), for either kind of payload.
-    fn with_payload(tick: i32, length: i32, payload: Payload) -> Self {
         Event {
             id: Uuid::new_v4(),
             tick,
             delta_ticks: 0,
             length,
-            payload,
+            midi_message,
             muted: false,
         }
     }
@@ -112,7 +84,7 @@ impl Event {
             tick: 0,
             delta_ticks: 0,
             length: 0,
-            payload: Payload::Midi(midi_message.to_vec()),
+            midi_message: midi_message.to_vec(),
             muted: false,
         }
     }
@@ -123,31 +95,22 @@ impl Event {
         Event::new(tick, 0, midi_message.to_vec())
     }
 
-    /// A parameter move at `tick`, with a real id.
-    pub(crate) fn from_param_move(tick: i32, param_move: ParamMove) -> Self {
-        Event::with_payload(tick, 0, Payload::Param(param_move))
-    }
-
-    /// A move of `controller` to `value` at `tick`, on `channel` for one a
-    /// MIDI message carries.
+    /// A move of `controller` to `value` at `tick`, on `channel`.
     pub(crate) fn controller_move_at(
         tick: i32,
         controller: Controller,
         value: f64,
         channel: u8,
     ) -> Self {
-        if let Controller::Param(param) = controller {
-            return Event::from_param_move(tick, ParamMove { param, value });
-        }
         let mut message = controller.message(value as u16);
         rewrite_channel(&mut message, channel);
         Event::from_midi_with_tick(&message, tick)
     }
 
-    /// The same payload as a new, unmuted event at `tick`, with no length:
+    /// The same message as a new, unmuted event at `tick`, with no length:
     /// a move restamped, or a bake's copy.
     pub(crate) fn copy_at(&self, tick: i32) -> Self {
-        Event::with_payload(tick, 0, self.payload.clone())
+        Event::new(tick, 0, self.midi_message.clone())
     }
 
     /// [`copy_at`](Self::copy_at) with the id given rather than a fresh
@@ -160,7 +123,7 @@ impl Event {
             tick,
             delta_ticks: 0,
             length: 0,
-            payload: self.payload.clone(),
+            midi_message: self.midi_message.clone(),
             muted: false,
         }
     }
@@ -205,50 +168,23 @@ impl Event {
         self.tick + self.length
     }
 
-    /// The raw MIDI bytes — none for a parameter move, which nothing reading
-    /// MIDI recognises.
+    /// The raw MIDI bytes.
     pub(crate) fn midi_message(&self) -> &[u8] {
-        match &self.payload {
-            Payload::Midi(message) => message,
-            Payload::Param(_) => &[],
-        }
+        &self.midi_message
     }
 
     /// Consumes the event for its raw MIDI bytes — the owned buffer, not a
-    /// copy, for playback's send of an event it already owns. Empty for a
-    /// parameter move.
+    /// copy, for playback's send of an event it already owns.
     pub(crate) fn into_midi_message(self) -> Vec<u8> {
-        match self.payload {
-            Payload::Midi(message) => message,
-            Payload::Param(_) => Vec::new(),
-        }
+        self.midi_message
     }
 
-    /// The parameter move this event is, if it is one.
-    pub(crate) fn param_move(&self) -> Option<ParamMove> {
-        match self.payload {
-            Payload::Param(param_move) => Some(param_move),
-            Payload::Midi(_) => None,
-        }
-    }
-
-    /// Puts a parameter move on `param` instead. No-op on a MIDI event.
-    pub(crate) fn set_param(&mut self, param: PluginParam) {
-        if let Payload::Param(param_move) = &mut self.payload {
-            param_move.param = param;
-        }
-    }
-
-    /// The controller this event moves and the value it moves it to: a
-    /// MIDI controller's in its own units ([`parse_controller`]), a
-    /// parameter's normalized. `None` for anything else.
+    /// The controller this event moves and the value it moves it to, in the
+    /// controller's own units ([`parse_controller`]). `None` for anything
+    /// else.
     pub(crate) fn controller_move(&self) -> Option<(Controller, f64)> {
-        match &self.payload {
-            Payload::Midi(message) => {
-                parse_controller(message).map(|(controller, value)| (controller, f64::from(value)))
-            }
-            Payload::Param(ParamMove { param, value }) => Some((Controller::Param(*param), *value)),
-        }
+        parse_controller(&self.midi_message)
+            .map(|(controller, value)| (controller, f64::from(value)))
     }
 
     /// MIDI data byte 1 (the note number for note events), or `None` if the
@@ -260,9 +196,7 @@ impl Event {
     /// Overwrites the note number in place. No-op on a message with no data
     /// byte 1.
     pub(crate) fn set_note_number(&mut self, note_number: u8) {
-        if let Payload::Midi(message) = &mut self.payload
-            && let Some(byte) = message.get_mut(1)
-        {
+        if let Some(byte) = self.midi_message.get_mut(1) {
             *byte = note_number;
         }
     }
@@ -276,9 +210,7 @@ impl Event {
     /// Overwrites the velocity in place. No-op on a message with no data
     /// byte 2.
     pub(crate) fn set_velocity(&mut self, velocity: u8) {
-        if let Payload::Midi(message) = &mut self.payload
-            && let Some(byte) = message.get_mut(2)
-        {
+        if let Some(byte) = self.midi_message.get_mut(2) {
             *byte = velocity;
         }
     }
@@ -332,42 +264,17 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::knobs::test_param;
 
     fn note_on(tick: i32, note: u8, vel: u8) -> Event {
         Event::new(tick, 0, vec![0x90, note, vel])
     }
 
-    /// Nothing reading MIDI sees a parameter move: no bytes, no note edge,
-    /// no channel, and a note edit passes it by.
     #[test]
-    fn a_parameter_move_is_nothing_to_a_midi_reader() {
-        let param_move = ParamMove {
-            param: test_param(714),
-            value: 0.25,
-        };
-        let mut event = Event::from_param_move(96, param_move);
-        assert!(event.midi_message().is_empty());
-        assert!(!event.is_note_edge());
-        assert_eq!(event.midi_channel(), None);
-        assert_eq!(event.note_number(), None);
-        event.set_note_number(60);
-        event.set_velocity(100);
-        assert_eq!(event.param_move(), Some(param_move));
-        assert_eq!(event.into_midi_message(), Vec::<u8>::new());
-    }
-
-    #[test]
-    fn a_controller_move_reads_midi_and_parameters_alike() {
+    fn a_controller_move_reads_its_controller_and_value() {
         let bend = Event::new(0, 0, vec![0xE3, 0x00, 0x40]);
         assert_eq!(
             bend.controller_move(),
             Some((Controller::PitchBend, 8192.0))
-        );
-        let param = Event::controller_move_at(10, Controller::Param(test_param(7)), 0.5, 3);
-        assert_eq!(
-            param.controller_move(),
-            Some((Controller::Param(test_param(7)), 0.5))
         );
         assert_eq!(note_on(0, 60, 100).controller_move(), None);
     }
@@ -379,27 +286,16 @@ mod tests {
         assert_eq!(event.midi_message(), &[0xB3, 0x01, 64]);
     }
 
-    /// A copy is a new event: its own id, unmuted, with the same payload.
+    /// A copy is a new event: its own id, unmuted, with the same message.
     #[test]
-    fn a_copy_keeps_the_payload_at_a_new_tick() {
-        let mut event = Event::from_param_move(
-            5,
-            ParamMove {
-                param: test_param(1),
-                value: 0.75,
-            },
-        );
+    fn a_copy_keeps_the_message_at_a_new_tick() {
+        let mut event = note_on(5, 60, 100);
         event.set_muted(true);
         let copy = event.copy_at(50);
         assert_eq!(copy.tick(), 50);
         assert_ne!(copy.id(), event.id());
         assert!(!copy.is_muted());
-        assert_eq!(copy.param_move(), event.param_move());
-        event.set_param(test_param(2));
-        assert_eq!(
-            event.param_move().map(|moved| moved.param),
-            Some(test_param(2))
-        );
+        assert_eq!(copy.midi_message(), event.midi_message());
     }
 
     #[test]

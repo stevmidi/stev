@@ -448,7 +448,7 @@ impl Display {
             && self.is_in_lower_lane(x, y)
         {
             self.place_cursor_at(x);
-            if self.take_session.is_none() && self.clip_lane_controller().is_some() {
+            if self.take_session.is_none() && self.clip_lane_curve().is_some() {
                 self.begin_wheel_span(x);
             }
             return true;

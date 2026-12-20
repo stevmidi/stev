@@ -241,7 +241,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
   `ParameterGesture::Begin` assigns an armed knob or holds a knob's parameter,
   `Move` of one is a hand turn for the unsaved prompt and a take, and `End`
   lets go). `Display` drains the gestures once a frame from
-  `pump_instrument_editors` (`view/display/knob_params.rs`). **A clip's recorded
+  `pump_instrument_editors` (`view/display/knob_params.rs`). **A track's recorded
   moves are the exception that does cross a ring**: they play on their sample,
   as clip notes do. `Sequencer::tick` pushes them on the same clip ring
   (`ClipInstrumentEvent::message` is a `VoiceMessage`, `Midi` or `Param`, `Copy`

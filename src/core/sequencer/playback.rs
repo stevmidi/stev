@@ -26,7 +26,7 @@ use crate::core::midi::out_queue::MidiOutMessage;
 use crate::core::time::monotonic_nanos_at;
 use crate::models::{
     event::EventType,
-    knobs::knob_holding,
+    knobs::KNOB_COUNT,
     track::{Track, TrackOutput},
 };
 
@@ -118,6 +118,7 @@ impl Sequencer {
         self.mark_audio_export(at);
         let exporting = self.is_exporting_audio();
         self.ticks_into_take = self.ticks_into_take.saturating_add(1);
+        self.ride.played(self.playback_tick());
         // Read audibility once, before the `&mut` loop below.
         let audible = self.track_audibility();
         for (track_idx, track) in self.tracks.iter_mut().enumerate() {
@@ -129,28 +130,29 @@ impl Sequencer {
                 continue;
             }
             let track_audible = audible.get(track_idx).copied().unwrap_or(true);
+            // The knobs' parameters first, so a note on the same tick sounds
+            // with them: no note themselves, so an unaudible track still
+            // sends them, like its wheels, and clips or their mutes have no
+            // say (`730-track-automation.md` decision 7).
+            for knob in 0..KNOB_COUNT {
+                let Some(param_move) = track.due_param(knob) else {
+                    continue;
+                };
+                send_to_voice(
+                    &mut self.instrument_midi_tx,
+                    track.slot(),
+                    VoiceMessage::Param(param_move),
+                    EventTime::At(at),
+                );
+                self.track_mix
+                    .mark_knob_played(track.slot(), knob, param_move.value);
+            }
             while let Some(event) = track.tick() {
                 // A muted event never sounds at all — both its `NoteOn` and
                 // paired `NoteOff` carry the flag (`Clip::toggle_muted_for_selected_events`),
                 // so neither one goes out. A note muted while it sounds was
                 // released by the mute itself (`Track::edit_clip_events`).
                 if event.is_muted() {
-                    continue;
-                }
-                // A parameter move: no note, so an unaudible track still
-                // sends it, like a wheel's. `Track::tick` lets through only
-                // what a knob of a plugin's track holds.
-                if let Some(param_move) = event.param_move() {
-                    send_to_voice(
-                        &mut self.instrument_midi_tx,
-                        track.slot(),
-                        VoiceMessage::Param(param_move),
-                        EventTime::At(at),
-                    );
-                    if let Some(knob) = knob_holding(track.knobs(), param_move.param) {
-                        self.track_mix
-                            .mark_knob_played(track.slot(), knob, param_move.value);
-                    }
                     continue;
                 }
                 // A muted / non-soloed track drops its note-ons but still emits
@@ -437,10 +439,11 @@ mod tests {
     use crate::core::sequencer::ClipInstrumentEvent;
     use crate::core::sequencer::instrument_event::{EventTime, VoiceMessage};
     use crate::core::sequencer::test_support::{
-        clip_at, instrument_track_0, midi_out_bytes, param_at, sequencer_at_tempo,
-        sequencer_with_outputs, stub_instrument,
+        clip_at, instrument_track_0, midi_out_bytes, sequencer_at_tempo, sequencer_with_outputs,
+        stub_instrument,
     };
     use crate::core::time::monotonic_nanos_at;
+    use crate::models::automation::Automation;
     use crate::models::clip::Clip;
     use crate::models::event::Event;
     use crate::models::knobs::UNASSIGNED_KNOBS;
@@ -454,17 +457,20 @@ mod tests {
             .collect()
     }
 
-    /// Track 0 on a plugin with knob 0 on parameter 714, playing a clip that
-    /// moves it at ticks 2 and 5.
+    /// Parameter 714 moved at ticks 2 and 5.
+    fn cutoff_moves() -> Automation {
+        Automation::from_saved([(test_param(714), vec![(2, 0.25), (5, 0.75)])])
+    }
+
+    /// Track 0 on a plugin with knob 0 on parameter 714, its automation
+    /// moving it at ticks 2 and 5, and no clip.
     fn plugin_track_with_moves() -> (Sequencer, Consumer<ClipInstrumentEvent>) {
         let (mut sequencer, rx) = sequencer_and_plugin_rx(500_000);
         sequencer.tracks_mut()[0].set_output(stub_instrument(Vec::new()));
         let mut knobs = UNASSIGNED_KNOBS;
         knobs[0] = Some(test_param(714));
         sequencer.set_track_knobs(0, knobs);
-        let mut clip = clip_at(0, 1920);
-        clip.restore_events(vec![param_at(2, 714, 0.25), param_at(5, 714, 0.75)]);
-        sequencer.tracks_mut()[0].add_clip(&clip);
+        sequencer.tracks_mut()[0].set_automation(cutoff_moves());
         (sequencer, rx)
     }
 
@@ -479,9 +485,10 @@ mod tests {
     }
 
     /// A recorded move reaches the plugin on its tick's instant, and the
-    /// view is left the last value for the plugin's editor.
+    /// view is left the last value for the plugin's editor. No clip is
+    /// needed, and a muted track sends them too.
     #[test]
-    fn a_clip_plays_its_parameter_moves_to_the_plugin() {
+    fn a_track_plays_its_automation_to_the_plugin() {
         let (mut sequencer, mut rx) = plugin_track_with_moves();
         sequencer.reset_to_tick(0);
         for _ in 0..8 {
@@ -498,14 +505,14 @@ mod tests {
     /// The hand wins: a held knob's moves don't go out, and the plugin stays
     /// where the hand has it.
     #[test]
-    fn a_held_knob_drops_the_clips_moves_until_it_lets_go() {
+    fn a_held_knob_drops_the_tracks_moves_until_it_lets_go() {
         let (mut sequencer, mut rx) = plugin_track_with_moves();
         sequencer.reset_to_tick(0);
         sequencer.hold_knob(0, 0, None, 0);
         for _ in 0..4 {
             sequencer.tick(Instant::now());
         }
-        sequencer.release_knob(0, 0);
+        sequencer.release_knob(0, 0, 0);
         for _ in 0..4 {
             sequencer.tick(Instant::now());
         }
@@ -534,16 +541,14 @@ mod tests {
         assert_eq!(sequencer.tracks()[0].knobs_by_hand()[0], None);
     }
 
-    /// MIDI Out has no parameters: a move in a clip sends it nothing.
+    /// MIDI Out has no parameters: automation sends it nothing.
     #[test]
     fn midi_out_skips_a_parameter_move() {
         let (mut sequencer, midi_out_rx, _rx) = sequencer_with_outputs(true);
         let mut knobs = UNASSIGNED_KNOBS;
         knobs[0] = Some(test_param(714));
         sequencer.set_track_knobs(0, knobs);
-        let mut clip = clip_at(0, 1920);
-        clip.restore_events(vec![param_at(2, 714, 0.25)]);
-        sequencer.tracks_mut()[0].add_clip(&clip);
+        sequencer.tracks_mut()[0].set_automation(cutoff_moves());
         sequencer.reset_to_tick(0);
         for _ in 0..4 {
             sequencer.tick(Instant::now());
@@ -551,8 +556,8 @@ mod tests {
         assert!(midi_out_rx.try_iter().all(|msg| !msg.bytes.is_empty()));
     }
 
-    /// A move no knob of the track holds — pasted from a track with another
-    /// plugin — means nothing here, so it stays silent.
+    /// Moves of a parameter no knob of the track holds mean nothing here, so
+    /// they stay silent.
     #[test]
     fn a_parameter_no_knob_holds_is_not_played() {
         let (mut sequencer, mut rx) = plugin_track_with_moves();

@@ -12,12 +12,15 @@
 //! `archive/530-sustain-capture.md` decision 7, `archive/390-knob-panel.md`
 //! decisions 11–13.
 
+use std::borrow::Cow;
+
 use egui::{Align2, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 
 use super::piano_keys::NoteAreaGeom;
 use super::*;
 use crate::core::midi::message::{Controller, PITCH_BEND_CENTRE};
 use crate::metadata::clip_view::{ControllerMove, PARAM_LANE_MAX};
+use crate::models::automation::AutomationMove;
 
 impl Display {
     /// Space above and below a wheel's curve inside the lane, so its
@@ -122,12 +125,38 @@ impl Display {
         !self.render.controller_moves.of(controller).is_empty()
     }
 
-    /// Whether `controller`'s lane holds each value up to the next: a
+    /// Whether the selected track has moves of knob `knob`'s parameter,
+    /// anywhere along it.
+    pub(super) fn knob_is_automated(&self, knob: usize) -> bool {
+        self.knob_controller(knob)
+            .zip(self.knobs_track())
+            .is_some_and(|(param, track_idx)| self.tracks[track_idx].automation.has_moves(param))
+    }
+
+    /// The moves of `curve` the lane draws, event ticks: the lead clip's own
+    /// for a wheel, for a knob the selected track's between event ticks
+    /// `first` and `last`, with the one in force at `first` and the one
+    /// after `last`, so the line joins up past both edges.
+    fn lane_moves(&self, curve: LaneCurve, first: i32, last: i32) -> Cow<'_, [ControllerMove]> {
+        let param = match curve {
+            LaneCurve::Controller(controller) => {
+                return Cow::Borrowed(self.render.controller_moves.of(controller));
+            }
+            LaneCurve::Param(param) => param,
+        };
+        let (Some(track_idx), Some(offset)) = (self.knobs_track(), self.lead_clip_offset()) else {
+            return Cow::Borrowed(&[]);
+        };
+        let moves = self.tracks[track_idx].automation.moves(param);
+        Cow::Owned(moves_in_lane(moves, offset, first, last))
+    }
+
+    /// Whether `curve`'s lane holds each value up to the next: a
     /// stepped parameter of the selected track's plugin
     /// (`archive/400-parameter-knobs.md` decision 12).
-    fn lane_holds_steps(&self, controller: Controller) -> bool {
-        match (controller, self.knobs_track()) {
-            (Controller::Param(param), Some(track_idx)) => {
+    fn lane_holds_steps(&self, curve: LaneCurve) -> bool {
+        match (curve, self.knobs_track()) {
+            (LaneCurve::Param(param), Some(track_idx)) => {
                 self.knob_param_steps(track_idx, param.id) > 0
             }
             _ => false,
@@ -144,7 +173,7 @@ impl Display {
         );
     }
 
-    /// Draws `controller`'s curve for the lead clip into the lower lane `lane`
+    /// Draws `curve` under the lead clip into the lower lane `lane`
     /// ([`wheel_path`], [`ease_steps`], [`simplify`]): a straight line from
     /// move to move, a held value flat until a jump steps off it, dimmed
     /// outside the clip's window. A wheel's line runs from rest before its
@@ -154,7 +183,7 @@ impl Display {
     /// line at rest; the span, if one is marked, a tint across the lane's
     /// height under the line, filled as the note marquee is. Nothing else
     /// with no moves.
-    pub(super) fn draw_wheel_lane(&self, painter: &Painter, lane: Rect, controller: Controller) {
+    pub(super) fn draw_wheel_lane(&self, painter: &Painter, lane: Rect, curve: LaneCurve) {
         if let Some((start, end)) = self.gesture.wheel_span {
             let x_range = self.tick_to_screen_x(start).max(lane.left())
                 ..=self.tick_to_screen_x(end).min(lane.right());
@@ -169,27 +198,27 @@ impl Display {
 
         let inner_top = lane.top() + Self::WHEEL_LANE_PAD;
         let inner_h = lane.height() - 2.0 * Self::WHEEL_LANE_PAD;
-        let y_of = |value| inner_top + (1.0 - wheel_fraction(controller, value)) * inner_h;
+        let y_of = |value| inner_top + (1.0 - wheel_fraction(curve, value)) * inner_h;
 
-        if controller == Controller::PitchBend {
+        if curve == LaneCurve::Controller(Controller::PitchBend) {
             painter.hline(
                 lane.x_range(),
-                y_of(controller.rest().unwrap_or(0)).round(),
+                y_of(curve.rest().unwrap_or(0)).round(),
                 Stroke::new(1.0_f32, theme::fg_dim().gamma_multiply(0.3)),
             );
-        }
-
-        let moves = self.render.controller_moves.of(controller);
-        if moves.is_empty() {
-            return;
         }
 
         let ticks_per_col = self.ticks_per_pixel();
         let first_tick = (lane.left() - self.tick_to_x(0)) * ticks_per_col;
         let cols = lane.width().max(0.0);
+        let last_tick = first_tick + cols * ticks_per_col;
+        let moves = self.lane_moves(curve, first_tick as i32, last_tick as i32);
+        if moves.is_empty() {
+            return;
+        }
         let (start, knots) = fold_wheel_columns(
-            moves,
-            controller.rest(),
+            &moves,
+            curve.rest(),
             first_tick,
             ticks_per_col,
             cols as usize,
@@ -199,7 +228,7 @@ impl Display {
         };
         let to_screen = |&(x, value): &PathPoint| pos2(lane.left() + x, y_of(value));
         let line: Vec<Pos2> = path.line.iter().map(to_screen).collect();
-        let line = if self.lane_holds_steps(controller) {
+        let line = if self.lane_holds_steps(curve) {
             line
         } else {
             ease_steps(&line, Self::WHEEL_CORNER_PX)
@@ -260,15 +289,35 @@ fn lane_label_in(gutter: Rect, pos: Pos2) -> Option<ClipLane> {
 /// pitch bend centred, its rest (`0x2000`) exactly halfway; the mod wheel
 /// and the sustain pedal, as any CC, from 0 to 127; a parameter across its
 /// range.
-fn wheel_fraction(wheel: Controller, value: u16) -> f32 {
-    match wheel {
-        Controller::PitchBend => {
+fn wheel_fraction(curve: LaneCurve, value: u16) -> f32 {
+    match curve {
+        LaneCurve::Controller(Controller::PitchBend) => {
             let centre = f32::from(PITCH_BEND_CENTRE);
             0.5 + (f32::from(value) - centre) / (2.0 * centre)
         }
-        Controller::Cc(_) => f32::from(value.min(127)) / 127.0,
-        Controller::Param(_) => f32::from(value) / f32::from(PARAM_LANE_MAX),
+        LaneCurve::Controller(Controller::Cc(_)) => f32::from(value.min(127)) / 127.0,
+        LaneCurve::Param(_) => f32::from(value) / f32::from(PARAM_LANE_MAX),
     }
+}
+
+/// The track's `moves` (arrangement ticks) as a lane from event tick `first`
+/// to `last` draws them, the clip's event ticks `offset` before the
+/// arrangement's: those between, the last one before and the first one after.
+fn moves_in_lane(
+    moves: &[AutomationMove],
+    offset: i32,
+    first: i32,
+    last: i32,
+) -> Vec<ControllerMove> {
+    let from = moves.partition_point(|&(tick, _)| tick < first + offset);
+    let to = moves.partition_point(|&(tick, _)| tick <= last + offset);
+    moves[from.saturating_sub(1)..(to + 1).min(moves.len())]
+        .iter()
+        .map(|&(tick, value)| {
+            let scaled = (value * f64::from(PARAM_LANE_MAX)).round();
+            (tick - offset, scaled as u16)
+        })
+        .collect()
 }
 
 /// A point the wheel's line passes through, in column units across the lane
@@ -518,12 +567,12 @@ mod tests {
     use egui::{Pos2, Rect, pos2, vec2};
 
     use super::{
-        Knot, Segment, ease_steps, fold_wheel_columns, lane_label_in, simplify, split_at_x,
-        wheel_fraction, wheel_path,
+        Knot, Segment, ease_steps, fold_wheel_columns, lane_label_in, moves_in_lane, simplify,
+        split_at_x, wheel_fraction, wheel_path,
     };
     use crate::core::midi::message::Controller;
     use crate::metadata::clip_view::PARAM_LANE_MAX;
-    use crate::view::display::clip_lane::ClipLane;
+    use crate::view::display::clip_lane::{ClipLane, LaneCurve};
 
     #[test]
     fn a_column_with_many_moves_folds_to_one_knot() {
@@ -560,9 +609,28 @@ mod tests {
         );
     }
 
+    /// A knob's lane reads the track: the moves under the lane, at the
+    /// clip's event ticks, with the one in force at its left edge and the
+    /// next past its right.
+    #[test]
+    fn a_knobs_lane_shows_the_tracks_moves_under_the_clip() {
+        let track = [(0, 0.0), (900, 1.0), (1100, 0.5), (3000, 0.0), (4000, 1.0)];
+        let max = PARAM_LANE_MAX;
+        assert_eq!(
+            moves_in_lane(&track, 1000, 0, 500),
+            vec![(-100, max), (100, max / 2 + 1), (2000, 0)]
+        );
+        assert_eq!(
+            moves_in_lane(&track, 5000, 0, 500),
+            vec![(-1000, max)],
+            "past the last move its value holds"
+        );
+        assert!(moves_in_lane(&[], 0, 0, 500).is_empty());
+    }
+
     #[test]
     fn a_parameter_spans_the_lane() {
-        let param = Controller::Param(test_param(714));
+        let param = LaneCurve::Param(test_param(714));
         assert_eq!(wheel_fraction(param, 0), 0.0);
         assert_eq!(wheel_fraction(param, PARAM_LANE_MAX), 1.0);
     }
@@ -793,15 +861,33 @@ mod tests {
 
     #[test]
     fn pitch_bend_rests_at_the_centre() {
-        assert_eq!(wheel_fraction(Controller::PitchBend, 0x2000), 0.5);
-        assert_eq!(wheel_fraction(Controller::PitchBend, 0), 0.0);
-        assert!((wheel_fraction(Controller::PitchBend, 0x3FFF) - 1.0).abs() < 0.001);
+        assert_eq!(
+            wheel_fraction(LaneCurve::Controller(Controller::PitchBend), 0x2000),
+            0.5
+        );
+        assert_eq!(
+            wheel_fraction(LaneCurve::Controller(Controller::PitchBend), 0),
+            0.0
+        );
+        assert!(
+            (wheel_fraction(LaneCurve::Controller(Controller::PitchBend), 0x3FFF) - 1.0).abs()
+                < 0.001
+        );
     }
 
     #[test]
     fn the_mod_wheel_runs_from_bottom_to_top() {
-        assert_eq!(wheel_fraction(Controller::MOD_WHEEL, 0), 0.0);
-        assert_eq!(wheel_fraction(Controller::MOD_WHEEL, 127), 1.0);
-        assert_eq!(wheel_fraction(Controller::SUSTAIN, 127), 1.0);
+        assert_eq!(
+            wheel_fraction(LaneCurve::Controller(Controller::MOD_WHEEL), 0),
+            0.0
+        );
+        assert_eq!(
+            wheel_fraction(LaneCurve::Controller(Controller::MOD_WHEEL), 127),
+            1.0
+        );
+        assert_eq!(
+            wheel_fraction(LaneCurve::Controller(Controller::SUSTAIN), 127),
+            1.0
+        );
     }
 }

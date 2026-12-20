@@ -50,7 +50,9 @@ use super::paste::PasteClipsEdit;
 /// from the (view-local) time selection or the cursor on redo.
 ///
 /// The markers at or after the anchor move on with the clips, through the
-/// `InsertSilenceEdit`; none is copied (`600-markers.md` decision 9).
+/// `InsertSilenceEdit`; none is copied (`600-markers.md` decision 9). Nor is
+/// automation: the copy holds the value in force before it and waits to be
+/// ridden (`730-track-automation.md` decision 20).
 ///
 /// The loop region is *moved* (not resized) if it starts at or after
 /// `region_from` — the duplicated span's start, or the cursor for a paste:

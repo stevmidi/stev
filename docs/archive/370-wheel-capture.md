@@ -2,6 +2,8 @@
 
 **Archived 2026-11-25. Status: design agreed 2026-10-30; phase 1 built 2026-10-30 (`feature/wheel-capture-landing`); phase 2 built 2026-10-30 (`feature/wheel-only-running-takes`). Issue: #13. A proof of concept: if riding a wheel into a clip earns its place, mapping a plugin parameter to a CC is the follow-up (§ Out of scope).** Capture-first automation for the two wheels the capture buffer already records, pitch bend and the mod wheel (CC1): play along with the loop moving only a wheel, press `/`, and the movement replaces that wheel's data in the lead clip over the stretch you touched, leaving the rest of the clip's curve as it was. One framing rule and one landing rule cover every take, running or stopped, with notes or without. Read `090` (what the buffer records), `100` (running capture), `040` (the stopped `/` and the take session) and `050` (edits and undo) first.
 
+*Since 2026-12-20 a plugin parameter's moves no longer follow this landing rule: they live on the track (`730-track-automation.md`). The wheels and the pedal still do.*
+
 ## Background
 
 From a discussion on 2026-10-29/30 that began with the MCP server writing automation curves (`360`) and turned to capture instead: the curves should come from playing, as notes do (`280` § Principle), with the MCP route at most a side door to the same data later.

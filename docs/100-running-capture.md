@@ -223,19 +223,22 @@ pass alone — same "last pass only" rule, no exception for the cursor.
 
 `archive/540-earlier-pass.md`. A looping new-clip commit, marquee-framed or not, keeps what it consumed: the
 builder returns the `PassGrid` it framed on (loop start and length, the anchor's phase,
-the region length), and `CommitClipEdit::edit` takes the buffer (`kept_capture`'s knob
-filter applied) instead of dropping it, so a later loop change doesn't move the passes.
+the region length), and `CommitClipEdit::edit` takes the buffer, and the knob
+moves beside it (`TakenRide`), instead of dropping it, so a later loop change doesn't move the passes.
 The passes are the grid passes holding a note-on (`PassGrid::passes`, a silent one
 skipped), from the first the buffer holds to the one `/` took. `,`/`.` re-frame the buffer
 on another pass exactly as `/` framed the last (`PassGrid::frame`: the late-note rule, the
-carry of a held wheel or pedal, the knob start values, the fold, the region slice), and
+carry of a held wheel or pedal, the fold, the region slice), and
 swap only the clip's events and swing through `edit_clip_events`, so its id, start, region
 and length stay and a sounding note of the old pass is released. Notes in the last
 `LATE_NOTE_TOLERANCE_TICKS` of a pass are dropped when framing it: by the grid they are the
 next pass's anticipating downbeat (the last pass never holds any, since such a note would
 have made the next pass the last). The step (`PassStepEdit`) merges into the commit
 (`050-undo-redo.md`). Notes played after the `/` go into the fresh buffer and aren't
-part of the steps.
+part of the steps. The knob moves step along (`730-track-automation.md` decision 16): each
+grid names the ride's pass heard with its own (`PassFraming::ride_pass`), which lands over the
+track's automation from before the commit, so passes never stack. A looping ride alone steps
+through the passes a knob was moved in (`RidePasses`).
 
 A looping running **insert** into the lead clip steps the same way (`540` phase 2). The
 builder returns its landing frozen in an `InsertGrid` (the anchor, the loop and the anchor's
@@ -268,7 +271,7 @@ take session's Enter have no passes.
 - `clip_offset = anchor - clip.start_tick()` shifts crop-relative ticks into
   clip-local space
 - What lands: every note whose onset fits the room left in the clip, and every
-  controller move (pitch bend, mod wheel, a knob's parameter — `090`) in it, the one after the last note-off included — a
+  controller move (pitch bend, mod wheel, the pedal — `090`) in it, the one after the last note-off included — a
   bend easing back to centre must come along or the clip is left bent
   (`Clip::cloned_events_in_range`). The notes are added; the wheels **replace** the
   clip's own over the span played (`Clip::land_take`, `archive/370-wheel-capture.md`): per wheel
@@ -369,20 +372,25 @@ sequencer (`playback_is_looping().then(|| region_end() - region_start())`).
 ### Invariants
 
 **A take is its notes, or its wheels when inserting.** The capture buffer also holds
-wheel moves and knob turns (`090`), and every gate and size reads notes first: `Clip::has_notes` gates
+wheel moves, and the `Ride` beside it knob turns (`090`), and every gate and size reads notes first: `Clip::has_notes` gates
 the running new-clip commit and the stopped commit (a wheel wiggled alone commits no clip,
 `a_capture_of_wheel_moves_alone_commits_no_clip`), windows come from note-ons and
 note-offs (`calculate_running_region`, `linear_content_length`), and the stopped capture
 source is trimmed back from its last note edge (`040`). Wheel moves ride along inside
 whatever window the notes chose, and into a clip they replace its own over the span
 played (`370`). The one exception is the **running insert**: a buffer of wheel moves
-alone, or of knob turns, lands in the lead clip (`Clip::has_controller_moves`,
-`a_running_take_of_wheel_moves_alone_lands_in_the_lead_clip`,
-`a_running_take_of_a_knob_alone_lands_in_the_lead_clip`), its pass found from its
+alone lands in the lead clip (`Clip::has_controller_moves`,
+`a_running_take_of_wheel_moves_alone_lands_in_the_lead_clip`), its pass found from its
 last controller move instead of its last note-on (`take_framing_tick`, invariant 4). With
 notes in the buffer the wheels never frame: a bend easing back after a wrap would
 otherwise move the window off the notes. Without a lead clip, or stopped, wheel moves
 alone still commit nothing (`370` § Decisions 2–3).
+
+**Knob turns never frame a clip and never need one.** They land on the track at the ticks they
+were heard (`730-track-automation.md` decisions 8–9): beside the notes' clip, the pass the notes
+came from; alone, every move of a linear take or the loop pass holding the last one. A marquee
+limits them to its span (`CaptureFraming::marquee`; `KnobMoves` when it misses the lead clip),
+and one holding none of them is refused (`MarqueeRefusal::NoKnobTurned`).
 
 `calculate_running_region` must preserve:
 

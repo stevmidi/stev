@@ -353,8 +353,8 @@ impl Display {
             Stroke::new(2.0_f32, grid_seam_color())
         };
         painter.hline(lane.x_range(), lane.top(), divider);
-        match self.clip_lane_controller() {
-            Some(controller) => self.draw_wheel_lane(painter, lane, controller),
+        match self.clip_lane_curve() {
+            Some(curve) => self.draw_wheel_lane(painter, lane, curve),
             None => self.draw_velocity_panel(painter, lane),
         }
         self.draw_lane_gutter(painter, geom);

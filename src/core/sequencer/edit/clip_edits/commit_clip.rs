@@ -3,12 +3,13 @@
 //! it back as it was when undone. An empty clip (`⇧⌘M`) is a paste instead
 //! (`insert_empty_clips.rs`), since it can cover several tracks.
 
-use crate::core::sequencer::capture::PassGrid;
+use crate::core::sequencer::capture::{PassFraming, PassGrid};
 use crate::metadata::clip_metadata::ClipMetadata;
 use crate::models::clip::Clip;
 
 use super::super::super::Sequencer;
 use super::super::EditResult;
+use super::super::automation_edits::RideLanding;
 use super::super::pass_steps::{PassRefusal, PassStep, PassStepEdit, Passes};
 use super::{detach, detached_clone};
 
@@ -47,6 +48,10 @@ use super::{detach, detached_clone};
 /// take whatever pass it shows. The buffer goes once another step is
 /// recorded on top ([`absorb`](Self::absorb) again), since the keys can
 /// never reach it again.
+///
+/// The knobs turned in the same pass land on the track beside the clip
+/// ([`RideLanding`], `730-track-automation.md` decision 8), and go and come
+/// back with it.
 pub(crate) struct CommitClipEdit {
     /// Track the clip lives on.
     track_idx: usize,
@@ -57,6 +62,8 @@ pub(crate) struct CommitClipEdit {
     clip: Clip,
     /// `true` until the first `edit()` has cleared `capture_clip`.
     consume_capture: bool,
+    /// The knob moves that land with it.
+    ride: Option<RideLanding>,
     /// What `,`/`.` can step the clip through.
     passes: Passes<PassGrid>,
 }
@@ -72,11 +79,17 @@ impl CommitClipEdit {
         marquee: Option<(i32, i32)>,
     ) -> Option<Self> {
         let (track_idx, clip, grid) = sequencer.build_committed_capture(marquee)?;
+        let taken = sequencer.taken_ride();
+        let pass = grid.map(|grid| {
+            let last = grid.last_pass(&sequencer.capture_clip, &taken);
+            grid.ride_pass(&taken, last)
+        });
         Some(Self {
             track_idx,
             clip,
             consume_capture: true,
-            passes: Passes::running(grid),
+            ride: RideLanding::new(sequencer, track_idx, &taken, pass, marquee),
+            passes: Passes::running(grid, taken),
         })
     }
 
@@ -94,6 +107,8 @@ impl CommitClipEdit {
             track_idx,
             clip,
             consume_capture: true,
+            // Knob turns while stopped have no place in time (decision 17).
+            ride: None,
             passes: Passes::None,
         })
     }
@@ -111,6 +126,9 @@ impl CommitClipEdit {
         };
         if !track.add_clip(&detached_clone(&self.clip)) {
             return EditResult::NoOp;
+        }
+        if let Some(ride) = &self.ride {
+            ride.apply(sequencer);
         }
 
         if self.consume_capture {
@@ -136,6 +154,9 @@ impl CommitClipEdit {
         match sequencer.lift_clip(self.track_idx, self.clip.id()) {
             Some((metadata, clip)) => {
                 self.clip = detach(clip);
+                if let Some(ride) = &self.ride {
+                    ride.revert(sequencer);
+                }
                 EditResult::ClipUncommitted { clip: metadata }
             }
             None => EditResult::NoOp,
@@ -157,7 +178,13 @@ impl CommitClipEdit {
             .ok_or(PassRefusal::NoRunningTake)?;
         let mut framed = kept.grid.frame(kept.buffer.clone(), kept.pass(index));
         framed.detect_and_store_swing();
-        let edit = PassStepEdit::new(self.track_idx, clip, &framed, index, Vec::new());
+        let ride_pass = kept.grid.ride_pass(&kept.ride, kept.pass(index));
+        let automation = self
+            .ride
+            .as_ref()
+            .map(|ride| ride.step(&kept.ride, ride_pass));
+        let take = Vec::new();
+        let edit = PassStepEdit::new(self.track_idx, clip, &framed, automation, index, take);
         Ok((edit, kept.label(index)))
     }
 
@@ -166,10 +193,11 @@ impl CommitClipEdit {
     /// 4), the clip it keeps showing the new pass, and anything else drops
     /// the kept buffer. Whether the step was taken in.
     pub(in crate::core::sequencer::edit) fn absorb(&mut self, step: Option<&PassStepEdit>) -> bool {
-        let Some(step) = self.passes.absorb(step, self.clip.id()) else {
+        let Some(step) = self.passes.absorb(step, Some(self.clip.id())) else {
             return false;
         };
         step.put_in(&mut self.clip);
+        step.put_in_ride(self.ride.as_mut());
         true
     }
 

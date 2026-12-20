@@ -20,15 +20,12 @@
 //! state by track id), and a restore reloads it the way a project load does.
 //! See `050-undo-redo.md` § Track add / remove.
 
-use std::sync::Arc;
-
-use uuid::Uuid;
-
 use crate::core::config::{MAX_TRACKS, TRACK_COLOR_COUNT, TRACK_VOLUME_DB_DEFAULT};
-use crate::models::event::Event;
+use crate::models::automation::Automation;
 use crate::models::knobs::{KnobParams, ParamId, PluginParam, UNASSIGNED_KNOBS, param_taken_by};
 use crate::models::track::{Track, TrackOutput};
 
+use super::automation_edits::AutomationSwap;
 use super::{EditResult, Sequencer};
 
 /// A track out of the arrangement — removed, or an added one undone — with
@@ -313,8 +310,7 @@ impl Sequencer {
 /// has already swapped the plugin by the time the edit is made; undo and redo
 /// have it swap back, from the live state it kept when the plugin went out
 /// (`EditResult::TrackOutputChanged`). A change of plugin — another one, or
-/// none — takes the knobs' assignments and every parameter move in the
-/// track's clips with it, since a parameter ID only means something to the
+/// none — takes the knobs' assignments and the track's automation with it, since a parameter ID only means something to the
 /// plugin it came from (`archive/400-parameter-knobs.md` decision 8): undo brings
 /// them back. See `050-undo-redo.md` § Track output.
 pub(crate) struct SetTrackOutputEdit {
@@ -329,9 +325,9 @@ pub(crate) struct SetTrackOutputEdit {
     /// changes the plugin: none before the edit, the old plugin's after it.
     /// `None` when the plugin stays (a MIDI channel change).
     other_knobs: Option<KnobParams>,
-    /// The clips a plugin change took parameter moves from, as they were,
-    /// for the undo.
-    pre_events: ClipSnapshots,
+    /// Likewise the automation the track doesn't have, when the edit changes
+    /// the plugin: none before the edit, the old plugin's after it.
+    other_automation: Automation,
 }
 
 impl SetTrackOutputEdit {
@@ -348,25 +344,22 @@ impl SetTrackOutputEdit {
             track_idx,
             other: output,
             other_knobs: (!same_plugin).then_some(UNASSIGNED_KNOBS),
-            pre_events: Vec::new(),
+            other_automation: Automation::default(),
         })
     }
 
     /// Routes the track to its new output.
     pub(crate) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        if self.other_knobs.is_some() {
-            self.pre_events = sequencer.rewrite_param_moves(self.track_idx, |_| true, None);
-        }
         self.swap(sequencer)
     }
 
     /// Routes it back.
     pub(crate) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        sequencer.restore_clip_events(self.track_idx, std::mem::take(&mut self.pre_events));
         self.swap(sequencer)
     }
 
-    /// Swaps the output, and the knobs with a plugin change — both halves.
+    /// Swaps the output, and the knobs and the automation with a plugin
+    /// change — both halves.
     fn swap(&mut self, sequencer: &mut Sequencer) -> EditResult {
         if let Some(knobs) = self.other_knobs.as_mut()
             && let Some(track) = sequencer.tracks_mut().get_mut(self.track_idx)
@@ -374,6 +367,8 @@ impl SetTrackOutputEdit {
             let old = *track.knobs();
             track.set_knobs(*knobs);
             *knobs = old;
+            let automation = track.automation().clone();
+            track.set_automation(std::mem::replace(&mut self.other_automation, automation));
         }
         sequencer.swap_track_output(self.track_idx, &mut self.other)
     }
@@ -403,15 +398,11 @@ impl Sequencer {
     }
 }
 
-/// Clips by id with their event lists as they were before an edit rewrote
-/// their parameter moves — the edit's undo.
-type ClipSnapshots = Vec<(Uuid, Arc<Vec<Event>>)>;
-
 /// A knob assigned to a parameter of the track's plugin — the control the
 /// user turned in the plugin's editor while the knob was armed — or
 /// unassigned (`archive/400-parameter-knobs.md` decision 3). The knob owns its data:
 /// its recorded moves follow it to the new parameter, or go with the mapping
-/// (decisions 7 and 14), in all of the track's clips.
+/// (decisions 7 and 14).
 pub(crate) struct SetKnobParamEdit {
     /// The track's position.
     track_idx: usize,
@@ -421,8 +412,9 @@ pub(crate) struct SetKnobParamEdit {
     from: Option<PluginParam>,
     /// Its parameter after.
     to: Option<PluginParam>,
-    /// The clips the edit rewrote, as they were.
-    pre_events: ClipSnapshots,
+    /// The track's automation, the moves on the old parameter and on the
+    /// new.
+    automation: AutomationSwap,
 }
 
 impl SetKnobParamEdit {
@@ -448,27 +440,32 @@ impl SetKnobParamEdit {
         }
         let plugin = track.output().plugin_tag();
         let to = param.map(|id| PluginParam { plugin, id });
-        Ok((from != to).then_some(SetKnobParamEdit {
+        if from == to {
+            return Ok(None);
+        }
+        let automation = AutomationSwap::editing(sequencer, track_idx, |automation| {
+            if let Some(from) = from {
+                automation.reassign(from, to);
+            }
+        });
+        Ok(automation.map(|automation| SetKnobParamEdit {
             track_idx,
             knob,
             from,
             to,
-            pre_events: Vec::new(),
+            automation,
         }))
     }
 
     /// Gives the knob its new parameter, its moves with it.
     pub(crate) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        if let Some(from) = self.from {
-            self.pre_events =
-                sequencer.rewrite_param_moves(self.track_idx, |param| param == from, self.to);
-        }
+        self.automation.apply(sequencer);
         sequencer.set_knob_param(self.track_idx, self.knob, self.to)
     }
 
-    /// Gives it back its old one, and the clips as they were.
+    /// Gives it back its old one, and the automation as it was.
     pub(crate) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        sequencer.restore_clip_events(self.track_idx, std::mem::take(&mut self.pre_events));
+        self.automation.revert(sequencer);
         sequencer.set_knob_param(self.track_idx, self.knob, self.from)
     }
 }
@@ -490,36 +487,6 @@ impl Sequencer {
             EditResult::KnobsChanged
         } else {
             EditResult::NoOp
-        }
-    }
-
-    /// Rewrites the moves of the parameters `matches` accepts in the clips
-    /// of the track at `track_idx` — onto `to`, or gone with `None` — and
-    /// returns those clips as they were.
-    fn rewrite_param_moves(
-        &mut self,
-        track_idx: usize,
-        matches: impl Fn(PluginParam) -> bool,
-        to: Option<PluginParam>,
-    ) -> ClipSnapshots {
-        let Some(track) = self.tracks.get(track_idx) else {
-            return Vec::new();
-        };
-        let snapshots = track.clips_with_param_moves(&matches);
-        for (clip_id, _) in &snapshots {
-            self.edit_clip_events(track_idx, *clip_id, |clip| {
-                clip.rewrite_param_moves(&matches, to);
-            });
-        }
-        snapshots
-    }
-
-    /// Puts `snapshots` back in the clips of the track at `track_idx`.
-    fn restore_clip_events(&mut self, track_idx: usize, snapshots: ClipSnapshots) {
-        for (clip_id, events) in snapshots {
-            self.edit_clip_events(track_idx, clip_id, |clip| {
-                clip.restore_shared_events(events)
-            });
         }
     }
 }
@@ -550,12 +517,13 @@ mod tests {
     use crate::core::config::{MAX_TRACKS, TRACK_COLOR_COUNT, TRACK_VOLUME_DB_DEFAULT};
     use crate::core::midi::out_queue::MidiOutMessage;
     use crate::core::sequencer::test_support::{
-        clip_at, note_off, note_on, param_at, param_moves, sequencer_with_outputs, stub_instrument,
-        test_sequencer, track_colors,
+        clip_at, note_off, note_on, sequencer_with_outputs, stub_instrument, test_sequencer,
+        track_colors,
     };
     use crate::core::sequencer::{
         ClipInstrumentEvent, DeleteInRangeEdit, EditResult, Sequencer, SequencerEdit,
     };
+    use crate::models::automation::Automation;
     use crate::models::knobs::{PluginParam, UNASSIGNED_KNOBS, test_param};
     use crate::models::track::{InstrumentRef, TrackOutput};
 
@@ -1137,111 +1105,96 @@ mod tests {
         ));
     }
 
-    /// Track 0 on a plugin, knob 0 on parameter 714, with two clips holding
-    /// its moves and a note, and one holding only a note.
+    /// Track 0 on a plugin, knob 0 on parameter 714 with two moves, and one
+    /// move of a parameter no knob holds.
     fn track_with_recorded_knob() -> Sequencer {
         let mut sequencer = test_sequencer();
         sequencer.tracks_mut()[0].set_output(stub_instrument(Vec::new()));
         let mut knobs = UNASSIGNED_KNOBS;
         knobs[0] = Some(test_param(714));
         sequencer.set_track_knobs(0, knobs);
-        for (start, events) in [
-            (0, vec![note_on(0), param_at(10, 714, 0.25), note_off(100)]),
-            (1920, vec![param_at(20, 714, 0.5), param_at(30, 9, 0.75)]),
-            (3840, vec![note_on(0), note_off(100)]),
-        ] {
-            let mut clip = clip_at(start, 1920);
-            clip.restore_events(events);
-            sequencer.tracks_mut()[0].add_clip(&clip);
-        }
+        sequencer.tracks_mut()[0].set_automation(Automation::from_saved([
+            (test_param(714), vec![(0, 0.25), (1920, 0.5)]),
+            (test_param(9), vec![(30, 0.75)]),
+        ]));
         sequencer
     }
 
-    /// Every parameter move on track 0, clip by clip.
-    fn track_param_moves(sequencer: &Sequencer) -> Vec<Vec<(i32, u32, f64)>> {
-        sequencer.tracks()[0]
-            .clips()
-            .iter()
-            .map(|clip| param_moves(clip.events()))
-            .collect()
+    /// Track 0's moves of parameter `id`.
+    fn moves(sequencer: &Sequencer, id: u32) -> Vec<(i32, f64)> {
+        let automation = sequencer.tracks()[0].automation();
+        automation
+            .curves()
+            .find(|(param, _)| param.id == id)
+            .map_or_else(Vec::new, |(_, moves)| moves.to_vec())
     }
 
-    /// A reassigned knob takes its data along, in all of the track's clips,
-    /// as one undo step (decision 7).
+    /// A reassigned knob takes its data along, as one undo step (`400`
+    /// decision 7).
     #[test]
-    fn a_reassignment_rewrites_the_knobs_moves_and_undo_puts_them_back() {
+    fn a_reassignment_takes_the_knobs_moves_along_and_undo_puts_them_back() {
         let mut sequencer = track_with_recorded_knob();
-        let before = track_param_moves(&sequencer);
         let mut record = Record::new();
 
         let edit = SetKnobParamEdit::new(&sequencer, 0, 0, Some(77)).unwrap();
         record.edit(&mut sequencer, SequencerEdit::from(edit.unwrap()));
+        assert_eq!(moves(&sequencer, 77), [(0, 0.25), (1920, 0.5)]);
+        assert!(moves(&sequencer, 714).is_empty());
+        assert_eq!(moves(&sequencer, 9), [(30, 0.75)]);
 
-        assert_eq!(
-            track_param_moves(&sequencer),
-            vec![
-                vec![(10, 77, 0.25)],
-                vec![(20, 77, 0.5), (30, 9, 0.75)],
-                vec![]
-            ]
-        );
         record.undo(&mut sequencer);
-        assert_eq!(track_param_moves(&sequencer), before);
+        assert_eq!(moves(&sequencer, 714), [(0, 0.25), (1920, 0.5)]);
+        assert!(moves(&sequencer, 77).is_empty());
         assert_eq!(
             sequencer.tracks()[0].knobs()[0].map(|knob| knob.id),
             Some(714)
         );
         record.redo(&mut sequencer);
-        assert_eq!(track_param_moves(&sequencer)[0], vec![(10, 77, 0.25)]);
+        assert_eq!(moves(&sequencer, 77), [(0, 0.25), (1920, 0.5)]);
     }
 
-    /// Removing a mapping takes its moves, and only its, and leaves the
-    /// notes; undo brings them back (decision 14).
+    /// Removing a mapping takes its moves, and only its; undo brings them
+    /// back (`400` decision 14).
     #[test]
     fn a_removed_mapping_takes_its_moves_and_undo_restores_them() {
         let mut sequencer = track_with_recorded_knob();
-        let before = track_param_moves(&sequencer);
         let mut record = Record::new();
 
         let edit = SetKnobParamEdit::new(&sequencer, 0, 0, None).unwrap();
         record.edit(&mut sequencer, SequencerEdit::from(edit.unwrap()));
+        assert!(moves(&sequencer, 714).is_empty());
+        assert_eq!(moves(&sequencer, 9), [(30, 0.75)]);
 
-        assert_eq!(
-            track_param_moves(&sequencer),
-            vec![vec![], vec![(30, 9, 0.75)], vec![]]
-        );
-        assert!(sequencer.tracks()[0].clips()[0].has_notes());
         record.undo(&mut sequencer);
-        assert_eq!(track_param_moves(&sequencer), before);
+        assert_eq!(moves(&sequencer, 714), [(0, 0.25), (1920, 0.5)]);
     }
 
-    /// A plugin swap drops every parameter move on the track, knobbed or
-    /// not; undo restores them. A channel change on MIDI Out touches none
-    /// (decision 8).
+    /// A plugin swap drops all the track's automation; undo restores it
+    /// (`400` decision 8).
     #[test]
-    fn a_plugin_swap_clears_the_moves_and_undo_restores_them() {
+    fn a_plugin_swap_clears_the_automation_and_undo_restores_it() {
         let mut sequencer = track_with_recorded_knob();
-        let before = track_param_moves(&sequencer);
+        let before = sequencer.tracks()[0].automation().clone();
         let mut record = Record::new();
 
         let other = TrackOutput::MidiOut { channel: 3 };
         let edit = SetTrackOutputEdit::new(&sequencer, 0, other).unwrap();
         record.edit(&mut sequencer, SequencerEdit::from(edit));
-        assert_eq!(track_param_moves(&sequencer), vec![vec![], vec![], vec![]]);
+        assert_eq!(*sequencer.tracks()[0].automation(), Automation::default());
 
         record.undo(&mut sequencer);
-        assert_eq!(track_param_moves(&sequencer), before);
+        assert_eq!(*sequencer.tracks()[0].automation(), before);
         record.redo(&mut sequencer);
-        assert_eq!(track_param_moves(&sequencer), vec![vec![], vec![], vec![]]);
+        assert_eq!(*sequencer.tracks()[0].automation(), Automation::default());
     }
 
     #[test]
-    fn a_state_change_on_the_same_plugin_keeps_the_moves() {
+    fn a_state_change_on_the_same_plugin_keeps_the_automation() {
         let mut sequencer = track_with_recorded_knob();
-        let before = track_param_moves(&sequencer);
+        let before = sequencer.tracks()[0].automation().clone();
         let edit = SetTrackOutputEdit::new(&sequencer, 0, stub_instrument(vec![1, 2, 3])).unwrap();
         SequencerEdit::from(edit).edit(&mut sequencer);
-        assert_eq!(track_param_moves(&sequencer), before);
+        assert_eq!(*sequencer.tracks()[0].automation(), before);
     }
 
     /// Swapping a track's plugin — for another, or for MIDI Out — clears its

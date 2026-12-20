@@ -131,8 +131,8 @@ impl EventHandlers {
             | SequencerCommand::ExportClip { .. }
             | SequencerCommand::ExportAudio { .. }
             | SequencerCommand::ImportMidiClip { .. }
-            // A knob's reassignment rewrites its data in the take's clip
-            // too (`archive/400-parameter-knobs.md` decision 7).
+            // Nothing in the arranger would show a knob's reassignment did
+            // nothing.
             | SequencerCommand::SetKnobParam { .. } => {
                 self.send_status_ui_event(FINISH_TAKE_FIRST.to_string());
             }
@@ -323,7 +323,11 @@ mod tests {
         run_command(
             &mut h,
             &mut record,
-            SequencerCommand::ReleaseKnob { track_idx, knob },
+            SequencerCommand::ReleaseKnob {
+                track_idx,
+                knob,
+                tick: 0,
+            },
         );
         assert!(!h.sequencer.tracks()[0].is_knob_held(0));
         assert!(h.sequencer.is_framing_take());

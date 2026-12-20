@@ -19,9 +19,12 @@ use crate::{
     metadata::clip_metadata::ClipMetadata,
     metadata::clip_view::ClipView,
     models::clip::EventSpaceRetime,
-    models::knobs::{KnobParams, ParamId, UNASSIGNED_KNOBS},
     models::markers::Markers,
     models::track::{InstrumentRef, TrackShift},
+    models::{
+        automation::Automation,
+        knobs::{KnobParams, ParamId, UNASSIGNED_KNOBS},
+    },
 };
 
 /// A track's output as the track header shows it: [`TrackOutput`] without
@@ -70,6 +73,8 @@ pub(crate) struct TrackLane {
     /// the knob panel's while it is selected. Their names and values are
     /// read from the plugin.
     pub(crate) knob_params: KnobParams,
+    /// Their recorded moves along the track, shared with it.
+    pub(crate) automation: Automation,
 }
 
 impl TrackLane {
@@ -86,6 +91,7 @@ impl TrackLane {
                 color: idx,
                 name: None,
                 knob_params: UNASSIGNED_KNOBS,
+                automation: Automation::default(),
             })
             .collect()
     }

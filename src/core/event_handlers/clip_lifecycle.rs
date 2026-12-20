@@ -9,8 +9,8 @@ use undo::Record;
 use crate::core::agent::span_label;
 use crate::core::input_event::CaptureFrame;
 use crate::core::sequencer::{
-    CaptureFraming, CommitClipEdit, InsertCaptureEdit, PassRefusal, PassStep, SequencerEdit,
-    UndoStep, ViewSnapshot, top_step,
+    CaptureFraming, CommitClipEdit, InsertCaptureEdit, LandRideEdit, PassRefusal, PassStep,
+    SequencerEdit, UndoStep, ViewSnapshot, top_step,
 };
 
 use super::*;
@@ -25,7 +25,9 @@ impl EventHandlers {
     ///
     /// The view's `frame`, resolved by [`Sequencer::capture_framing`]
     /// (`archive/470-marquee-capture.md`), frames a new clip instead of the loop or
-    /// punches in a running insert. It is refused with a footer line when it
+    /// punches in a running insert. Knob moves of the same pass land on the
+    /// track in the same step, and running with nothing for a clip they land
+    /// alone (`LandRideEdit`, `730-track-automation.md` decisions 8–9). It is refused with a footer line when it
     /// can't, otherwise the footer names the span captured or punched in. It
     /// is never cleared: the view keeps it.
     pub(super) fn commit_workflow(
@@ -44,8 +46,15 @@ impl EventHandlers {
         let into_lead_clip = sequencer.selected_clip_id().is_some();
         let running = sequencer.is_running();
         let edit = match (into_lead_clip, running) {
-            (true, true) => InsertCaptureEdit::from_running_capture(sequencer, framing.punch_in())
-                .map(SequencerEdit::from),
+            // With knob moves alone, a marquee that misses the clip lands
+            // nothing in it.
+            (true, true) if matches!(framing, CaptureFraming::KnobMoves { .. }) => None,
+            (true, true) => InsertCaptureEdit::from_running_capture(
+                sequencer,
+                framing.punch_in(),
+                framing.marquee(),
+            )
+            .map(SequencerEdit::from),
             (true, false) => {
                 if self.view_state() == ViewState::Arranger {
                     sequencer.sync_selected_clip_cursor_with_arranger();
@@ -62,7 +71,24 @@ impl EventHandlers {
                     .map(SequencerEdit::from)
             }
         };
+        let (edit, ride_alone) = match edit {
+            None if running => {
+                match LandRideEdit::from_running_capture(sequencer, framing.marquee()) {
+                    Ok(ride) => (ride.map(SequencerEdit::from), true),
+                    Err(refusal) => {
+                        self.send_status_ui_event(refusal.message(sequencer.meter()));
+                        return;
+                    }
+                }
+            }
+            edit => (edit, false),
+        };
         if !self.record_edit(sequencer, undo_record, edit) {
+            return;
+        }
+        if ride_alone {
+            // Nothing in the arranger shows it landed.
+            self.send_status_ui_event("Knob moves captured on the track".to_owned());
             return;
         }
         let meter = sequencer.meter();
@@ -74,11 +100,12 @@ impl EventHandlers {
             CaptureFraming::PunchIn {
                 span: (start, end),
                 ruler_origin,
+                ..
             } => {
                 let span = span_label(start - ruler_origin, end - ruler_origin, meter);
                 self.send_status_ui_event(format!("Inserted {span} (marquee)"));
             }
-            CaptureFraming::Unframed => {}
+            CaptureFraming::Unframed | CaptureFraming::KnobMoves { .. } => {}
         }
         if !into_lead_clip && !running {
             // The project's first clip: loop over it.
@@ -102,6 +129,7 @@ impl EventHandlers {
         let stepped = match top.map(UndoStep::sequencer_edit) {
             Some(SequencerEdit::CommitClip(commit)) => commit.step_pass(sequencer, step),
             Some(SequencerEdit::InsertCapture(insert)) => insert.step_pass(sequencer, step),
+            Some(SequencerEdit::LandRide(ride)) => ride.step_pass(step),
             _ => Err(PassRefusal::NoRunningTake),
         };
         let (edit, label) = match stepped {
@@ -155,11 +183,14 @@ mod tests {
         Harness, add_clip, harness, play, run_command, statuses,
     };
     use crate::core::input_event::CaptureFrame;
-    use crate::core::sequencer::test_support::{rect, spans};
+    use crate::core::sequencer::test_support::{rect, ride_knob, spans, wrap_loop};
     use crate::core::sequencer::{PassStep, SequencerCommand, SequencerEdit, UndoStep, top_step};
     use crate::core::time::Meter;
     use crate::core::view_state::ViewState;
+    use crate::models::automation::Automation;
     use crate::models::event::{Event, EventType};
+    use crate::models::knobs::{UNASSIGNED_KNOBS, test_param};
+    use crate::view::display::UiEvent;
 
     const BAR: i32 = Meter::FOUR_FOUR.bar_ticks();
 
@@ -534,6 +565,108 @@ mod tests {
             !insert_keeps_buffer(&record),
             "dropped once a step was on top"
         );
+    }
+
+    /// Knob 0 of track 0 on a parameter, at 0.5 from the track's start.
+    fn with_a_knob(h: &mut Harness) {
+        let mut knobs = UNASSIGNED_KNOBS;
+        knobs[0] = Some(test_param(714));
+        h.sequencer.set_track_knobs(0, knobs);
+        h.sequencer.tracks_mut()[0]
+            .set_automation(Automation::from_saved([(test_param(714), vec![(0, 0.5)])]));
+    }
+
+    /// Three passes of a one-bar loop, knob 0 turned in each and, with
+    /// `notes`, a note played.
+    fn ridden_passes(h: &mut Harness, notes: bool) {
+        run_looping(h, BAR);
+        for (pass, value) in [(0, 0.1), (1, 0.2), (2, 0.3)] {
+            if pass > 0 {
+                wrap_loop(&mut h.sequencer);
+            }
+            let clock = pass * BAR;
+            if notes {
+                h.playback_tick.store(100, Ordering::Relaxed);
+                note(h, 60 + pass as u8, clock + 100, clock + 101);
+            }
+            let moves = [(400 + pass * 100, value)];
+            ride_knob(&mut h.sequencer, (0, 0), 0.5, &moves, clock);
+        }
+    }
+
+    /// The moves of track 0's knob 0.
+    fn knob_moves(h: &Harness) -> Vec<(i32, f64)> {
+        let automation = h.sequencer.tracks()[0].automation();
+        automation.moves(test_param(714)).to_vec()
+    }
+
+    /// Whether the view was last sent the automation the tracks have, which
+    /// it is whenever an edit changed it.
+    fn view_is_in_sync(h: &Harness) -> bool {
+        h.ui_events
+            .try_iter()
+            .filter_map(|event| match event {
+                UiEvent::TracksChanged { tracks, .. } => Some(tracks),
+                _ => None,
+            })
+            .last()
+            .is_some_and(|tracks| {
+                tracks[0]
+                    .automation
+                    .is_same(h.sequencer.tracks()[0].automation())
+            })
+    }
+
+    /// `,`/`.` step a ride with its notes, each pass landed over the
+    /// automation from before the commit, so passes never stack, and one
+    /// undo takes it all back (`730-track-automation.md` decision 16). The
+    /// view hears of every change.
+    #[test]
+    fn a_step_lands_the_ride_of_its_own_pass() {
+        let mut h = harness();
+        with_a_knob(&mut h);
+        ridden_passes(&mut h, true);
+        let mut record = slash(&mut h, None);
+        assert_eq!(pitches(&h), vec![62]);
+        assert_eq!(knob_moves(&h), vec![(0, 0.5), (600, 0.3)]);
+        assert!(view_is_in_sync(&h));
+
+        earlier(&mut h, &mut record);
+        assert_eq!(pitches(&h), vec![61]);
+        assert_eq!(knob_moves(&h), vec![(0, 0.5), (500, 0.2)]);
+        assert!(view_is_in_sync(&h));
+        earlier(&mut h, &mut record);
+        assert_eq!(pitches(&h), vec![60]);
+        assert_eq!(knob_moves(&h), vec![(0, 0.5), (400, 0.1)]);
+        assert_eq!(record.len(), 1);
+
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert!(pitches(&h).is_empty());
+        assert_eq!(knob_moves(&h), vec![(0, 0.5)]);
+        assert!(view_is_in_sync(&h));
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        assert_eq!(knob_moves(&h), vec![(0, 0.5), (400, 0.1)]);
+    }
+
+    /// The same for a ride alone, which needs no clip and says it landed.
+    #[test]
+    fn a_ride_alone_lands_says_so_and_steps() {
+        let mut h = harness();
+        with_a_knob(&mut h);
+        ridden_passes(&mut h, false);
+        let mut record = slash(&mut h, None);
+        assert_eq!(statuses(&h), vec!["Knob moves captured on the track"]);
+        assert!(h.sequencer.tracks()[0].clips().is_empty());
+        assert_eq!(knob_moves(&h), vec![(0, 0.5), (600, 0.3)]);
+
+        earlier(&mut h, &mut record);
+        assert_eq!(statuses(&h), vec!["Pass 1 back of 3"]);
+        assert_eq!(knob_moves(&h), vec![(0, 0.5), (500, 0.2)]);
+        later(&mut h, &mut record);
+        assert_eq!(knob_moves(&h), vec![(0, 0.5), (600, 0.3)]);
+        assert_eq!(record.len(), 1);
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(knob_moves(&h), vec![(0, 0.5)]);
     }
 
     /// An insert's steps start from its own buffer: the passes the new

@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use super::dto::ProjectData;
+use super::migrations::automation_to_tracks;
 
 /// The format this Stev writes and the newest it reads, always an integer
 /// under the `format` key, so every Stev can read it. It goes up with any
@@ -26,7 +27,10 @@ use super::dto::ProjectData;
 /// - 2 (Stev 0.22): an instrument track may be an AU, with an empty
 ///   `bundle_path` and an `aumu/…` `plugin_id`, which a format-1 Stev would
 ///   read as "no plugin" and lose (`680-audio-units.md` decision 4).
-pub(crate) const PROJECT_FORMAT: u32 = 2;
+/// - 3 (Stev 0.24): a knob's recorded moves are their track's `automation`,
+///   where a format-2 clip held them among its events
+///   (`730-track-automation.md` decision 23).
+pub(crate) const PROJECT_FORMAT: u32 = 3;
 
 /// The format of a file with no `format` key: every `.stev` saved before
 /// formats.
@@ -42,7 +46,7 @@ type Migration = (u32, fn(Value) -> Value);
 /// that only added fields with neutral defaults has none: `#[serde(default)]`
 /// reads its older files already (decision 7). Never deleted, so a file from
 /// any format since the first still opens.
-const MIGRATIONS: &[Migration] = &[];
+const MIGRATIONS: &[Migration] = &[(2, automation_to_tracks)];
 
 /// Serde default for a file's format: the first.
 pub(super) fn first_format() -> u32 {
@@ -180,17 +184,17 @@ mod tests {
 
     use super::*;
     use crate::core::project::dto::{
-        ClipData, EventData, KeyLengthData, KnobData, MarkerData, MeterData, ParamMoveData,
+        AutomationData, ClipData, EventData, KeyLengthData, KnobData, MarkerData, MeterData,
         TrackData, TrackOutputData,
     };
     use crate::core::sequencer::{Sequencer, test_support::test_sequencer};
     use crate::core::time::Meter;
-    use crate::models::knobs::plugin_tag;
+    use crate::models::automation::AutomationMove;
     use crate::models::performance_lane::KeyLength;
     use crate::models::track::TrackOutput;
 
     /// The version that froze the current format's fixtures, as they say.
-    const FROZEN_BY: &str = "0.22.0";
+    const FROZEN_BY: &str = "0.24.0";
 
     /// The made-up state blob of the CLAP track: never a real plugin's
     /// (`080` § Licensing).
@@ -225,23 +229,7 @@ mod tests {
             tick,
             length,
             midi_message: bytes.to_vec(),
-            param_move: None,
             muted,
-        }
-    }
-
-    /// A parameter move at `tick`, recorded on `plugin`.
-    fn param_move(tick: i32, param: u32, plugin: &str, value: f64) -> EventData {
-        EventData {
-            tick,
-            length: 0,
-            midi_message: Vec::new(),
-            param_move: Some(ParamMoveData {
-                param,
-                plugin: Some(plugin_tag(plugin)),
-                value,
-            }),
-            muted: false,
         }
     }
 
@@ -286,6 +274,16 @@ mod tests {
                     color: Some(3),
                     name: Some("Lead".to_owned()),
                     knobs: knobs([(0, 714), (5, 2001)]),
+                    automation: vec![
+                        AutomationData {
+                            param: 714,
+                            moves: vec![(0, 0.5), (60, 0.25), (9600, 1.0)],
+                        },
+                        AutomationData {
+                            param: 2001,
+                            moves: vec![(2400, 0.125)],
+                        },
+                    ],
                     clips: vec![
                         ClipData {
                             start_tick: 0,
@@ -295,11 +293,9 @@ mod tests {
                             swing_pct: 62,
                             events: vec![
                                 midi(0, 240, [0x90, 60, 100], false),
-                                param_move(60, 714, "com.example.synth", 0.25),
                                 midi(120, 0, [0xE0, 0x00, 80], false),
                                 midi(240, 0, [0x80, 60, 0], false),
                                 midi(300, 0, [0xB0, 1, 64], true),
-                                param_move(480, 42, "com.example.other", 0.75),
                             ],
                         },
                         ClipData {
@@ -330,6 +326,7 @@ mod tests {
                     color: Some(9),
                     name: None,
                     knobs: Vec::new(),
+                    automation: Vec::new(),
                     clips: vec![ClipData {
                         start_tick: 1920,
                         region_start: 0,
@@ -350,6 +347,7 @@ mod tests {
                     color: Some(14),
                     name: Some("Drums".to_owned()),
                     knobs: Vec::new(),
+                    automation: Vec::new(),
                     clips: vec![ClipData {
                         start_tick: 0,
                         region_start: 0,
@@ -370,6 +368,7 @@ mod tests {
                     color: Some(5),
                     name: None,
                     knobs: Vec::new(),
+                    automation: Vec::new(),
                     clips: Vec::new(),
                 },
                 TrackData {
@@ -385,6 +384,10 @@ mod tests {
                     color: Some(7),
                     name: Some("Pad".to_owned()),
                     knobs: knobs([(1, 12), (2, 0)]),
+                    automation: vec![AutomationData {
+                        param: 12,
+                        moves: vec![(960, 0.5)],
+                    }],
                     clips: vec![ClipData {
                         start_tick: 0,
                         region_start: 0,
@@ -393,7 +396,6 @@ mod tests {
                         swing_pct: 50,
                         events: vec![
                             midi(0, 1920, [0x90, 55, 70], false),
-                            param_move(960, 12, "aumu/Exmp/Demo", 0.5),
                             midi(1920, 0, [0x80, 55, 0], false),
                         ],
                     }],
@@ -420,6 +422,12 @@ mod tests {
             panic!("track {idx} lost its plugin");
         };
         instrument.state.to_vec()
+    }
+
+    /// The automation of knob `knob` on `sequencer`'s track `idx`.
+    fn moves_of(sequencer: &Sequencer, idx: usize, knob: usize) -> &[AutomationMove] {
+        let track = &sequencer.tracks()[idx];
+        track.automation().moves(track.knobs()[knob].unwrap())
     }
 
     /// Checks that what `name`, in `format`'s folder, holds arrived in
@@ -461,7 +469,30 @@ mod tests {
                     "{name}"
                 );
                 assert_eq!(sequencer.tracks()[0].clips().len(), 2, "{name}");
-                assert_eq!(sequencer.tracks()[0].clips()[0].events().len(), 6, "{name}");
+                // The parameter moves an older file has among them are the
+                // track's now, the other plugin's gone.
+                assert_eq!(sequencer.tracks()[0].clips()[0].events().len(), 4, "{name}");
+                let ridden: &[AutomationMove] = if format >= 3 {
+                    &[(0, 0.5), (60, 0.25), (9600, 1.0)]
+                } else {
+                    &[(60, 0.25)]
+                };
+                assert_eq!(moves_of(sequencer, 0, 0), ridden, "{name}");
+                if format >= 2 {
+                    assert_eq!(moves_of(sequencer, 4, 1), [(960, 0.5)], "{name}");
+                }
+            }
+            // Clips at 0 (trimmed to begin at event tick 480), 3840 (muted)
+            // and 7680, with a gap before each of the later two.
+            "clip-automation.stev" => {
+                assert_eq!(
+                    moves_of(sequencer, 0, 0),
+                    [(0, 0.2), (480, 0.4), (7680, 0.1), (8640, 0.9)],
+                    "{name}"
+                );
+                for clip in sequencer.tracks()[0].clips() {
+                    assert_eq!(clip.events().len(), 2, "{name}: the note stays");
+                }
             }
             "minimal.stev" => {
                 let clips = sequencer.tracks()[0].clips();

@@ -342,11 +342,7 @@ impl EventHandlers {
                 self.track_removed_workflow(sequencer, track_idx, track_id, slot);
             }
             EditResult::TrackRenamed => self.emit_tracks(sequencer, None),
-            EditResult::KnobsChanged => {
-                self.emit_tracks(sequencer, None);
-                // The lead clip's moves may have changed with the knob.
-                self.sync_clip_post_edit_workflow(sequencer);
-            }
+            EditResult::KnobsChanged => self.emit_tracks(sequencer, None),
             EditResult::TrackOutputChanged {
                 track_id,
                 slot,
@@ -358,8 +354,11 @@ impl EventHandlers {
             }
             EditResult::TempoChanged | EditResult::MeterChanged => self.request_repaint(),
             EditResult::MarkersChanged => self.emit_markers(sequencer),
+            // `sync_automation` below, for every edit.
+            EditResult::AutomationChanged => {}
             EditResult::NoOp => {}
         }
+        self.sync_automation(sequencer);
     }
 }
 

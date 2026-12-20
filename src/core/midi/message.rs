@@ -3,7 +3,6 @@
 //! channel rewriting and channel-message validation.
 
 use crate::core::config::{LANE_OCTAVE_DOWN_CC, LANE_OCTAVE_UP_CC};
-use crate::models::knobs::PluginParam;
 
 /// A MIDI channel-voice message, fixed at 3 bytes: shorter messages (Program
 /// Change, Channel Pressure) are zero-padded, longer ones (SysEx — filtered out
@@ -51,11 +50,12 @@ pub(crate) fn parse_note(msg: &[u8]) -> Option<(usize, bool)> {
 /// A performance controller a take records beside its notes
 /// (`090-recording-midi-input.md`): pitch bend, a Control Change by number —
 /// the mod wheel (CC1) among them, and any other CC a clip holds (pasted,
-/// imported, an older project's CC knobs) — or a plugin parameter a knob
-/// drives. The two wheels and the sustain pedal (CC64) have a rest a stop
+/// imported, an older project's CC knobs). The two wheels and the sustain pedal (CC64) have a rest a stop
 /// returns them to ([`RESTING`](Self::RESTING)); anything else has none and
-/// stays where it was. Ordered pitch bend, CCs by number,
-/// parameters by ID: the order a track chases and a clip lists them in.
+/// stays where it was. Ordered pitch bend, then CCs by number: the order a
+/// track chases and a clip lists them in. A knob's plugin parameter is no
+/// controller: its moves are the track's
+/// ([`Automation`](crate::models::automation::Automation)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Controller {
     /// Pitch bend (`0xEn`), a 14-bit value centred on `0x2000`.
@@ -63,11 +63,6 @@ pub(crate) enum Controller {
     /// Control Change `n` (`0xBn n`), `0`–`127` — never a channel mode
     /// message (120–127), which [`parse_controller`] doesn't read as one.
     Cc(u8),
-    /// A parameter of the track's plugin, by ID, normalized to `0.0..=1.0`
-    /// (`archive/400-parameter-knobs.md`). Not MIDI: no message carries it, so
-    /// [`parse_controller`] never returns one. A clip holds its moves as
-    /// [`ParamMove`](crate::models::event::ParamMove) events.
-    Param(PluginParam),
 }
 
 impl Controller {
@@ -102,14 +97,14 @@ impl Controller {
     /// Where the controller rests, if it has a rest: bend centred, mod wheel
     /// down, the pedal up. Values are kept as sent, 0–127 for the pedal, with
     /// no threshold at 64: a continuous pedal's half-pedalling plays as
-    /// played. `None` for any other CC or a parameter — a filter cutoff "at
+    /// played. `None` for any other CC — a filter cutoff "at
     /// rest" at 0 would be wrong, so it is never reset (`archive/390-knob-panel.md`
-    /// decision 8, `archive/400-parameter-knobs.md` decision 9).
+    /// decision 8).
     pub(crate) const fn rest(self) -> Option<u16> {
         match self {
             Controller::PitchBend => Some(PITCH_BEND_CENTRE),
             Controller::Cc(MOD_WHEEL_CC | SUSTAIN_CC) => Some(0),
-            Controller::Cc(_) | Controller::Param(_) => None,
+            Controller::Cc(_) => None,
         }
     }
 
@@ -120,16 +115,12 @@ impl Controller {
 
     /// The channel-0 message that puts the controller at `value` — the
     /// caller rewrites the channel for its output, as for any clip event.
-    /// Empty for a parameter, which no MIDI message moves:
-    /// [`Event::controller_move_at`](crate::models::event::Event::controller_move_at)
-    /// builds a move of any controller.
     pub(crate) fn message(self, value: u16) -> Vec<u8> {
         match self {
             Controller::PitchBend => {
                 vec![0xE0, (value & 0x7F) as u8, ((value >> 7) & 0x7F) as u8]
             }
             Controller::Cc(cc) => control_change(cc, value as u8).to_vec(),
-            Controller::Param(_) => Vec::new(),
         }
     }
 }
@@ -235,7 +226,6 @@ mod tests {
         Controller, is_channel_message, is_lane_octave_button, is_recorded, lane_octave,
         parse_controller, parse_note, parse_resting, pitch_bend_value, unit_7bit,
     };
-    use crate::models::knobs::test_param;
 
     #[test]
     fn unit_7bit_spans_zero_to_one_and_ignores_the_top_bit() {
@@ -361,7 +351,6 @@ mod tests {
             );
         }
         assert!(Controller::PitchBend < Controller::Cc(0));
-        assert!(Controller::Cc(127) < Controller::Param(test_param(0)));
         for (i, resting) in Controller::RESTING.into_iter().enumerate() {
             assert_eq!(resting.resting_index(), Some(i));
         }

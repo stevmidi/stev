@@ -248,7 +248,7 @@ impl IComponentHandlerTrait for ComponentHandler {
     }
 
     unsafe fn endEdit(&self, id: ParamID) -> tresult {
-        self.report(ParameterGesture::End(id));
+        self.report(ParameterGesture::End(id, monotonic_nanos()));
         kResultOk
     }
 

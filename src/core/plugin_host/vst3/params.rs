@@ -97,7 +97,7 @@ impl ParamReceiver {
     }
 
     /// Records one change directly, at sample `time` of the block — the path
-    /// a clip's parameter move takes, and a MIDI CC, mapped to a parameter id
+    /// a track's recorded move takes, and a MIDI CC, mapped to a parameter id
     /// by [`MidiMap`](super::events::MidiMap). A change that finds the block
     /// full is dropped: it has no ring to wait in.
     pub(super) fn push(&mut self, id: ParamID, value: ParamValue, time: u32) {

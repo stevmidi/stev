@@ -3,7 +3,7 @@
 //!
 //! Every data mutation the user can undo is an `impl undo::Edit` type in
 //! `clip_edits/` (whole clips), `event_edits.rs` (the events inside one clip),
-//! `track_edits.rs` (the track list), `tempo_edit.rs`, `meter_edit.rs` or
+//! `automation_edits.rs` (a track's knob moves), `track_edits.rs` (the track list), `tempo_edit.rs`, `meter_edit.rs` or
 //! `marker_edit.rs`; the
 //! undo record's entry is `undo_step.rs`. Each is wrapped in a
 //! `SequencerEdit` variant by the `sequencer_edit_dispatch!` macro here. `edit()` and `undo()` both return
@@ -35,6 +35,7 @@ use crate::models::track::InstrumentRef;
 
 use super::Sequencer;
 
+mod automation_edits;
 mod clip_edits;
 mod event_edits;
 mod marker_edit;
@@ -44,6 +45,7 @@ mod tempo_edit;
 mod track_edits;
 mod undo_step;
 
+pub(crate) use automation_edits::{ClearAutomationSpanEdit, LandRideEdit};
 pub(crate) use clip_edits::{
     CommitClipEdit, CreateClipsEdit, DeleteInRangeEdit, DeleteTimeEdit, DuplicateClipsEdit,
     DuplicateTimeEdit, InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit,
@@ -502,9 +504,14 @@ pub(crate) enum EditResult {
     TrackRenamed,
     /// A knob's parameter changed (`SetKnobParamEdit`'s edit and undo). The
     /// handler re-sends the view its track list, which carries what the
-    /// knobs drive (`TracksChanged`, no shift), and the lead clip, whose
-    /// moves may have changed with the knob.
+    /// knobs drive (`TracksChanged`, no shift).
     KnobsChanged,
+    /// Only a track's automation changed (`LandRideEdit`,
+    /// `ClearAutomationSpanEdit`, a pass step of knob moves alone; either
+    /// direction). Nothing of its own to do: whatever the edit, the handler
+    /// re-sends the view its track list when any track's automation isn't
+    /// the one it last sent.
+    AutomationChanged,
     /// A track's output changed (`SetTrackOutputEdit`'s edit and undo). The
     /// handler re-sends the view its track list and has `Display` bring the
     /// plugin in `slot` in line with `instrument` (`UiEvent::SlotInstrument`):
@@ -614,6 +621,9 @@ impl Sequencer {
             .retime_clip_events(clip_id, edit)?;
         self.playback_tick.fetch_add(moved, Ordering::Relaxed);
         self.playback_retimed |= moved != 0;
+        if moved != 0 {
+            self.mark_ride_jump(self.playback_tick());
+        }
         Some(edited)
     }
 }
@@ -628,7 +638,8 @@ impl Sequencer {
 /// handler can record it without naming the variant. `edit`/`undo` dispatch
 /// straight through; `merge` is hand-written to coalesce only
 /// `DragEventsVelocity`, `ResizeClip`, `DragNotes` and `SetTempo`, and to
-/// fold a `StepPass` into the `CommitClip` or `InsertCapture` it steps.
+/// fold a `StepPass` into the `CommitClip`, `InsertCapture` or `LandRide` it
+/// steps.
 macro_rules! sequencer_edit_dispatch {
     ($($variant:ident($type:ty)),* $(,)?) => {
         /// Undoable edits on the sequencer.
@@ -729,6 +740,7 @@ macro_rules! sequencer_edit_dispatch {
                 let absorbed = match self {
                     SequencerEdit::CommitClip(commit) => commit.absorb(step),
                     SequencerEdit::InsertCapture(insert) => insert.absorb(step),
+                    SequencerEdit::LandRide(ride) => ride.absorb(step),
                     _ => false,
                 };
                 if absorbed {
@@ -764,6 +776,8 @@ sequencer_edit_dispatch!(
     QuantizeEvents(QuantizeEventsEdit),
     ClearControllerSpan(ClearControllerSpanEdit),
     InsertCapture(InsertCaptureEdit),
+    LandRide(LandRideEdit),
+    ClearAutomationSpan(ClearAutomationSpanEdit),
     InsertNotes(InsertNotesEdit),
     ReplaceClipNotes(ReplaceClipNotesEdit),
     DragNotes(DragNotesEdit),
@@ -781,8 +795,8 @@ impl SequencerEdit {
     /// Whether an undo or redo of this edit puts back the view around it
     /// ([`UndoStep`]): every edit that changes clips or notes does, as in
     /// Ableton, and so does a marker edit (`600-markers.md` decision 10);
-    /// the tempo, the meter, a track's name, its output and a
-    /// knob's mapping undo with the view as it is, and a track add or remove
+    /// the tempo, the meter, a track's name, its output, a
+    /// knob's mapping and its automation alone undo with the view as it is, and a track add or remove
     /// keeps its own selection rule (`050-undo-redo.md` § Track add /
     /// remove). Exhaustive, so a new edit has to be placed.
     pub(crate) fn restores_view(&self) -> bool {
@@ -819,6 +833,8 @@ impl SequencerEdit {
             | SequencerEdit::RenameTrack(_)
             | SequencerEdit::SetTrackOutput(_)
             | SequencerEdit::SetKnobParam(_)
+            | SequencerEdit::LandRide(_)
+            | SequencerEdit::ClearAutomationSpan(_)
             | SequencerEdit::SetTempo(_)
             | SequencerEdit::SetMeter(_) => false,
         }

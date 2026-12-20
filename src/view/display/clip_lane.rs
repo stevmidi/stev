@@ -6,6 +6,28 @@
 //! 12 and `archive/530-sustain-capture.md` decision 7.
 
 use crate::core::midi::message::Controller;
+use crate::models::knobs::PluginParam;
+
+/// What a lane draws a curve of, when it isn't the velocity bars.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum LaneCurve {
+    /// A resting controller's moves, the lead clip's own.
+    Controller(Controller),
+    /// A knob's parameter: the selected track's automation, the stretch of
+    /// it under the lead clip (`730-track-automation.md`).
+    Param(PluginParam),
+}
+
+impl LaneCurve {
+    /// The value before the first move: a controller's rest. A parameter has
+    /// none.
+    pub(super) fn rest(self) -> Option<u16> {
+        match self {
+            LaneCurve::Controller(controller) => controller.rest(),
+            LaneCurve::Param(_) => None,
+        }
+    }
+}
 
 /// The piano roll's lower lane.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -21,7 +43,7 @@ pub(super) enum ClipLane {
     Sustain,
     /// Knob `n`'s lane (`0..KNOB_COUNT`, the knobs' reading order): by
     /// position, so the lane stays up across a change of track and shows
-    /// that track's knob there (`Display::clip_lane_controller`).
+    /// that track's knob there (`Display::clip_lane_curve`).
     Knob(usize),
 }
 

@@ -125,7 +125,7 @@ fn long_take_harness(bars: i32) -> Harness {
     take.restore_events(take_events(bars));
     take.calculate_note_lengths();
     let track = &mut h.sequencer.tracks_mut()[0];
-    track.clear_clips();
+    track.clear();
     track.add_clip(&take);
     h.handlers
         .sync_clip_selection_to_cursor_workflow(&mut h.sequencer);

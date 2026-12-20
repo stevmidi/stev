@@ -677,7 +677,7 @@ impl Display {
         let start = self.knob_param_value(track_idx, param);
         self.hold_knob(track_idx, knob, start, at_ns);
         self.send_knob_value(track_idx, knob, param, default);
-        self.release_knob(track_idx, knob);
+        self.release_knob(track_idx, knob, at_ns);
     }
 
     /// Starts dragging knob `knob` of the selected track, from where it
@@ -757,13 +757,18 @@ impl Display {
             .ok();
     }
 
-    /// Tells the sequencer the hand let go of knob `knob` of `track_idx`.
+    /// Tells the sequencer the hand let go of knob `knob` of `track_idx` at
+    /// `at_ns`, where a ride stops replacing the track's old moves.
     /// The plugin's state then goes to the crash recovery copy: a sound
     /// shaped with the knobs alone, the editor never opened, would otherwise
     /// never reach it (`archive/410-crash-recovery.md` decision 6).
-    pub(super) fn release_knob(&mut self, track_idx: usize, knob: usize) {
+    pub(super) fn release_knob(&mut self, track_idx: usize, knob: usize, at_ns: u64) {
         self.input_event_tx
-            .send(InputEvent::ReleaseKnob { track_idx, knob })
+            .send(InputEvent::ReleaseKnob {
+                track_idx,
+                knob,
+                tick: self.input_clock.tick_at(at_ns),
+            })
             .ok();
         if let Some(slot) = self.tracks.get(track_idx).map(|lane| lane.slot) {
             self.capture_soon(slot);
@@ -791,14 +796,14 @@ impl Display {
         if let Some(drag) = self.knob_panel.drag.take()
             && drag.holding
         {
-            self.release_knob(drag.track_idx, drag.knob);
+            self.release_knob(drag.track_idx, drag.knob, monotonic_nanos());
         }
     }
 
     /// Ends the scroll turn, if one runs: playback has its parameter back.
     fn end_wheel_turn(&mut self) {
         if let Some(turn) = self.knob_panel.wheel_turn.take() {
-            self.release_knob(turn.track_idx, turn.knob);
+            self.release_knob(turn.track_idx, turn.knob, monotonic_nanos());
         }
     }
 

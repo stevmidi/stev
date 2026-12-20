@@ -69,6 +69,7 @@ impl EventHandlers {
     ) {
         sequencer.jump_controllers();
         sequencer.reset_to_tick(new_tick);
+        sequencer.mark_ride_jump(new_tick);
         transport.align_clock_with_playback();
         self.release_all_notes(sequencer);
     }
@@ -225,9 +226,13 @@ fn play_from_tick(tick: i32, transport: &mut Transport, sequencer: &mut Sequence
 mod tests {
     use std::time::Instant;
 
+    use crate::core::sequencer::SequencerCommand;
     use crate::core::sequencer::test_support::{cc_at, clip_at, midi_out_bytes, note_off, note_on};
+    use crate::models::knobs::{UNASSIGNED_KNOBS, test_param};
 
-    use super::super::test_harness::{Harness, harness, transport};
+    use super::super::test_harness::{
+        Harness, harness, run_once, transport, transport_with_events,
+    };
     use super::*;
 
     const PEDAL_DOWN: [u8; 3] = [0xB0, 64, 127];
@@ -338,5 +343,52 @@ mod tests {
         h.handlers
             .handle_transport_event(&TransportEvent::Stopped, &mut h.sequencer, &transport);
         assert!(pedal_moves(&h).is_empty());
+    }
+
+    /// Through the pump's own tick: a ride begun in the run-in before the
+    /// loop and turned again after a wrap lands each turn on the tick it was
+    /// heard at, the capture clock running on past the loop's end
+    /// (`730-track-automation.md` decision 8). The `/` takes the last pass,
+    /// where the value the first turn left is what it started with.
+    #[test]
+    fn a_ride_through_a_run_in_and_a_wrap_lands_where_it_was_heard() {
+        let mut h = harness();
+        let (mut transport, events) = transport_with_events(&h);
+        let param = test_param(714);
+        let mut knobs = UNASSIGNED_KNOBS;
+        knobs[0] = Some(param);
+        h.sequencer.set_track_knobs(0, knobs);
+        h.region.0.store(960, Ordering::Relaxed);
+        h.region.1.store(1920, Ordering::Relaxed);
+        h.sequencer.begin_running_take(0);
+        transport.start();
+        let mut clock = 0;
+        let at = Instant::now();
+        let mut play = |h: &mut Harness, ticks: i32| {
+            for _ in 0..ticks {
+                h.handlers.play_tick(at, &mut h.sequencer, &mut transport);
+            }
+            clock += ticks;
+            clock
+        };
+
+        let tick = play(&mut h, 500);
+        h.sequencer.hold_knob(0, 0, Some(0.2), tick);
+        h.sequencer.turn_knob(0, 0, 0.4, tick);
+        h.sequencer.release_knob(0, 0, tick);
+        // 1420 on to the loop's end, then 100 into it again.
+        let tick = play(&mut h, 1420 + 100);
+        assert_eq!(h.sequencer.playback_tick(), 1060);
+        h.sequencer.hold_knob(0, 0, Some(0.4), tick);
+        h.sequencer.turn_knob(0, 0, 0.9, tick);
+        let tick = play(&mut h, 50);
+        h.sequencer.release_knob(0, 0, tick);
+
+        assert_eq!(events.try_iter().count(), 0, "the pump wraps in place");
+        run_once(&mut h, SequencerCommand::Commit { frame: None });
+        assert_eq!(
+            h.sequencer.tracks()[0].automation().moves(param),
+            [(0, 0.2), (960, 0.4), (1060, 0.9)]
+        );
     }
 }

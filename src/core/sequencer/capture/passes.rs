@@ -1,7 +1,8 @@
 //! The pass grids of a looping running take: which pass of the loop each
 //! note was played in, and one pass framed as the running `/` frames it,
 //! into a new clip's content ([`PassGrid`]) or the events an insert lands in
-//! the lead clip ([`InsertGrid`]). The `/` frames the last pass; `,`/`.`
+//! the lead clip ([`InsertGrid`]), and the stretch of the ride heard over it.
+//! Knob moves alone have their own ([`RidePasses`]). The `/` frames the last pass; `,`/`.`
 //! frame the earlier ones from the buffer the edit kept
 //! (`archive/540-earlier-pass.md`).
 
@@ -11,18 +12,49 @@ use crate::core::config;
 use crate::models::clip::Clip;
 use crate::models::event::{Event, EventType};
 
-use super::{Sequencer, insert_lands};
+use super::{Sequencer, TakenRide, insert_lands};
 
 /// What `,`/`.` read from a kept capture buffer through its grid: the pass
 /// `/` took and the passes there are to step through.
 pub(crate) trait PassFraming {
-    /// The pass the running `/` takes from `buffer`.
-    fn last_pass(&self, buffer: &Clip) -> i32;
+    /// The pass the running `/` takes from `buffer` and the knob moves
+    /// beside it.
+    fn last_pass(&self, buffer: &Clip, ride: &TakenRide) -> i32;
 
-    /// The passes of `buffer` to step through, in order, up to and including
-    /// `last`: a pass spent listening isn't one (`archive/540-earlier-pass.md`
-    /// decision 7).
-    fn passes(&self, buffer: &Clip, last: i32) -> Vec<i32>;
+    /// The passes of `buffer` and `ride` to step through, in order, up to
+    /// and including `last`: a pass spent listening isn't one
+    /// (`archive/540-earlier-pass.md` decision 7).
+    fn passes(&self, buffer: &Clip, ride: &TakenRide, last: i32) -> Vec<i32>;
+
+    /// The pass of `ride` heard over the grid's pass `pass`.
+    fn ride_pass(&self, ride: &TakenRide, pass: i32) -> usize;
+}
+
+/// The passes of knob moves alone, which no grid places: the ride keeps its
+/// own, where they were heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RidePasses;
+
+impl PassFraming for RidePasses {
+    /// The one holding the last move.
+    fn last_pass(&self, _buffer: &Clip, ride: &TakenRide) -> i32 {
+        pass_number(ride.last_pass())
+    }
+
+    /// Those a knob was moved in.
+    fn passes(&self, _buffer: &Clip, ride: &TakenRide, last: i32) -> Vec<i32> {
+        let moved = ride.passes_moved_in(self.ride_pass(ride, last));
+        counted(moved.into_iter().map(pass_number), last)
+    }
+
+    fn ride_pass(&self, _ride: &TakenRide, pass: i32) -> usize {
+        usize::try_from(pass).unwrap_or_default()
+    }
+}
+
+/// The ride's pass `index` as the grids number passes.
+fn pass_number(index: usize) -> i32 {
+    i32::try_from(index).unwrap_or(i32::MAX)
 }
 
 /// The grid a looping new-clip commit was framed on, kept with it
@@ -68,8 +100,7 @@ impl PassGrid {
     /// `capture` framed on pass `pass`, as the running `/` frames its last
     /// pass: the notes within the tolerance of its end dropped (they are the
     /// next pass's), a note within the tolerance of its start moved onto it,
-    /// the wheels held into the pass carried onto its start and the knobs'
-    /// start values held there, the pass folded whole into the loop's
+    /// the wheels held into the pass carried onto its start, the pass folded whole into the loop's
     /// phases, the region the slice from the anchor's phase. The rest of the
     /// pass sits outside the region for the edges to reveal.
     pub(crate) fn frame(self, mut capture: Clip, pass: i32) -> Clip {
@@ -79,7 +110,6 @@ impl PassGrid {
         capture.drop_notes_starting_in((pass_end - tolerance).max(pass_start)..pass_end);
         capture.relocate_late_notes_to_region_start(pass_start, pass_end, tolerance);
         capture.carry_resting_onto(pass_start);
-        capture.hold_start_values(pass_start);
         capture.fold_into_loop(pass_start, pass_end, self.loop_start, self.loop_len);
         capture
             .region_mut()
@@ -91,12 +121,12 @@ impl PassGrid {
 impl PassFraming for PassGrid {
     /// The one holding `buffer`'s most recently played note-on
     /// (`100-running-capture.md` § What a new clip retains).
-    fn last_pass(&self, buffer: &Clip) -> i32 {
+    fn last_pass(&self, buffer: &Clip, _ride: &TakenRide) -> i32 {
         self.pass_of(Sequencer::take_framing_tick(buffer))
     }
 
     /// The passes holding a note-on.
-    fn passes(&self, buffer: &Clip, last: i32) -> Vec<i32> {
+    fn passes(&self, buffer: &Clip, _ride: &TakenRide, last: i32) -> Vec<i32> {
         counted(
             buffer
                 .events()
@@ -105,6 +135,10 @@ impl PassFraming for PassGrid {
                 .map(|event| self.pass_of(event.tick())),
             last,
         )
+    }
+
+    fn ride_pass(&self, ride: &TakenRide, pass: i32) -> usize {
+        ride.pass_at_clock(self.loop_start + pass * self.loop_len + self.loop_len / 2)
     }
 }
 
@@ -163,6 +197,12 @@ impl InsertGrid {
     /// The window a tick at `tick` (capture clock) falls in.
     fn window_of(&self, tick: i32, loop_len: i32) -> i32 {
         (tick - self.anchor).div_euclid(loop_len)
+    }
+
+    /// The loop pass `tick` (capture clock) falls in, numbered as the window
+    /// that starts in it.
+    fn loop_pass_of(&self, tick: i32, loop_len: i32) -> i32 {
+        (tick - self.anchor + self.phase).div_euclid(loop_len)
     }
 
     /// The pass a note-on at `tick` lands in, or `None` when it lands in
@@ -254,9 +294,16 @@ impl InsertGrid {
 impl PassFraming for InsertGrid {
     /// The window [`Sequencer::calculate_running_region`] pins: the one
     /// holding `buffer`'s most recently played note-on, or with no note its
-    /// last controller move; the one window, linear.
-    fn last_pass(&self, buffer: &Clip) -> i32 {
+    /// last wheel move, or the loop pass holding the last knob move when
+    /// that came later; the one window, linear.
+    fn last_pass(&self, buffer: &Clip, ride: &TakenRide) -> i32 {
         self.loop_len.map_or(0, |len| {
+            let last_turn = ride.last_move_clock().filter(|_| !buffer.has_notes());
+            if let Some(turn) = last_turn
+                && turn > Sequencer::take_framing_tick(buffer)
+            {
+                return self.loop_pass_of(turn, len);
+            }
             let (start, _) = Sequencer::calculate_running_region(
                 buffer,
                 self.anchor,
@@ -268,9 +315,9 @@ impl PassFraming for InsertGrid {
     }
 
     /// The passes a note-on lands in, or in a take of controller moves alone
-    /// the passes one lands in: a pass that would land nothing, its notes
+    /// the passes one lands in or a knob was turned in: a pass that would land nothing, its notes
     /// all outside the punch-in or past the clip's end, isn't one.
-    fn passes(&self, buffer: &Clip, last: i32) -> Vec<i32> {
+    fn passes(&self, buffer: &Clip, ride: &TakenRide, last: i32) -> Vec<i32> {
         let Some(len) = self.loop_len else {
             return vec![last];
         };
@@ -284,10 +331,19 @@ impl PassFraming for InsertGrid {
         } else {
             let moves = events.filter(|event| event.controller_move().is_some());
             counted(
-                moves.filter_map(|event| self.pass_of_move(event.tick(), len)),
+                moves
+                    .filter_map(|event| self.pass_of_move(event.tick(), len))
+                    .chain(ride.moves_clock().map(|turn| self.loop_pass_of(turn, len))),
                 last,
             )
         }
+    }
+
+    /// The loop pass the window starts in.
+    fn ride_pass(&self, ride: &TakenRide, pass: i32) -> usize {
+        self.loop_len.map_or(0, |len| {
+            ride.pass_at_clock(self.anchor - self.phase + pass * len + len / 2)
+        })
     }
 }
 
@@ -299,6 +355,11 @@ mod tests {
     use super::*;
 
     const BAR: i32 = Meter::FOUR_FOUR.bar_ticks();
+
+    /// No knob turned.
+    fn no_ride() -> TakenRide {
+        TakenRide::default()
+    }
 
     fn buffer(note_ons: &[i32]) -> Clip {
         let mut clip = Clip::new();
@@ -323,8 +384,12 @@ mod tests {
         let grid = PassGrid::new(0, BAR, 0, BAR);
         // Passes 0 and 2 played, 1 silent, 4 a stray later note.
         let clip = buffer(&[100, BAR * 2 + 100, BAR * 4 + 100, BAR * 3 + 100]);
-        assert_eq!(grid.last_pass(&clip), 3, "the last note-on played");
-        assert_eq!(grid.passes(&clip, 3), vec![0, 2, 3]);
+        assert_eq!(
+            grid.last_pass(&clip, &no_ride()),
+            3,
+            "the last note-on played"
+        );
+        assert_eq!(grid.passes(&clip, &no_ride(), 3), vec![0, 2, 3]);
     }
 
     #[test]
@@ -356,7 +421,7 @@ mod tests {
 
     /// The note-on ticks pass `pass` of `clip` lands, in the clip's ticks.
     fn landed(grid: InsertGrid, clip: &Clip, pass: i32) -> Vec<i32> {
-        grid.land(clip.clone(), pass, grid.last_pass(clip))
+        grid.land(clip.clone(), pass, grid.last_pass(clip, &no_ride()))
             .unwrap_or_default()
             .iter()
             .filter(|e| e.event_type() == Some(EventType::NoteOn))
@@ -368,8 +433,8 @@ mod tests {
     fn an_insert_lands_each_window_and_skips_a_silent_one() {
         let grid = insert_grid(BAR, BAR);
         let clip = buffer(&[100, BAR + 200, BAR * 3 + 300]);
-        assert_eq!(grid.last_pass(&clip), 3);
-        assert_eq!(grid.passes(&clip, 3), vec![0, 1, 3]);
+        assert_eq!(grid.last_pass(&clip, &no_ride()), 3);
+        assert_eq!(grid.passes(&clip, &no_ride(), 3), vec![0, 1, 3]);
         assert_eq!(landed(grid, &clip, 1), vec![200]);
         assert_eq!(landed(grid, &clip, 3), vec![300]);
     }
@@ -381,15 +446,15 @@ mod tests {
     fn an_early_chord_is_the_next_windows_downbeat() {
         let grid = insert_grid(BAR, BAR);
         let clip = buffer(&[100, BAR - 40, BAR + 500]);
-        assert_eq!(grid.last_pass(&clip), 1);
-        assert_eq!(grid.passes(&clip, 1), vec![0, 1]);
+        assert_eq!(grid.last_pass(&clip, &no_ride()), 1);
+        assert_eq!(grid.passes(&clip, &no_ride(), 1), vec![0, 1]);
         assert_eq!(landed(grid, &clip, 1), vec![0, 500]);
         assert_eq!(landed(grid, &clip, 0), vec![100]);
 
         // Played last, it frames the pass it ends, as `/` lands it.
         let clip = buffer(&[100, BAR - 40]);
-        assert_eq!(grid.last_pass(&clip), 0);
-        assert_eq!(grid.passes(&clip, 0), vec![0]);
+        assert_eq!(grid.last_pass(&clip, &no_ride()), 0);
+        assert_eq!(grid.passes(&clip, &no_ride(), 0), vec![0]);
         assert_eq!(landed(grid, &clip, 0), vec![0, 100]);
     }
 
@@ -424,7 +489,7 @@ mod tests {
             ..insert_grid(BAR, BAR)
         };
         let clip = buffer(&[100, BAR + BAR * 3 / 4, BAR * 2 + 200]);
-        assert_eq!(grid.passes(&clip, 2), vec![0, 2]);
+        assert_eq!(grid.passes(&clip, &no_ride(), 2), vec![0, 2]);
     }
 
     /// With the anchor mid-loop, a note just before the loop's wrap lands in
@@ -438,9 +503,9 @@ mod tests {
         };
         // Window 0 is loop ticks [BAR, 3·BAR): the wrap sits at its middle.
         let clip = buffer(&[100, BAR - 40, BAR * 3 + 100]);
-        assert_eq!(grid.passes(&clip, 1), vec![0, 1]);
+        assert_eq!(grid.passes(&clip, &no_ride(), 1), vec![0, 1]);
         let clip = buffer(&[BAR - 40, BAR * 2 + 100]);
-        assert_eq!(grid.passes(&clip, 1), vec![1]);
+        assert_eq!(grid.passes(&clip, &no_ride(), 1), vec![1]);
         assert!(grid.land(clip.clone(), 0, 1).is_none(), "nothing lands");
     }
 }

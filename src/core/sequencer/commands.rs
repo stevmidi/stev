@@ -15,7 +15,7 @@ use crate::core::sequencer::{AudioExportOutcome, PassStep, TempoGesture};
 use crate::core::time::Meter;
 use crate::core::view_state::Pane;
 use crate::models::clip::{Clip, ClipEdge, NoteDrag};
-use crate::models::knobs::ParamId;
+use crate::models::knobs::{ParamId, PluginParam};
 use crate::models::markers::MarkerChange;
 use crate::models::performance_lane::{KeyLength, KeybedSize};
 use crate::models::track::TrackOutput;
@@ -309,17 +309,30 @@ pub(crate) enum SequencerCommand {
     /// `070-quantization.md`). Bound to `Q` in `Clip`; the Arranger has no
     /// quantize.
     QuantizeEvents,
-    /// `Delete` in a controller lane: clears `controller` over the event-tick
-    /// span `start..end` of the lead clip — a wheel back to rest, a knob's parameter
-    /// held at the value before the span (`ClearControllerSpanEdit`, undoable
-    /// — see `archive/380-wheel-lane.md` decision 18, `archive/390-knob-panel.md` decision
-    /// 13). Nothing is recorded when the span would change nothing.
+    /// `Delete` in a wheel's lane: clears `controller` over the event-tick
+    /// span `start..end` of the lead clip, back to rest
+    /// (`ClearControllerSpanEdit`, undoable — see `archive/380-wheel-lane.md`
+    /// decision 18). Nothing is recorded when the span would change nothing.
     ClearControllerSpan {
         /// The controller the lane shows.
         controller: Controller,
         /// The span's start, event ticks.
         start: i32,
         /// The span's end (exclusive), event ticks.
+        end: i32,
+    },
+    /// `Delete` in a knob's lane: removes `param`'s moves on the track
+    /// `track_idx` in `start..end`, so the value before them holds
+    /// (`ClearAutomationSpanEdit`, undoable — `730-track-automation.md`
+    /// decision 21). Nothing is recorded when there are none.
+    ClearAutomationSpan {
+        /// The track.
+        track_idx: usize,
+        /// The parameter the lane shows.
+        param: PluginParam,
+        /// The span's start, arrangement ticks.
+        start: i32,
+        /// The span's end (exclusive), arrangement ticks.
         end: i32,
     },
     /// Click-to-select in `Clip`: `Some(id)` replaces the whole
@@ -494,8 +507,8 @@ pub(crate) enum SequencerCommand {
     },
     /// The hand took hold of knob `knob` of `track_idx`: playback lets go of
     /// its parameter until [`ReleaseKnob`](Self::ReleaseKnob)
-    /// (`archive/400-parameter-knobs.md` decision 6), and where it stood goes ahead
-    /// of the turn in the capture buffer (decision 10).
+    /// (`archive/400-parameter-knobs.md` decision 6), and while running a ride
+    /// begins from where it stood (`730-track-automation.md` decision 11).
     HoldKnob {
         /// The knob's track.
         track_idx: usize,
@@ -512,13 +525,14 @@ pub(crate) enum SequencerCommand {
         track_idx: usize,
         /// Which knob, `0..KNOB_COUNT`.
         knob: usize,
+        /// The `clock_tick` it let go on.
+        tick: i32,
     },
     /// The hand turned knob `knob` of `track_idx` to `value` — a drag in the
     /// knob panel, or the parameter's control in the plugin's editor; the
     /// view has set the parameter already. Not undoable, like volume and
     /// pan, but a change for the unsaved prompt (`archive/400-parameter-knobs.md`
-    /// decision 9), and in a turn, a move for the capture buffer (decision
-    /// 10).
+    /// decision 9), and in a turn while running, a move for the ride.
     SetKnobValue {
         /// The knob's track.
         track_idx: usize,

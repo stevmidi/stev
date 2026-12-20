@@ -3,8 +3,8 @@
 //! places the clip cursor, drops the note selection and gives the lane the
 //! keyboard, a press-drag there marks a span of the shown controller, `⌘A`
 //! marks the whole curve, `Delete` clears the span — a wheel back to rest
-//! (the pedal up), a knob's parameter held at the value before it
-//! (`InputEvent::ClearControllerSpan`) — `Esc` drops the span and then the focus. A note command takes the
+//! (the pedal up, `InputEvent::ClearControllerSpan`), a knob's moves removed
+//! from the track (`InputEvent::ClearAutomationSpan`) — `Esc` drops the span and then the focus. A note command takes the
 //! keyboard back to the notes and acts there
 //! ([`Action::leaves_wheel_lane`]). See `archive/380-wheel-lane.md` decisions 14–19
 //! and `archive/390-knob-panel.md` decisions 11 and 13.
@@ -13,7 +13,6 @@ use egui::Key;
 
 use crate::core::input_event::InputEvent;
 use crate::core::keymap::Action;
-use crate::core::midi::message::Controller;
 
 use super::gestures::snapped_span;
 use super::*;
@@ -68,12 +67,12 @@ impl Display {
         self.key_owner() == KeyFocus::WheelLane
     }
 
-    /// The controller the lower lane shows: a wheel, or a knob's parameter
-    /// on the selected track — `None` for velocity.
-    pub(in crate::view::display) fn clip_lane_controller(&self) -> Option<Controller> {
+    /// What the lower lane shows the curve of: a wheel, or a knob's
+    /// parameter on the selected track — `None` for velocity.
+    pub(in crate::view::display) fn clip_lane_curve(&self) -> Option<LaneCurve> {
         match self.shown_clip_lane() {
-            ClipLane::Knob(knob) => self.knob_controller(knob).map(Controller::Param),
-            lane => lane.controller(),
+            ClipLane::Knob(knob) => self.knob_controller(knob).map(LaneCurve::Param),
+            lane => lane.controller().map(LaneCurve::Controller),
         }
     }
 
@@ -183,19 +182,32 @@ impl Display {
         }
     }
 
-    /// Clears the shown controller from `start` to `end` in the lead clip
-    /// (`InputEvent::ClearControllerSpan`, one undo step): a wheel back to
-    /// rest, a knob's parameter held at the value before the span.
-    pub(super) fn send_clear_controller_span(&self, start: i32, end: i32) {
-        if let Some(controller) = self.clip_lane_controller() {
-            self.input_event_tx
-                .send(InputEvent::ClearControllerSpan {
-                    controller,
-                    start,
-                    end,
-                })
-                .ok();
-        }
+    /// Clears the shown curve from `start` to `end`, the lead clip's event
+    /// ticks, as one undo step: a wheel back to rest in the clip
+    /// (`InputEvent::ClearControllerSpan`), a knob's moves removed from the
+    /// track there (`InputEvent::ClearAutomationSpan`).
+    pub(super) fn send_clear_lane_span(&self, start: i32, end: i32) {
+        let event = match self.clip_lane_curve() {
+            Some(LaneCurve::Controller(controller)) => InputEvent::ClearControllerSpan {
+                controller,
+                start,
+                end,
+            },
+            Some(LaneCurve::Param(param)) => {
+                let (Some(track_idx), Some(offset)) = (self.knobs_track(), self.lead_clip_offset())
+                else {
+                    return;
+                };
+                InputEvent::ClearAutomationSpan {
+                    track_idx,
+                    param,
+                    start: start + offset,
+                    end: end + offset,
+                }
+            }
+            None => return,
+        };
+        self.input_event_tx.send(event).ok();
     }
 
     /// The wheel lane's keys while it has the keyboard ([`wheel_lane_key`],
@@ -209,12 +221,17 @@ impl Display {
         match wheel_lane_key(key, action, has_span, self.has_event_selection()) {
             Some(WheelLaneKey::ClearSpan) => {
                 if let Some((start, end)) = self.gesture.wheel_span.take() {
-                    self.send_clear_controller_span(start, end);
+                    self.send_clear_lane_span(start, end);
                 }
                 true
             }
             Some(WheelLaneKey::MarkAll) => {
-                let (start, end) = self.render.lead_clip_extent;
+                // A knob's curve runs along the whole track: the stretch
+                // the clip plays is what the lane is about.
+                let (start, end) = match self.clip_lane_curve() {
+                    Some(LaneCurve::Param(_)) => self.clip_window_for_render(),
+                    _ => self.render.lead_clip_extent,
+                };
                 self.gesture.wheel_span = (start < end).then_some((start, end));
                 true
             }

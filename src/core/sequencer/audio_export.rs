@@ -468,9 +468,9 @@ mod tests {
         // Track 1's only clip is muted; track 2's sits past the selection.
         let mut muted = clip_at(0, 2 * BAR);
         muted.set_muted(true);
-        sequencer.tracks_mut()[1].clear_clips();
+        sequencer.tracks_mut()[1].clear();
         sequencer.tracks_mut()[1].add_clip(&muted);
-        sequencer.tracks_mut()[2].clear_clips();
+        sequencer.tracks_mut()[2].clear();
         sequencer.tracks_mut()[2].add_clip(&clip_at(4 * BAR, BAR));
         let plan = sequencer.audio_export_plan(two_bars()).unwrap();
         assert_eq!(stem_names(&plan), ["01 Synth.wav"]);

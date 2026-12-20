@@ -35,8 +35,8 @@ pub(crate) struct EventMetadata {
 }
 
 /// One controller move as a lane draws it: `(tick, value)`, event ticks. A
-/// MIDI controller's value is its own; a parameter's normalized value is
-/// scaled to [`PARAM_LANE_MAX`].
+/// MIDI controller's value is its own; a plugin parameter's, which the track
+/// holds (`730-track-automation.md`), is scaled to [`PARAM_LANE_MAX`].
 pub(crate) type ControllerMove = (i32, u16);
 
 /// A parameter at `1.0` in a [`ControllerMove`]: 16 bits, more than any lane
@@ -111,7 +111,7 @@ impl ClipView {
         let mut controller_moves = ControllerMoves::default();
         for event in clip.events().iter().filter(|event| !event.is_muted()) {
             if let Some((controller, value)) = event.controller_move() {
-                controller_moves.push(controller, event.tick(), lane_value(controller, value));
+                controller_moves.push(controller, event.tick(), value as u16);
             }
         }
 
@@ -125,12 +125,5 @@ impl ClipView {
             clip_id: clip.id(),
             selected_event_ids: clip.selected_event_ids(),
         }
-    }
-}
-/// `value`, as `controller` moves, in [`ControllerMove`]'s units.
-fn lane_value(controller: Controller, value: f64) -> u16 {
-    match controller {
-        Controller::Param(_) => (value.clamp(0.0, 1.0) * f64::from(PARAM_LANE_MAX)).round() as u16,
-        Controller::PitchBend | Controller::Cc(_) => value as u16,
     }
 }

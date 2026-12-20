@@ -17,7 +17,7 @@ pub(crate) type ParamId = u32;
 pub(crate) type PluginTag = u32;
 
 /// One plugin's parameter. A [`ParamId`] means something only to its own
-/// plugin, and a clip can travel to a track with another one: the plugin goes
+/// plugin, and a track's plugin can be swapped for another: the plugin goes
 /// with the ID, so a move only ever matches the knob of the plugin it was
 /// recorded on (`archive/400-parameter-knobs.md` decision 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -26,6 +26,15 @@ pub(crate) struct PluginParam {
     pub(crate) plugin: PluginTag,
     /// The ID that plugin gives it.
     pub(crate) id: ParamId,
+}
+
+/// A plugin parameter moved to a value: what playback tells a plugin.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct ParamMove {
+    /// The parameter.
+    pub(crate) param: PluginParam,
+    /// Where it moved to, normalized to `0.0..=1.0`.
+    pub(crate) value: f64,
 }
 
 /// The tag of the plugin `plugin_id` (VST3's class ID, CLAP's id, each

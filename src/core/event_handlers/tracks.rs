@@ -12,6 +12,7 @@ use crate::{
         config::MAX_TRACKS,
         sequencer::{AddTrackEdit, RemoveTrackEdit, SetKnobParamEdit, UndoStep},
     },
+    models::automation::Automation,
     models::knobs::{ParamId, param_taken_message},
     models::track::{InstrumentRef, TrackOutput, TrackShift},
     view::display::{TrackLane, TrackRoute},
@@ -19,12 +20,20 @@ use crate::{
 
 use super::*;
 
+/// Every track's automation, in order (shared, so cheap).
+fn automation_of(sequencer: &Sequencer) -> Vec<Automation> {
+    let tracks = sequencer.tracks().iter();
+    tracks.map(|track| track.automation().clone()).collect()
+}
+
 impl EventHandlers {
     /// Sends `Display` the whole track list — each track's slot, output,
     /// colour, name and knobs' parameters — with the add / remove that just happened, if any
     /// (`shift`). When the thread starts, after a project load / new-project,
     /// every output change, every track add / remove, every rename and every
-    /// knob assignment — and wakes the view to show it.
+    /// knob assignment, and every edit that left a track's automation other
+    /// than the view has it ([`sync_automation`](Self::sync_automation)) —
+    /// and wakes the view to show it.
     pub(crate) fn emit_tracks(&self, sequencer: &Sequencer, shift: Option<TrackShift>) {
         let tracks = sequencer
             .tracks()
@@ -41,8 +50,12 @@ impl EventHandlers {
                 color: track.color_slot(),
                 name: track.name().map(str::to_owned),
                 knob_params: *track.knobs(),
+                automation: track.automation().clone(),
             })
             .collect();
+        sequencer
+            .shown_automation()
+            .replace(automation_of(sequencer));
         self.ui_event_tx
             .send(UiEvent::TracksChanged { tracks, shift })
             .ok();
@@ -51,6 +64,21 @@ impl EventHandlers {
         // it is done before this arrives, so its label would stay stale
         // until the pointer next moved over Stev.
         self.request_repaint();
+    }
+
+    /// After any edit, undo or redo: sends the track list again when a
+    /// track's automation isn't the one `Display` has. Compared rather than
+    /// flagged by the edits, since a take, a time edit, a knob edit and an
+    /// undo of each all change it.
+    pub(super) fn sync_automation(&self, sequencer: &Sequencer) {
+        let now = automation_of(sequencer);
+        let shown = {
+            let shown = sequencer.shown_automation().borrow();
+            shown.len() == now.len() && shown.iter().zip(&now).all(|(a, b)| a.is_same(b))
+        };
+        if !shown {
+            self.emit_tracks(sequencer, None);
+        }
     }
 
     /// Tells `Display` which plugin engine slot `slot` (track `track_id`'s)
@@ -90,15 +118,11 @@ impl EventHandlers {
             .filter(|_| param.is_none())
             .and_then(|track| {
                 let from = (*track.knobs().get(knob)?)?;
-                let with_moves = track
-                    .clips()
-                    .iter()
-                    .any(|clip| clip.has_param_moves(|param| param == from));
                 Some(UiEvent::KnobMappingRemoved {
                     track_idx,
                     knob,
                     param: from.id,
-                    with_moves,
+                    with_moves: track.automation().has_moves(from),
                 })
             });
         match SetKnobParamEdit::new(sequencer, track_idx, knob, param) {

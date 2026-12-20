@@ -76,8 +76,8 @@ impl Sequencer {
 
     /// The tick a running take's pass is found from: its most recently
     /// inserted note-on, or with no note its most recently inserted
-    /// controller move, a wheel's or a knob's — the notes frame a take whenever it has them, so a bend easing
-    /// back after a wrap can't pull the window off them
+    /// controller move — the notes frame a take whenever it has them, so a
+    /// bend easing back after a wrap can't pull the window off them
     /// (`archive/370-wheel-capture.md` § Decisions 4). `0` with neither.
     pub(super) fn take_framing_tick(clip: &Clip) -> i32 {
         let newest_first = || clip.events().iter().rev();

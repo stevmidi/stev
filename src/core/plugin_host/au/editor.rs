@@ -195,7 +195,7 @@ unsafe extern "C-unwind" fn on_event(
             ParameterGesture::Move(id, range.normalized(f64::from(value)), monotonic_nanos())
         }
         EVENT_BEGIN_GESTURE => ParameterGesture::Begin(id, params.value(id), monotonic_nanos()),
-        EVENT_END_GESTURE => ParameterGesture::End(id),
+        EVENT_END_GESTURE => ParameterGesture::End(id, monotonic_nanos()),
         // A new list is no change to the sound or the project: its names
         // are only read again.
         EVENT_PROPERTY_CHANGE if id == kAudioUnitProperty_ParameterList => {

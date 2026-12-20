@@ -96,7 +96,7 @@ mod status_message;
 mod ui_event;
 
 use self::browser::{BrowserItem, BrowserPanel, BrowserPlugin, clamp_browser_width, footer_rect};
-use self::clip_lane::ClipLane;
+use self::clip_lane::{ClipLane, LaneCurve};
 use self::clip_shape::ClipShape;
 use self::event_shape::EventShape;
 use self::fields::marker_rename::MarkerRename;
@@ -931,6 +931,13 @@ impl Display {
     fn lead_clip_span_in_arrangement(&self, span: (i32, i32)) -> Option<(i32, i32)> {
         let (clip_span, window) = self.lead_clip_placement()?;
         clip_span_in_arrangement(span, clip_span, window)
+    }
+
+    /// What to add to one of the lead clip's event ticks for the arrangement
+    /// tick it sounds at.
+    fn lead_clip_offset(&self) -> Option<i32> {
+        let (span, window) = self.lead_clip_placement()?;
+        Some(span.0 - window.0)
     }
 
     /// Where the lead clip plays, `(span, window)`: its arrangement span

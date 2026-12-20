@@ -409,7 +409,7 @@ impl<'a> HostParamsImplMainThread for ClapHostMainThread<'a> {
         }
     }
 
-    /// Stev holds a parameter's data as knobs and clip moves, which stay: a
+    /// Stev holds a parameter's data as knobs and automation, which stay: a
     /// parameter that's gone leaves its knob with no name, and the user
     /// decides what to do with it.
     fn clear(&self, _param_id: ClapId, _flags: ParamClearFlags) {}

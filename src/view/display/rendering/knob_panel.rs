@@ -15,7 +15,6 @@ use egui::{Align2, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, pos
 
 use super::output_menu::draw_truncated_at;
 use super::*;
-use crate::core::midi::message::Controller;
 use crate::models::knobs::KNOB_COUNT;
 use crate::view::display::knob_panel::{ARC_W, KnobRects, LABEL_FONT_SIZE, SWEEP, knob_angle};
 
@@ -123,12 +122,10 @@ impl Display {
                     name_color.gamma_multiply(strength),
                 )
             };
-            // The gutter's data marker, for a clip with moves of the knob's
-            // parameter (`archive/400-parameter-knobs.md` decision 12).
-            let marked = switches
-                && self
-                    .knob_controller(knob)
-                    .is_some_and(|param| self.lead_clip_moves(Controller::Param(param)));
+            // The gutter's data marker, for a track with moves of the knob's
+            // parameter anywhere along it, so a knob that moves on its own is
+            // explained (`730-track-automation.md` decision 30).
+            let marked = self.knob_is_automated(knob);
             // Cut short with an ellipsis when it doesn't fit
             // (`archive/400-parameter-knobs.md` decision 5 — the footer shows the
             // full name on hover).

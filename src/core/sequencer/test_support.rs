@@ -18,8 +18,7 @@ use crate::core::{
 };
 use crate::models::{
     clip::Clip,
-    event::{Event, EventType, ParamMove},
-    knobs::{ParamId, test_param},
+    event::{Event, EventType},
     performance_lane::{Hand, KeyLength},
     track::{InstrumentRef, Track, TrackOutput},
 };
@@ -214,28 +213,6 @@ pub(crate) fn cc_at(tick: i32, cc: u8, value: u8) -> Event {
     Event::new(tick, 0, vec![0xB0, cc, value])
 }
 
-/// A move of parameter `param` to `value` at `tick`.
-pub(crate) fn param_at(tick: i32, param: ParamId, value: f64) -> Event {
-    Event::from_param_move(
-        tick,
-        ParamMove {
-            param: test_param(param),
-            value,
-        },
-    )
-}
-
-/// The parameter moves among `events` as `(tick, param, value)`.
-pub(crate) fn param_moves(events: &[Event]) -> Vec<(i32, ParamId, f64)> {
-    events
-        .iter()
-        .filter_map(|event| {
-            let moved = event.param_move()?;
-            Some((event.tick(), moved.param.id, moved.value))
-        })
-        .collect()
-}
-
 /// Everything sent to MIDI Out on `rx` since the last call, as bytes.
 pub(crate) fn midi_out_bytes(rx: &Receiver<MidiOutMessage>) -> Vec<Vec<u8>> {
     rx.try_iter().map(|message| message.bytes).collect()
@@ -299,4 +276,40 @@ pub(crate) fn clip_notes(clip: &Clip) -> Vec<(i32, u8, i32)> {
             (event.tick(), note, event.end_tick() - event.tick())
         })
         .collect()
+}
+
+/// Rides knob `knob` of the track at `track_idx` while the transport runs:
+/// held at `start`, turned through `moves` as playback reaches each
+/// arrangement tick, let go on the tick after the last. `clock` is how far
+/// the capture clock is ahead of the arrangement: whole loops, once one has
+/// wrapped.
+pub(crate) fn ride_knob(
+    sequencer: &mut Sequencer,
+    (track_idx, knob): (usize, usize),
+    start: f64,
+    moves: &[(i32, f64)],
+    clock: i32,
+) {
+    let at = |sequencer: &mut Sequencer, tick: i32| {
+        sequencer.playback_tick.store(tick, Ordering::Relaxed);
+        sequencer.ride.played(tick);
+        tick + clock
+    };
+    let first = at(sequencer, moves[0].0);
+    sequencer.hold_knob(track_idx, knob, Some(start), first);
+    for &(tick, value) in moves {
+        let tick = at(sequencer, tick);
+        sequencer.turn_knob(track_idx, knob, value, tick);
+    }
+    let last = at(sequencer, moves[moves.len() - 1].0 + 1);
+    sequencer.release_knob(track_idx, knob, last);
+}
+
+/// Playback reaches the loop's end and wraps to its start, as the transport
+/// moves it.
+pub(crate) fn wrap_loop(sequencer: &mut Sequencer) {
+    let (start, end) = (sequencer.region_start(), sequencer.region_end());
+    sequencer.ride.played(end - 1);
+    sequencer.playback_tick.store(start, Ordering::Relaxed);
+    sequencer.mark_ride_jump(start);
 }

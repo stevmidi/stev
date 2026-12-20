@@ -71,15 +71,15 @@ pub(crate) use audio_export::{AudioExportPlan, StemPlan};
 pub(crate) use capture::{CaptureFraming, TakePlace};
 pub(crate) use commands::SequencerCommand;
 pub(crate) use edit::{
-    AddTrackEdit, ClearControllerSpanEdit, CommitClipEdit, CreateClipsEdit, DeleteInRangeEdit,
-    DeleteSelectedEventsEdit, DeleteTimeEdit, DragEventsVelocityEdit, DragNotesEdit,
-    DuplicateClipsEdit, DuplicateTimeEdit, EditResult, InsertCaptureEdit, InsertNotesEdit,
-    InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit,
-    NudgeNotesEdit, PassRefusal, PassStep, PasteClipsEdit, PasteLead, QuantizeEventsEdit,
-    RemoveTrackEdit, RenameTrackEdit, ReplaceClipNotesEdit, ResizeClipEdit, RetimeClipEdit,
-    RetimeRefusal, SequencerEdit, SetKnobParamEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
-    SetTrackOutputEdit, SplitClipsEdit, StepOutput, TempoGesture, TransposeClipsEdit, UndoStep,
-    ViewSnapshot, top_step,
+    AddTrackEdit, ClearAutomationSpanEdit, ClearControllerSpanEdit, CommitClipEdit,
+    CreateClipsEdit, DeleteInRangeEdit, DeleteSelectedEventsEdit, DeleteTimeEdit,
+    DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, EditResult,
+    InsertCaptureEdit, InsertNotesEdit, InsertSilenceEdit, LandRideEdit, MoveClipEdit,
+    MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit, NudgeNotesEdit, PassRefusal, PassStep,
+    PasteClipsEdit, PasteLead, QuantizeEventsEdit, RemoveTrackEdit, RenameTrackEdit,
+    ReplaceClipNotesEdit, ResizeClipEdit, RetimeClipEdit, RetimeRefusal, SequencerEdit,
+    SetKnobParamEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit, SetTrackOutputEdit,
+    SplitClipsEdit, StepOutput, TempoGesture, TransposeClipsEdit, UndoStep, ViewSnapshot, top_step,
 };
 pub(crate) use export::ExportRefusal;
 pub(crate) use instrument_event::ClipInstrumentEvent;

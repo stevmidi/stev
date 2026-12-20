@@ -1,6 +1,6 @@
 # Track Automation
 
-**Status: agreed 2026-12-20, not yet built. Three phases.** A plugin parameter's recorded moves leave the clips and live on the track, at timeline positions. Riding a knob shapes the sound along the arrangement, so duplicating, moving or deleting a clip no longer touches it. `/` stays the way to record: notes and wheels go to the clip, knob moves to the track. Pitch bend, the mod wheel and the sustain pedal stay in the clip. Read `archive/400` (the knobs), `archive/370` (the landing rule this departs from), `100` (running capture), `600` decision 9 (how markers follow time edits) and `620` (the file format) first.
+**Status: agreed 2026-12-20; phase 1 of three built and hand-tested 2026-12-20. Issue: #67.** A plugin parameter's recorded moves leave the clips and live on the track, at timeline positions. Riding a knob shapes the sound along the arrangement, so duplicating, moving or deleting a clip no longer touches it. `/` stays the way to record: notes and wheels go to the clip, knob moves to the track. Pitch bend, the mod wheel and the sustain pedal stay in the clip. Read `archive/400` (the knobs), `archive/370` (the landing rule this departs from), `100` (running capture), `600` decision 9 (how markers follow time edits) and `620` (the file format) first.
 
 ## Background
 
@@ -83,12 +83,15 @@ Settled 2026-12-20 from a mock-up of three layouts: the curve over the selected 
 2. **`/` after a stop** for a ride alone (decision 15).
 3. **The arranger's automation lane** (decisions 25–31): the docked strip, its toggle and View menu item, its selection and `Delete`.
 
-Worth knowing before building:
+### As built, phase 1
 
-- `Track::tick` returns early on a track with no clips, before `current_tick` advances, and does nothing past the last clip. Automation has to play in both.
-- The capture buffer holds a knob's moves but not when it was let go, and `release_knob` takes no tick. Decision 11 needs the grip's span stamped in clock ticks like the moves are.
-- The buffer stays a `Clip`, so `Event` keeps its parameter payload for now; the commit splits it off. The session clipboard must never hold one.
-- The undo state and the unsaved-changes fingerprint should share the list (`Arc`, a cached hash) as clips do (`archive/420`).
+- **The turns have a recorder of their own**, so `Event` and the capture buffer carry no parameter payload at all: `Ride` (`sequencer/capture/ride.rs`), beside the buffer and emptied with it. It stamps in take ticks, which never wrap, and keeps where playback was heard at every wrap and jump. The capture clock agrees with playback in phase only, so stamping in it would have put a ride in the wrong bar after a jump or in the run-in to a loop.
+- **Playback derives what is due** (`Track::due_param`): the move in force at the playhead against the one before, on every tick. There is no cursor to seek, so it plays with no clips and past the last one.
+- **The view is told by comparison**, not by each edit: `EventHandlers::sync_automation` (`050`).
+- **The knobs pass their value on at a jump** in a linear take as at a wrap (decision 13): the value the hand left is written where playback landed, when the track had nothing in force there.
+- **The marquee's refusal** when no knob was turned inside it: `No knob was turned inside the marquee`.
+- **The footer says a ride alone landed** (`Knob moves captured on the track`), since until phase 3 nothing in the arranger shows it.
+- **`⌘A` in a knob's lane marks the stretch the clip plays**, not the whole track: the lane shows no more than that.
 
 ### Tests and docs the build owes
 

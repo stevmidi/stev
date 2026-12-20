@@ -3,12 +3,14 @@
 //! (reusing [`DeleteInRangeEdit`] verbatim) and then rippling everything at
 //! or after `end` back left by the gap width to remove the gap it left behind.
 //! The markers go the same way: those inside are removed, the later ones
-//! pulled back (`600-markers.md` decision 9).
+//! pulled back (`600-markers.md` decision 9), and so does every track's
+//! automation (`730-track-automation.md` decision 19).
 
 use std::collections::HashSet;
 
 use uuid::Uuid;
 
+use crate::models::automation::Automation;
 use crate::models::markers::Markers;
 
 use super::super::super::Sequencer;
@@ -28,7 +30,9 @@ use super::partition_metadata;
 /// freshly split) with `start_tick() >= end` is then shifted *back* by
 /// `end - start`, closing the gap left by the carve. A marker inside
 /// `[start, end)` is removed, and every one at or after `end` shifts back
-/// with the clips (`600-markers.md` decision 9).
+/// with the clips (`600-markers.md` decision 9). Each track's knob moves go
+/// the same way, the value in force at `end` written at the join, so the
+/// music after it sounds as it did (`730-track-automation.md` decision 19).
 ///
 /// Shifting is a raw `Clip::set_start_tick` mutation, not a
 /// `remove_clip_by_id`/`add_clip` round-trip — same reasoning as
@@ -54,13 +58,15 @@ pub(crate) struct DeleteTimeEdit {
     /// The markers as `edit()` found them, which `undo()` puts back. `None`
     /// before the first `edit()`.
     markers_before: Option<Markers>,
+    /// Likewise each track's automation.
+    automation_before: Vec<Automation>,
 }
 
 impl DeleteTimeEdit {
     /// Builds the edit from the Arranger's time selection bounds. `None` if
     /// the range is empty/backwards, or if there is truly nothing to do (no
     /// clip overlaps `[start, end)`, no clip starts at or after `end`, and no
-    /// marker sits at or after `start`).
+    /// marker or knob move sits at or after `start`).
     pub(crate) fn from_time_range(sequencer: &Sequencer, start: i32, end: i32) -> Option<Self> {
         if end <= start {
             return None;
@@ -70,7 +76,8 @@ impl DeleteTimeEdit {
 
         let has_shift_target = delete.is_some()
             || !sequencer.clips_starting_at_or_after(end).is_empty()
-            || sequencer.markers().any_at_or_after(start);
+            || sequencer.markers().any_at_or_after(start)
+            || sequencer.any_automation_at_or_after(start);
 
         if !has_shift_target {
             return None;
@@ -82,6 +89,7 @@ impl DeleteTimeEdit {
             delete,
             shift_targets: None,
             markers_before: None,
+            automation_before: Vec::new(),
         })
     }
 
@@ -122,12 +130,17 @@ impl DeleteTimeEdit {
         sequencer.markers_mut().delete_time(self.start, end);
         let markers_moved = *sequencer.markers() != markers_before;
         self.markers_before = Some(markers_before);
+        let start = self.start;
+        let automation_moved = sequencer.any_automation_at_or_after(start);
+        self.automation_before =
+            sequencer.edit_all_automation(|automation| automation.delete_time(start, end));
 
         if shifted.is_empty()
             && carve_added.is_empty()
             && carve_updated.is_empty()
             && carve_removed.is_empty()
             && !markers_moved
+            && !automation_moved
         {
             return EditResult::NoOp;
         }
@@ -154,6 +167,7 @@ impl DeleteTimeEdit {
         if let Some(markers) = self.markers_before.clone() {
             *sequencer.markers_mut() = markers;
         }
+        sequencer.restore_all_automation(&self.automation_before);
 
         // Shift back right first — same ordering rationale as
         // `InsertSilenceEdit::undo`: this must happen before `delete.undo()`

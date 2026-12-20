@@ -23,6 +23,32 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Added
+
+- Track automation: the knob turns `/` captures while playing now live on the
+  track, along the timeline, instead of inside a clip. A ride needs no clip:
+  turn a knob over the arrangement, press `/`, and it lands where you heard
+  it, replacing only what you held the knob through. Duplicating, moving or
+  deleting a clip no longer touches it, while inserting and deleting time
+  carries it along. The knob holds each value until the next move, wherever
+  playback starts. Pitch bend, the mod wheel and the sustain pedal stay in the
+  clip (`docs/730-track-automation.md`).
+
+### Changed
+
+- **Breaking**: knob moves recorded in clips move to the track when an older
+  project is opened, where they were heard, so it sounds the same from the
+  top. Moves that weren't heard are dropped: those in a muted clip, outside a
+  clip's edges, or of a parameter no knob holds. Unmute a clip in the older
+  version first if you want to keep its moves.
+- Projects saved by this version need Stev 0.24 or later.
+- A take played while stopped keeps its pitch bend, mod wheel and pedal, but
+  no longer its knob turns: record those by turning the knob while it plays.
+- `Delete` in a knob's lane removes the moves in the stretch and writes
+  nothing in their place: the value before them holds until the next move.
+- The dot beside a knob's label means the track has recorded moves for that
+  knob, anywhere along it, not only in the open clip.
+
 ### Fixed
 
 - Double-clicking a plugin in the browser could also put it on a second track,

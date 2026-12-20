@@ -446,6 +446,7 @@ mod tests {
             SequencerCommand::ReleaseKnob {
                 track_idx: 0,
                 knob: 0,
+                tick: 0,
             },
         );
         assert!(!h.sequencer.tracks()[0].is_knob_held(0));

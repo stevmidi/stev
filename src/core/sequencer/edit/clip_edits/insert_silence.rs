@@ -1,11 +1,14 @@
 //! Undoable "Insert Silence" — open a gap of `amount` ticks at `insert_tick`
 //! across all tracks, splitting any straddling clip, and carry the markers
-//! at or after it along (`600-markers.md` decision 9). Reuses
+//! at or after it along (`600-markers.md` decision 9), and every track's
+//! automation (`730-track-automation.md` decision 19). Reuses
 //! [`SplitClipsEdit`].
 
 use std::collections::HashSet;
 
 use uuid::Uuid;
+
+use crate::models::automation::Automation;
 
 use super::super::super::Sequencer;
 use super::super::EditResult;
@@ -23,7 +26,8 @@ use super::split::SplitClipsEdit;
 /// starts exactly at `insert_tick` and moves along with everything else.
 /// Every clip (pre-existing or freshly split) with `start_tick() >=
 /// insert_tick` is then shifted forward by `amount`, and so is every marker
-/// at or after it (`600-markers.md` decision 9).
+/// at or after it (`600-markers.md` decision 9) and every knob move: the gap
+/// holds the value before it (`730-track-automation.md` decision 19).
 ///
 /// Shifting is a raw `Clip::set_start_tick` mutation, not a
 /// `remove_clip_by_id`/`add_clip` round-trip: a uniform forward shift of an
@@ -47,13 +51,16 @@ pub(crate) struct InsertSilenceEdit {
     /// the exact same set rather than rescanning — same pattern as
     /// `SplitClipsEdit`/`PasteClipsEdit`.
     shift_targets: Option<Vec<(usize, Uuid)>>,
+    /// Each track's automation as `edit()` found it, which `undo()` puts
+    /// back.
+    automation_before: Vec<Automation>,
 }
 
 impl InsertSilenceEdit {
     /// Builds the edit from the Arranger's time selection bounds. `None` if
     /// the range is empty/backwards, or if there is truly nothing to do (no
-    /// clip straddles `start`, and no clip starts and no marker sits at or
-    /// after it).
+    /// clip straddles `start`, and no clip starts and no marker or knob move
+    /// sits at or after it).
     pub(crate) fn from_time_range(sequencer: &Sequencer, start: i32, end: i32) -> Option<Self> {
         if end <= start {
             return None;
@@ -63,7 +70,8 @@ impl InsertSilenceEdit {
 
         let has_shift_target = split.is_some()
             || !sequencer.clips_starting_at_or_after(start).is_empty()
-            || sequencer.markers().any_at_or_after(start);
+            || sequencer.markers().any_at_or_after(start)
+            || sequencer.any_automation_at_or_after(start);
 
         if !has_shift_target {
             return None;
@@ -74,6 +82,7 @@ impl InsertSilenceEdit {
             amount: end - start,
             split,
             shift_targets: None,
+            automation_before: Vec::new(),
         })
     }
 
@@ -103,11 +112,16 @@ impl InsertSilenceEdit {
         let markers_moved = sequencer
             .markers_mut()
             .insert_time(insert_tick, self.amount);
+        let automation_moved = sequencer.any_automation_at_or_after(insert_tick);
+        let amount = self.amount;
+        self.automation_before =
+            sequencer.edit_all_automation(|automation| automation.insert_time(insert_tick, amount));
 
         if shifted.is_empty()
             && split_added.is_empty()
             && split_updated.is_empty()
             && !markers_moved
+            && !automation_moved
         {
             return EditResult::NoOp;
         }
@@ -133,6 +147,7 @@ impl InsertSilenceEdit {
         sequencer
             .markers_mut()
             .delete_time(self.insert_tick, self.insert_tick + self.amount);
+        sequencer.restore_all_automation(&self.automation_before);
         sequencer.shift_clips(targets, -self.amount);
 
         let (split_updated, split_removed) = match self.split.as_mut().map(|s| s.undo(sequencer)) {

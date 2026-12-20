@@ -237,7 +237,8 @@ launch quantize, nothing else. Key files:
 - **`/`** (`SequencerCommand::Commit`, while armed): `capture_performance_workflow`
   instead of a clip capture: the run rendered (`Sequencer::render_performance`)
   and inserted at the arranger cursor (`DuplicateTimeEdit::capturing`, Paste
-  Time's edit), one undo step, nothing selected, the clipboard untouched; the
+  Time's edit, which copies no knob automation and moves what is later on along,
+  `730-track-automation.md` decision 20), one undo step, nothing selected, the clipboard untouched; the
   footer names it (`Captured 6 bars at bar 13`) or says there was nothing to
   keep (`520` decision 1).
 

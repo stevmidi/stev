@@ -38,7 +38,7 @@ use crate::{
     },
     models::{
         clip::{Clip, ClipEdge, NoteDrag},
-        knobs::ParamId,
+        knobs::{ParamId, PluginParam},
         markers::MarkerChange,
         performance_lane::{KeyLength, KeybedSize},
         track::TrackOutput,
@@ -565,6 +565,19 @@ pub(crate) enum InputEvent {
         /// The span's end (exclusive), event ticks.
         end: i32,
     },
+    /// `Delete` on a knob lane's span: `param`'s moves in `start..end`
+    /// removed from the track at `track_idx`. See
+    /// `SequencerCommand::ClearAutomationSpan`.
+    ClearAutomationSpan {
+        /// The track.
+        track_idx: usize,
+        /// The parameter the lane shows.
+        param: PluginParam,
+        /// The span's start, arrangement ticks.
+        start: i32,
+        /// The span's end (exclusive), arrangement ticks.
+        end: i32,
+    },
     /// Double-click on empty piano-roll grid in `Clip`: insert a note. Maps
     /// 1:1 to `SequencerCommand::InsertNote`.
     InsertNote {
@@ -1012,6 +1025,8 @@ pub(crate) enum InputEvent {
         track_idx: usize,
         /// Which knob, `0..KNOB_COUNT`.
         knob: usize,
+        /// The `clock_tick` it let go on.
+        tick: i32,
     },
     /// The hand turned knob `knob` of `track_idx` to `value`, from Stev's
     /// knob or the parameter's control in the plugin's editor; the view has

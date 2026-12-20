@@ -42,6 +42,7 @@ use crate::view::theme::fonts::font_definitions;
 /// Pure data — `Clip`, `Event`, `Track`, `Region`, `PerformanceLane`,
 /// `Selection`, `ControllerTracker`, `Knob`, `Markers`. No I/O.
 mod models {
+    pub mod automation;
     pub mod clip;
     pub mod controllers;
     pub mod event;

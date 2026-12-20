@@ -159,9 +159,9 @@ impl Display {
                     self.count_plugin_change(track_idx);
                 }
             }
-            ParameterGesture::End(param) => {
+            ParameterGesture::End(param, at_ns) => {
                 if let Some(knob) = knob_with_id(&self.tracks[track_idx].knob_params, param) {
-                    self.release_knob(track_idx, knob);
+                    self.release_knob(track_idx, knob, at_ns);
                 } else {
                     self.capture_soon(slot);
                 }

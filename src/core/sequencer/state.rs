@@ -9,6 +9,7 @@
 //! arrives stamped on the input message. The concern-specific methods live in the sibling files; see the parent
 //! module docs.
 
+use std::cell::RefCell;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU16, AtomicU32, Ordering},
@@ -19,6 +20,7 @@ use crossbeam_channel::Sender;
 use rtrb::Producer;
 
 use super::audio_export::{AudioExportRun, ExportMark};
+use super::capture::Ride;
 use super::capture::take_framing::TakeFraming;
 use super::clipboard::ClipClipboard;
 use super::instrument_event::ClipInstrumentEvent;
@@ -38,6 +40,7 @@ use crate::{
     },
     models::selection::Selection,
     models::{
+        automation::Automation,
         clip::{Clip, CopiedNote},
         knobs::UNASSIGNED_KNOBS,
         markers::Markers,
@@ -127,6 +130,9 @@ pub(crate) struct Sequencer {
     /// The rolling buffer every incoming note is fed into, ready to be
     /// committed (`capture/mod.rs`).
     pub(super) capture_clip: Clip,
+    /// The knob moves of the same take, which land on the track
+    /// (`730-track-automation.md`).
+    pub(super) ride: Ride,
     /// The start tick of a running take whose carried events — what was
     /// held into it (`begin_running_take`) — are still in cursor ticks,
     /// waiting for the take's first input while running to move them into
@@ -158,6 +164,9 @@ pub(crate) struct Sequencer {
     /// What the last [`fingerprint`](crate::core::project::fingerprint)
     /// hashed, for the next to reuse (`archive/420-large-projects.md` decision 8).
     fingerprint_cache: FingerprintCache,
+    /// Every track's automation, in order, as the view was last sent it
+    /// (`EventHandlers::sync_automation`).
+    shown_automation: RefCell<Vec<Automation>>,
     /// The audio export in progress, if any (`audio_export.rs`).
     pub(super) audio_export: Option<AudioExportRun>,
     /// How many audio exports have begun: the last one's id.
@@ -262,6 +271,7 @@ impl Sequencer {
             running,
             playback_retimed: false,
             capture_clip: Clip::new(),
+            ride: Ride::default(),
             capture_held_start: None,
             ticks_into_take: 0,
             live_resting: [None; Controller::RESTING.len()],
@@ -269,6 +279,7 @@ impl Sequencer {
             capture_last_note_at: None,
             take_framing: None,
             fingerprint_cache: FingerprintCache::default(),
+            shown_automation: RefCell::default(),
             audio_export: None,
             audio_exports_begun: 0,
             audio_export_atomics,
@@ -400,12 +411,19 @@ impl Sequencer {
     }
 
     // --- Clip and track management ---
-    /// Empties the running capture buffer.
+    /// Empties the running capture buffer, the knob moves beside it too. A
+    /// knob still held while running is in the next take from where it
+    /// stands.
     pub(crate) fn reset_capture(&mut self) {
         self.capture_clip = Clip::new();
         self.capture_held_start = None;
         self.capture_clock_offset = None;
         self.capture_last_note_at = None;
+        if self.is_running() {
+            self.ride.restart(self.playback_tick());
+        } else {
+            self.ride.clear();
+        }
     }
 
     // --- Project accessors ---
@@ -468,6 +486,11 @@ impl Sequencer {
         &self.fingerprint_cache
     }
 
+    /// Every track's automation as the view was last sent it.
+    pub(crate) fn shown_automation(&self) -> &RefCell<Vec<Automation>> {
+        &self.shown_automation
+    }
+
     /// The arrangement tracks.
     pub(crate) fn tracks(&self) -> &[Track] {
         &self.tracks
@@ -517,7 +540,7 @@ impl Sequencer {
         // has to stay where it was. Colours go back to position and names
         // to the number too; a load then sets each track's saved ones.
         for (idx, track) in self.tracks.iter_mut().enumerate() {
-            track.clear_clips();
+            track.clear();
             track.set_slot(idx);
             track.set_color_slot(idx);
             track.set_name(None);

@@ -12,10 +12,11 @@
 
 use crate::core::config::MAX_TRACKS;
 use crate::core::sequencer::Sequencer;
-use crate::core::sequencer::test_support::{bend_at, clip_at, param_at, test_sequencer};
+use crate::core::sequencer::test_support::{bend_at, clip_at, mod_at, test_sequencer};
 use crate::core::xorshift::XorShift;
+use crate::models::automation::Automation;
 use crate::models::event::Event;
-use crate::models::knobs::ParamId;
+use crate::models::knobs::{PluginParam, UNASSIGNED_KNOBS, test_param};
 use crate::models::track::{InstrumentRef, TrackOutput};
 
 use super::dto::ProjectData;
@@ -38,8 +39,8 @@ const CLIPS_PER_TRACK: usize = 5;
 /// Ticks between one event and the next in a clip.
 const EVENT_SPACING_TICKS: i32 = 24;
 
-/// Events in one group of [`events`]: two notes and the wheel and knob
-/// moves under them.
+/// Events in one group of [`events`]: two notes and the wheel moves under
+/// them.
 const GROUP: usize = 10;
 
 /// Steps of a parameter move's value: enough that a value writes as many
@@ -47,7 +48,7 @@ const GROUP: usize = 10;
 const PARAM_VALUE_STEPS: u64 = 1 << 20;
 
 /// The parameter the knob moves drive.
-const PARAM: ParamId = 714;
+const PARAM: PluginParam = test_param(714);
 
 /// The projects-root folder the stress project is written to.
 const STRESS_FOLDER: &str = "Stress";
@@ -56,10 +57,9 @@ const STRESS_FOLDER: &str = "Stress";
 const STRESS_NAME: &str = "Stress 100k";
 
 /// `count` events of a clip, in groups of [`GROUP`]: two notes starting,
-/// three bends, three parameter moves, the two notes ending. Four in ten are
-/// notes' edges and the rest wheel and knob moves, as in a clip dense with
-/// them: a parameter move is the dearest to write, with its float. A count
-/// that isn't a whole number of groups leaves the last notes unended.
+/// three bends, three mod wheel moves, the two notes ending. Four in ten are
+/// notes' edges and the rest wheel moves, as in a clip dense with them. A
+/// count that isn't a whole number of groups leaves the last notes unended.
 fn events(count: usize, rng: &mut XorShift) -> Vec<Event> {
     let mut pitches = [0u8; 2];
     (0..count)
@@ -72,14 +72,22 @@ fn events(count: usize, rng: &mut XorShift) -> Vec<Event> {
                     Event::new(tick, 0, vec![0x90, pitch, 100])
                 }
                 2..=4 => bend_at(tick, rng.below(128) as u8),
-                5..=7 => {
-                    let value = rng.below(PARAM_VALUE_STEPS) as f64 / PARAM_VALUE_STEPS as f64;
-                    param_at(tick, PARAM, value)
-                }
+                5..=7 => mod_at(tick, rng.below(128) as u8),
                 slot => Event::new(tick, 0, vec![0x80, pitches[slot - 8], 0]),
             }
         })
         .collect()
+}
+
+/// `count` moves of one parameter, as a ride records them.
+fn automation(count: usize, rng: &mut XorShift) -> Automation {
+    let moves = (0..count)
+        .map(|index| {
+            let value = rng.below(PARAM_VALUE_STEPS) as f64 / PARAM_VALUE_STEPS as f64;
+            (index as i32 * EVENT_SPACING_TICKS, value)
+        })
+        .collect();
+    Automation::from_saved([(PARAM, moves)])
 }
 
 /// A plugin output holding `state_bytes` of state. What the bytes are makes
@@ -95,7 +103,8 @@ fn instrument(state_bytes: usize) -> TrackOutput {
 
 /// Fills `sequencer` with the maximum track count, [`CLIPS_PER_TRACK`]
 /// back-to-back clips on each, `events` events and `blob_bytes` of plugin
-/// state in total, split evenly over the tracks and clips.
+/// state in total, split evenly over the tracks and clips, and a knob's
+/// moves along each track, one for every [`GROUP`] events under them.
 pub(crate) fn fill_stress_project(
     sequencer: &mut Sequencer,
     events_total: usize,
@@ -113,6 +122,10 @@ pub(crate) fn fill_stress_project(
             clip.calculate_note_lengths();
             track.add_clip(&clip);
         }
+        let mut knobs = UNASSIGNED_KNOBS;
+        knobs[0] = Some(PARAM);
+        track.set_knobs(knobs);
+        track.set_automation(automation(per_clip * CLIPS_PER_TRACK / GROUP, &mut rng));
     }
 }
 

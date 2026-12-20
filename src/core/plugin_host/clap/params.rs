@@ -98,8 +98,8 @@ pub(super) enum ParamReport {
         /// user's hand on its editor.
         recorded: bool,
     },
-    /// The turn ended (a gesture-end event).
-    End(ParamId),
+    /// The turn ended (a gesture-end event), at this monotonic time.
+    End(ParamId, u64),
 }
 
 /// `event` as a [`ParamReport`], if it is about a parameter. `at_ns` gives the
@@ -116,7 +116,9 @@ fn param_report(event: &UnknownEvent, at_ns: impl Fn(u32) -> u64) -> Option<Para
             at_ns: at_ns(time),
             recorded: !event.header().flags().contains(EventFlags::DONT_RECORD),
         }),
-        CoreEventSpace::ParamGestureEnd(end) => Some(ParamReport::End(end.param_id()?.get())),
+        CoreEventSpace::ParamGestureEnd(end) => {
+            Some(ParamReport::End(end.param_id()?.get(), at_ns(time)))
+        }
         _ => None,
     }
 }
@@ -174,10 +176,10 @@ impl ParamValues {
                 let moved = (before - value).abs() >= SAME_VALUE;
                 (moved && recorded).then_some(ParameterGesture::Move(id, value, at_ns))
             }
-            ParamReport::End(id) => self
+            ParamReport::End(id, at_ns) => self
                 .values
                 .contains_key(&id)
-                .then_some(ParameterGesture::End(id)),
+                .then_some(ParameterGesture::End(id, at_ns)),
         }
     }
 
@@ -479,7 +481,10 @@ mod tests {
             })
         );
         let end = ParamGestureEndEvent::new(30, id(7));
-        assert_eq!(param_report(end.as_ref(), at), Some(ParamReport::End(7)));
+        assert_eq!(
+            param_report(end.as_ref(), at),
+            Some(ParamReport::End(7, 1030))
+        );
     }
 
     #[test]
@@ -526,8 +531,8 @@ mod tests {
             Some(ParameterGesture::Begin(7, Some(0.5), 9))
         );
         assert_eq!(
-            values.gesture(ParamReport::End(7)),
-            Some(ParameterGesture::End(7))
+            values.gesture(ParamReport::End(7, 12)),
+            Some(ParameterGesture::End(7, 12))
         );
     }
 
@@ -549,7 +554,7 @@ mod tests {
         let mut values = values();
         assert_eq!(values.gesture(ParamReport::Begin(1, 0)), None);
         assert_eq!(values.gesture(value_report(1, 1.0, true)), None);
-        assert_eq!(values.gesture(ParamReport::End(1)), None);
+        assert_eq!(values.gesture(ParamReport::End(1, 0)), None);
     }
 
     #[test]

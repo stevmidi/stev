@@ -10,10 +10,10 @@ use undo::Record;
 
 use crate::core::agent::{AgentAnswer, AgentReply, answer};
 use crate::core::sequencer::{
-    ClearControllerSpanEdit, DeleteSelectedEventsEdit, DeleteTimeEdit, DragEventsVelocityEdit,
-    DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, InsertNotesEdit, InsertSilenceEdit,
-    MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit, PasteClipsEdit,
-    QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
+    ClearAutomationSpanEdit, ClearControllerSpanEdit, DeleteSelectedEventsEdit, DeleteTimeEdit,
+    DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, InsertNotesEdit,
+    InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit,
+    PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
     SetTrackOutputEdit, SplitClipsEdit, TempoGesture, UndoStep, top_step,
 };
 use crate::core::time::TapTempo;
@@ -376,6 +376,17 @@ impl EventHandlers {
                 );
             }
 
+            SequencerCommand::ClearAutomationSpan {
+                track_idx,
+                param,
+                start,
+                end,
+            } => {
+                let edit =
+                    ClearAutomationSpanEdit::new(sequencer, *track_idx, *param, *start, *end);
+                self.record_edit(sequencer, undo_record, edit);
+            }
+
             SequencerCommand::DragEventsVelocity {
                 event_ids,
                 nudge,
@@ -727,8 +738,12 @@ impl EventHandlers {
                 sequencer.hold_knob(*track_idx, *knob, *start, *tick);
             }
 
-            SequencerCommand::ReleaseKnob { track_idx, knob } => {
-                sequencer.release_knob(*track_idx, *knob);
+            SequencerCommand::ReleaseKnob {
+                track_idx,
+                knob,
+                tick,
+            } => {
+                sequencer.release_knob(*track_idx, *knob, *tick);
             }
 
             SequencerCommand::SetKnobValue {
@@ -770,11 +785,12 @@ mod tests {
     use crate::core::midi::message::Controller;
     use crate::core::paths::project_dir;
     use crate::core::project::{PROJECT_FORMAT, ProjectAction, ProjectData, ProjectOrigin};
-    use crate::core::sequencer::test_support::{clip_at, param_at, rect, stub_instrument};
+    use crate::core::sequencer::test_support::{clip_at, rect, stub_instrument};
     use crate::core::sequencer::{SequencerCommand, UndoStep};
     use crate::core::time::Meter;
     use crate::core::view_state::ViewState;
     use crate::models::{
+        automation::Automation,
         clip::NoteDrag::{self, Move, ResizeEnd, ResizeStart},
         event::{Event, EventType},
         knobs::UNASSIGNED_KNOBS,
@@ -829,7 +845,7 @@ mod tests {
 
     /// Removing a mapping tells the view what went, for the footer, moves
     /// included; a knob with nothing recorded says so too, and an undo sends
-    /// the lead clip back so its lane redraws.
+    /// the track's automation back so its lane redraws.
     #[test]
     fn a_removed_mapping_reports_whether_moves_went_with_it() {
         let mut h = harness();
@@ -838,13 +854,8 @@ mod tests {
         knobs[0] = Some(test_param(714));
         knobs[1] = Some(test_param(9));
         h.sequencer.set_track_knobs(0, knobs);
-        let (clip_id, _) = add_clip(&mut h.sequencer, 0);
-        h.sequencer
-            .clip_on_mut(0, clip_id)
-            .unwrap()
-            .restore_events(vec![param_at(10, 714, 0.5)]);
-        h.handlers
-            .sync_clip_selection_to_cursor_workflow(&mut h.sequencer);
+        h.sequencer.tracks_mut()[0]
+            .set_automation(Automation::from_saved([(test_param(714), vec![(10, 0.5)])]));
 
         for (knob, expected) in [(0, true), (1, false)] {
             while h.ui_events.try_recv().is_ok() {}
@@ -874,7 +885,12 @@ mod tests {
         assert!(
             h.ui_events
                 .try_iter()
-                .any(|event| matches!(event, UiEvent::EventsUpdated { .. }))
+                .filter_map(|event| match event {
+                    UiEvent::TracksChanged { tracks, .. } => Some(tracks),
+                    _ => None,
+                })
+                .last()
+                .is_some_and(|tracks| tracks[0].automation.has_moves(test_param(714)))
         );
     }
 
