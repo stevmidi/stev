@@ -113,7 +113,9 @@ impl Display {
     }
 
     /// Furthest-right tick the arranger holds real material at: the latest clip
-    /// end, the cursor, the region end, or the time selection's end (a marquee
+    /// end, the last knob move on any track (a ride can run on past the
+    /// clips, `730-track-automation.md` decision 9), the cursor, the region
+    /// end, or the time selection's end (a marquee
     /// dragged past the last clip is still something the user is looking at —
     /// without it, `Z` on such a selection was clamped off-centre). Drives the
     /// right-hand scroll clamp and the content-relative zoom-out floor.
@@ -127,7 +129,14 @@ impl Display {
             .max()
             .unwrap_or(0);
         let selection_end = self.gesture.time_selection.map_or(0, |rect| rect.end);
+        let last_move = self
+            .tracks
+            .iter()
+            .filter_map(|track| track.automation.last_tick())
+            .max()
+            .unwrap_or(0);
         last_clip_end
+            .max(last_move)
             .max(self.cursor_tick.load(Ordering::Relaxed))
             .max(region_end)
             .max(selection_end)

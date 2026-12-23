@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::core::{input_event::TimeSelectionRect, view_state::Pane};
 use crate::models::clip::ClipEdge;
 
-use super::input::EdgeArming;
+use super::input::{AutomationMark, EdgeArming};
 use super::overview::OverviewDrag;
 use super::pointer_state::{
     ClipMoveDrag, ClipResizeDrag, KeyZoomDrag, MarkerDrag, MarqueeAnchor, MidiDrag, NoteMouseDrag,
@@ -121,6 +121,9 @@ pub(super) struct GestureState {
     /// The tick a press in a wheel lane landed on, `Some` while the button
     /// is held — the span drag's anchor and drag-active flag.
     pub(super) wheel_span_anchor: Option<i32>,
+    /// The stretch marked in the arranger's automation lane, or a press
+    /// there about to mark one. See [`AutomationMark`].
+    pub(super) automation_mark: Option<AutomationMark>,
     /// In-progress ⌘+drag velocity gesture. `Some` only while the
     /// primary button is held after a ⌘-modified press landed on a
     /// note — like the other drag anchors above, doubles as the drag-active
@@ -259,7 +262,7 @@ impl GestureState {
 
     /// Whether a pointer drag that lands on the grid is live, the drags
     /// `⌘` takes off the grid (`710-grid-density-and-snap.md` decisions 11
-    /// and 13): the marquees, a wheel-lane span, a note, clip, window-edge,
+    /// and 13): the marquees, a wheel-lane or automation span, a note, clip, window-edge,
     /// loop-band or marker drag. Not the velocity drag, which `⌘` starts
     /// and which snaps nothing, nor a `⌘`-click on a mix bar or the
     /// keyboard's clip move (`⌘←`/`→`), which steps by the grid.
@@ -267,6 +270,9 @@ impl GestureState {
         self.time_selection_anchor.is_some()
             || self.event_marquee_anchor.is_some()
             || self.wheel_span_anchor.is_some()
+            || self
+                .automation_mark
+                .is_some_and(|mark| mark.anchor.is_some())
             || self.note_drag.is_some()
             || self.clip_resize_drag.is_some()
             || self.window_edge_drag.is_some()

@@ -68,6 +68,14 @@ pub(super) struct RenderState {
     /// The clip panel: shown or hidden, maximized or docked. See
     /// `archive/210-docked-clip-panel.md`.
     pub(super) clip_panel: ClipPanel,
+    /// Whether the arranger's automation lane shows. Hidden at launch, never
+    /// saved, changed only by `Action::ToggleAutomationLane`
+    /// (`730-track-automation.md` decision 28).
+    pub(super) automation_lane: bool,
+    /// The knob (`0..KNOB_COUNT`) whose automation the lane shows: the one
+    /// last selected in the knob panel, kept once the panel gives the
+    /// keyboard back. By position, so it follows the selected track.
+    pub(super) automation_knob: usize,
     /// Arranger horizontal zoom, in pixels per beat. `None` until the first
     /// arranger frame latches the default (`BARS_IN_VIEWPORT` across the
     /// content width); fixed under window resize from then on. View-local
@@ -178,6 +186,8 @@ impl RenderState {
             clip_scroll_x: 0.,
             pane_override: None,
             clip_panel: ClipPanel::new(),
+            automation_lane: false,
+            automation_knob: 0,
             arranger_px_per_beat: None,
             arranger_zoom_history: ZoomHistory::default(),
             clip_px_per_beat: None,

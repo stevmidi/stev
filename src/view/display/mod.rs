@@ -755,6 +755,12 @@ impl Display {
                 KeyFocus::Pane
             }
             KeyFocus::KnobPanel(_) if self.knob_rects().is_none() => KeyFocus::Pane,
+            KeyFocus::AutomationLane
+                if self.view_state() != ViewState::Arranger
+                    || self.pane_rects().automation.is_none() =>
+            {
+                KeyFocus::Pane
+            }
             KeyFocus::Markers(number)
                 if self.view_state() != ViewState::Arranger
                     || self.markers.get(number).is_none() =>
@@ -834,6 +840,7 @@ impl Display {
             self.lane_area_rect(),
             self.render.clip_panel.layout(),
             Self::KNOB_COLUMN_W,
+            self.render.automation_lane,
         )
     }
 
@@ -1042,6 +1049,7 @@ impl Display {
         self.clear_event_marquee();
         self.gesture.duplicate_span = None;
         self.clear_wheel_span();
+        self.gesture.automation_mark = None;
         self.clear_note_drag();
         self.clear_clip_resize();
         self.clear_window_edge_drag();
@@ -1410,7 +1418,7 @@ impl Display {
 
     /// Grid resolution (in ticks) that every mouse gesture snaps to —
     /// cursor-line hover, click placement, time-selection drag edges,
-    /// clip moves and edges, note moves and resizes, the window band, the
+    /// clip moves and edges, automation stretches, note moves and resizes, the window band, the
     /// loop band, marker drags, wheel-lane and duplicate spans: the
     /// visible grid ([`cursor_grid_ticks`](Self::cursor_grid_ticks)) while
     /// [`pointer_snaps`](Self::pointer_snaps), else a single tick, so

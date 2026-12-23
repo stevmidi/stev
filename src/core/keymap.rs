@@ -78,6 +78,9 @@ pub(crate) enum Action {
     SelectAllNotes,
     /// The clip panel between docked and maximized.
     ToggleClipPanelSize,
+    /// Show or hide the arranger's automation lane
+    /// (`730-track-automation.md` decision 28).
+    ToggleAutomationLane,
     /// Zoom the focused pane in.
     ZoomIn,
     /// Zoom the focused pane out.
@@ -669,6 +672,14 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         &[Chord::cmd(Key::E).alt()],
     ),
     row(
+        Action::ToggleAutomationLane,
+        "view.automation_lane",
+        "Show / hide the automation lane",
+        VIEW,
+        Scope::Global,
+        &[Chord::cmd(Key::A).alt()],
+    ),
+    row(
         Action::ZoomIn,
         "view.zoom_in",
         "Zoom in",
@@ -1058,7 +1069,8 @@ impl Action {
     /// `/` fits the take's tempo rather than reopening the selected row.
     /// Every action does but a short list that leaves the project's content
     /// alone: the transport, the tempo tap, the metronome, the computer
-    /// keyboard, the browser's own commands and a marker's recall (it moves
+    /// keyboard, the browser's own commands, showing the automation lane and
+    /// a marker's recall (it moves
     /// the cursor or the playhead, as the transport does). Not the scope: a global
     /// action (`/`, ⌘Z, the zoom) still acts on a pane, and a new one takes
     /// the keyboard unless it is added here.
@@ -1073,6 +1085,7 @@ impl Action {
                 | Action::ToggleComputerKeyboard
                 | Action::ShowProjects
                 | Action::ToggleBrowser
+                | Action::ToggleAutomationLane
                 | Action::NewProjectFolder
                 | Action::SaveAsTemplate
                 | Action::RecallMarker(_)
@@ -1115,6 +1128,17 @@ impl Action {
                     | Action::Undo
                     | Action::Redo
             )
+    }
+
+    /// Whether this action, pressed while the arranger's automation lane has
+    /// the keyboard, takes it back to the pane first and acts there
+    /// (`Display::handle_automation_lane_key`, `730-track-automation.md`
+    /// decision 31): the marker strip's rule
+    /// ([`leaves_marker_strip`](Self::leaves_marker_strip)), but the marker
+    /// keys and `⌘R` are the pane's here. Delete and Select all are caught
+    /// before this asks.
+    pub(crate) fn leaves_automation_lane(self) -> bool {
+        self.leaves_marker_strip() || matches!(self, Action::SetMarker(_) | Action::RenameTrack)
     }
 
     /// Whether this action, pressed while a wheel lane has the keyboard,
@@ -1692,6 +1716,25 @@ mod tests {
         ] {
             assert!(!action.leaves_marker_strip(), "{action:?}");
         }
+    }
+
+    /// The automation lane follows the marker strip, less the strip's own
+    /// keys. Showing or hiding it takes the keyboard from nothing.
+    #[test]
+    fn pane_commands_leave_the_automation_lane() {
+        for action in [Action::Split, Action::SetMarker(3), Action::RenameTrack] {
+            assert!(action.leaves_automation_lane(), "{action:?}");
+        }
+        for action in [
+            Action::ZoomIn,
+            Action::ToggleSnap,
+            Action::Undo,
+            Action::TogglePlayback,
+            Action::ToggleAutomationLane,
+        ] {
+            assert!(!action.leaves_automation_lane(), "{action:?}");
+        }
+        assert!(!Action::ToggleAutomationLane.acts_on_pane());
     }
 
     /// The clip view's commands hand the keyboard back from a wheel lane;

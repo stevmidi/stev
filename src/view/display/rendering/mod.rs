@@ -6,10 +6,12 @@
 //! modal, the plugin-restore overlay and the project dialogs), `browser.rs`
 //! (the browser side panel), `knob_panel.rs` (the knob panel beside the clip
 //! view), `output_menu.rs` (a track header's output chip and its menu),
-//! `markers.rs` (the arranger's marker strip). This file owns `render` — the per-frame entry — and the
+//! `markers.rs` (the arranger's marker strip), `automation_lane.rs` (the
+//! arranger's automation lane). This file owns `render` — the per-frame entry — and the
 //! shared layout maths. See `030-ui-design.md`.
 
 mod arranger;
+mod automation_lane;
 mod browser;
 mod clip_view;
 mod knob_panel;
@@ -41,7 +43,11 @@ use crate::core::audio::meter::{ChannelLevel, amplitude_db};
 use crate::core::config::MAX_TRACKS;
 use crate::core::plugin_host::exit_without_destructors;
 use crate::core::time::monotonic_nanos;
+use crate::models::automation::move_in_force;
 use crate::view::appkit::sync_menu_shortcuts;
+
+use self::arranger::{lane_grid_fill, track_name_color};
+use self::wheel_lane::moves_in_lane;
 
 /// `theme::accent()` when `highlighted` (the focused section, the row under
 /// the cursor), else `idle`. Shared by the modals and the browser panel.
@@ -1100,8 +1106,9 @@ impl Display {
         if let Some(geom) = &note_geom {
             self.draw_time_selection(painter, rect);
             self.draw_clip_view(painter, rect, geom);
-            self.draw_cursor_line(painter, rect);
-            self.draw_playhead(painter, rect);
+            let lines_y = self.pane_lines_y(rect, painter.pixels_per_point());
+            self.draw_cursor_line(painter, lines_y);
+            self.draw_playhead(painter, lines_y);
             return;
         }
 
@@ -1116,8 +1123,9 @@ impl Display {
         let lanes_painter = self.arranger_layout().lanes_painter(painter, rect);
         self.draw_time_selection_gaps(&lanes_painter, rect);
         self.draw_arranger_view(&lanes_painter, rect);
-        self.draw_cursor_line(painter, rect);
-        self.draw_playhead(painter, rect);
+        let lines_y = self.pane_lines_y(rect, painter.pixels_per_point());
+        self.draw_cursor_line(painter, lines_y);
+        self.draw_playhead(painter, lines_y);
         self.draw_selected_track_cursor(painter, rect);
     }
 
@@ -1150,7 +1158,8 @@ impl Display {
             return;
         };
         let offset = rect.min.to_vec2();
-        let split_y = ((arranger.max.y + clip.min.y) * 0.5).round() + offset.y;
+        let arranger_bottom = panes.automation.unwrap_or(arranger).max.y;
+        let split_y = ((arranger_bottom + clip.min.y) * 0.5).round() + offset.y;
         painter.hline(
             arranger.min.x + offset.x..=arranger.max.x + offset.x,
             split_y,
@@ -1178,15 +1187,26 @@ impl Display {
         );
     }
 
-    /// The track-header column or the knob panel with the keyboard: the
-    /// panes' focus edge across the top of that column only, in every
-    /// layout. Drawn here, over the panes and unclipped, so it has the
+    /// The track-header column, the knob panel or the automation lane's
+    /// curve with the keyboard: the panes' focus edge across the top of that
+    /// surface only, in every layout. Drawn here, over the panes and unclipped, so it has the
     /// pane edge's full width: a pane's clipped painter would cut off the
     /// half above its top.
     fn draw_column_focus_edge(&self, painter: &Painter, panes: PaneRects, rect: Rect) {
         let (column, width) = match self.key_owner() {
             KeyFocus::TrackHeaders => (panes.arranger, Self::TRACK_COLUMN_W),
             KeyFocus::KnobPanel(_) => (panes.knobs, Self::KNOB_COLUMN_W),
+            KeyFocus::AutomationLane => {
+                let Some(lane) = panes.automation else {
+                    return;
+                };
+                painter.hline(
+                    rect.min.x + Self::TRACK_COLUMN_W..=self.content_right_x(),
+                    focus_edge_y(lane.min.y) + rect.min.y,
+                    focus_edge_stroke(),
+                );
+                return;
+            }
             _ => return,
         };
         let Some(column) = column else {
@@ -1343,7 +1363,7 @@ impl Display {
         if self.active_pane() != Pane::Arranger {
             return None;
         }
-        let track_idx = self.track_idx_at(y)?;
+        let track_idx = self.arranger_track_at(y)?;
         let layout = self.arranger_layout();
         let (band_top, band_bottom) = clip_resize_band(layout.lane_top(track_idx), layout.lane_h);
         (band_top..band_bottom).contains(&y).then_some(track_idx)
@@ -1517,7 +1537,9 @@ impl Display {
         if self.active_pane() != Pane::Arranger {
             return None;
         }
-        self.track_idx_at(y)
+        // A lane can run on below the viewport, under the automation lane.
+        let (_, bottom) = self.arranger_layout().lanes_y_span();
+        self.track_idx_at(y).filter(|_| y < bottom)
     }
 
     /// The note row under screen `y`, `None` outside the note area (above
@@ -1878,6 +1900,11 @@ impl eframe::App for Display {
                         let clipped = painter.with_clip_rect(clip);
                         self.in_pane(pane, |display| display.draw_pane(&clipped, rect));
                     }
+                }
+                if let Some(lane) = panes.automation {
+                    self.in_pane(Pane::Arranger, |display| {
+                        display.draw_automation_lane(painter, rect, lane);
+                    });
                 }
                 self.draw_knob_panel(painter, rect);
                 self.draw_pane_split(painter, panes, rect);

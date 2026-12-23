@@ -49,7 +49,8 @@ impl Display {
     /// clip open and a parameter on the knob its lane shows under the piano
     /// roll (an unassigned knob has no lane to choose) — the clip pane taking
     /// the keyboard first if the arranger had it, so the lane's own focus
-    /// is a click away. The note selection is dropped then, and the
+    /// is a click away. The arranger's automation lane shows the knob too
+    /// (`730-track-automation.md` decision 25). The note selection is dropped then, and the
     /// marquee's duplicate span with it, so nothing in the clip view still
     /// looks like the `Delete`'s target. In a take session the lane only
     /// shows: the session's keys stay where they are, and dropping the
@@ -59,6 +60,7 @@ impl Display {
         if shows_lane {
             self.set_clip_lane(ClipLane::Knob(knob));
         }
+        self.render.automation_knob = knob;
         if self.take_session.is_some() {
             return;
         }

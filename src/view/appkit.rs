@@ -419,11 +419,12 @@ const FILE_ITEMS: [MenuEntry; 9] = [
     MenuEntry::Command("Export Audio", Action::ExportAudio),
 ];
 
-/// The View menu's items, in order: the two layout commands. Static titles
+/// The View menu's items, in order: the layout commands. Static titles
 /// naming both states, so no view state is mirrored into the menu.
-const VIEW_ITEMS: [MenuEntry; 2] = [
+const VIEW_ITEMS: [MenuEntry; 3] = [
     MenuEntry::Command("Show or Hide Browser", Action::ToggleBrowser),
     MenuEntry::Command("Dock or Maximize Clip Panel", Action::ToggleClipPanelSize),
+    MenuEntry::Command("Show or Hide Automation", Action::ToggleAutomationLane),
 ];
 
 /// A File or View item, with the chord its key equivalent shows, kept to

@@ -5,7 +5,8 @@
 //! forwards the rest to `EventHandlers`. `gestures.rs` holds the drag state
 //! machines; `modal.rs` the settings modal's keymap and mouse; `knob_focus.rs`
 //! and `wheel_lane.rs` the keys of the knob panel's and the controller lanes'
-//! focus; `midi_drag.rs` and `plugin_drag.rs` the drags of a `.mid` file and
+//! focus; `automation_lane.rs` the arranger's automation lane, its drag and
+//! its keys; `midi_drag.rs` and `plugin_drag.rs` the drags of a `.mid` file and
 //! of a plugin out of the browser; `edge_scroll.rs` the auto-scroll of a drag
 //! held near an edge (`720-drag-autoscroll.md`). See
 //! `020-views-and-state.md`.
@@ -22,6 +23,7 @@ use crate::core::project::{ProjectAction, clip_path};
 use crate::core::time::PPQN;
 use crate::view::computer_keyboard::is_note_key_press;
 
+mod automation_lane;
 mod edge_scroll;
 mod gestures;
 mod knob_focus;
@@ -31,6 +33,7 @@ mod modal;
 mod plugin_drag;
 mod wheel_lane;
 
+pub(super) use automation_lane::AutomationMark;
 pub(super) use edge_scroll::EdgeArming;
 pub(super) use midi_drag::DragPointer;
 
@@ -221,6 +224,13 @@ impl Display {
     fn handle_mouse_click(&mut self, x: f32, y: f32, modifiers: KeyModifiers) -> bool {
         let arranger = self.active_pane() == Pane::Arranger;
         let is_clip_events_view = self.active_pane() == Pane::Clip;
+
+        // The automation lane under the tracks: nothing of the arranger's
+        // reaches into it (`730-track-automation.md` decision 31).
+        if arranger && self.is_mouse_on_automation_lane(x, y) {
+            self.handle_automation_lane_press(x);
+            return true;
+        }
 
         // A press anywhere but the track-header column (its empty area,
         // buttons, bars, the `+` row) takes the keyboard back from the
@@ -605,7 +615,7 @@ impl Display {
         if left_arranger
             && matches!(
                 self.key_focus,
-                KeyFocus::TrackHeaders | KeyFocus::Markers(_)
+                KeyFocus::TrackHeaders | KeyFocus::Markers(_) | KeyFocus::AutomationLane
             )
         {
             self.key_focus = KeyFocus::Pane;
@@ -617,6 +627,7 @@ impl Display {
             self.key_focus = KeyFocus::Pane;
         }
         self.drop_stale_wheel_span();
+        self.drop_stale_automation_mark();
         self.end_finished_wheel_turn();
         self.input_was_clip_view = in_clip_view;
         let mut events = self.input_poller.take_input_events();
@@ -662,6 +673,9 @@ impl Display {
                         Some(number) => self.handle_marker_strip_key(number, &event),
                         None => false,
                     },
+                    KeyFocus::AutomationLane if self.key_owner() == KeyFocus::AutomationLane => {
+                        self.handle_automation_lane_key(&event)
+                    }
                     _ => false,
                 }
                 || self.forward_input_event(event, ctx);
@@ -943,6 +957,13 @@ impl Display {
                 self.toggle_clip_panel_size();
                 true
             }
+            // ⌘⌥A — the arranger's automation lane, shown or hidden and
+            // nothing else (`730-track-automation.md` decision 28).
+            // View-local layout state, like ⌘⌥E.
+            InputEvent::Action(Action::ToggleAutomationLane) => {
+                self.toggle_automation_lane();
+                true
+            }
             // `W` — the next lane under the piano roll (`archive/380-wheel-lane.md`).
             // View-local, like the gutter labels a click picks one from.
             InputEvent::Action(Action::CycleClipLane) => {
@@ -1081,6 +1102,7 @@ impl Display {
                     display.extend_region_drag(x, y);
                     display.extend_marker_drag(x, y);
                     display.extend_wheel_span(x);
+                    display.extend_automation_span(x);
                     display.extend_clip_move_drag(x, y);
                     display.extend_track_mix_drag(y, modifiers.shift);
                 });
@@ -1257,6 +1279,7 @@ impl Display {
                 }
                 self.gesture.clip_resize_drag = None;
                 self.gesture.wheel_span_anchor = None;
+                self.finish_automation_span();
                 if self.gesture.window_edge_drag.is_some() {
                     self.in_pane(Pane::Clip, Self::finish_window_edge_drag);
                 }

@@ -185,39 +185,74 @@ impl Display {
     /// with no moves.
     pub(super) fn draw_wheel_lane(&self, painter: &Painter, lane: Rect, curve: LaneCurve) {
         if let Some((start, end)) = self.gesture.wheel_span {
-            let x_range = self.tick_to_screen_x(start).max(lane.left())
-                ..=self.tick_to_screen_x(end).min(lane.right());
-            if x_range.start() < x_range.end() {
-                painter.rect_filled(
-                    Rect::from_x_y_ranges(x_range, lane.y_range()),
-                    CornerRadius::ZERO,
-                    theme::accent().gamma_multiply(Self::MARQUEE_FILL_ALPHA),
-                );
-            }
+            self.draw_lane_span(painter, lane, start, end);
         }
-
-        let inner_top = lane.top() + Self::WHEEL_LANE_PAD;
-        let inner_h = lane.height() - 2.0 * Self::WHEEL_LANE_PAD;
-        let y_of = |value| inner_top + (1.0 - wheel_fraction(curve, value)) * inner_h;
 
         if curve == LaneCurve::Controller(Controller::PitchBend) {
             painter.hline(
                 lane.x_range(),
-                y_of(curve.rest().unwrap_or(0)).round(),
+                Self::lane_value_y(lane, curve, curve.rest().unwrap_or(0)).round(),
                 Stroke::new(1.0_f32, theme::fg_dim().gamma_multiply(0.3)),
             );
         }
 
-        let ticks_per_col = self.ticks_per_pixel();
-        let first_tick = (lane.left() - self.tick_to_x(0)) * ticks_per_col;
-        let cols = lane.width().max(0.0);
-        let last_tick = first_tick + cols * ticks_per_col;
+        let (first_tick, last_tick) = self.lane_ticks(lane);
         let moves = self.lane_moves(curve, first_tick as i32, last_tick as i32);
+        let (window_start, window_end) = self.clip_window_for_render();
+        let window_x = [self.tick_to_x(window_start), self.tick_to_x(window_end)];
+        self.draw_lane_curve(painter, lane, curve, &moves, window_x);
+    }
+
+    /// The wash over a lane's marked stretch from tick `start` to `end`,
+    /// across the lane's height, filled as the note marquee is.
+    pub(super) fn draw_lane_span(&self, painter: &Painter, lane: Rect, start: i32, end: i32) {
+        let x_range = self.tick_to_screen_x(start).max(lane.left())
+            ..=self.tick_to_screen_x(end).min(lane.right());
+        if x_range.start() < x_range.end() {
+            painter.rect_filled(
+                Rect::from_x_y_ranges(x_range, lane.y_range()),
+                CornerRadius::ZERO,
+                theme::accent().gamma_multiply(Self::MARQUEE_FILL_ALPHA),
+            );
+        }
+    }
+
+    /// The (fractional) ticks at the left and right edge of `lane`, in the
+    /// active pane.
+    pub(super) fn lane_ticks(&self, lane: Rect) -> (f32, f32) {
+        let ticks_per_col = self.ticks_per_pixel();
+        let first = (lane.left() - self.tick_to_x(0)) * ticks_per_col;
+        (first, first + lane.width().max(0.0) * ticks_per_col)
+    }
+
+    /// The y of `value` on `curve` in `lane`.
+    fn lane_value_y(lane: Rect, curve: LaneCurve, value: u16) -> f32 {
+        let inner_top = lane.top() + Self::WHEEL_LANE_PAD;
+        let inner_h = lane.height() - 2.0 * Self::WHEEL_LANE_PAD;
+        inner_top + (1.0 - wheel_fraction(curve, value)) * inner_h
+    }
+
+    /// Draws `moves` of `curve` as the line of `lane`, the active pane's
+    /// ticks, dimmed outside the screen x span `window_x`: the piano roll's
+    /// lane ([`draw_wheel_lane`](Self::draw_wheel_lane)) and the arranger's
+    /// automation lane. Nothing with no moves.
+    pub(super) fn draw_lane_curve(
+        &self,
+        painter: &Painter,
+        lane: Rect,
+        curve: LaneCurve,
+        moves: &[ControllerMove],
+        window_x: [f32; 2],
+    ) {
         if moves.is_empty() {
             return;
         }
+        let y_of = |value| Self::lane_value_y(lane, curve, value);
+        let ticks_per_col = self.ticks_per_pixel();
+        let (first_tick, _) = self.lane_ticks(lane);
+        let cols = lane.width().max(0.0);
         let (start, knots) = fold_wheel_columns(
-            &moves,
+            moves,
             curve.rest(),
             first_tick,
             ticks_per_col,
@@ -235,9 +270,7 @@ impl Display {
         };
         let line = simplify(&line, Self::WHEEL_SIMPLIFY_PX);
 
-        let (window_start, window_end) = self.clip_window_for_render();
-        let window_x = [self.tick_to_x(window_start), self.tick_to_x(window_end)];
-        let color = self.lead_clip_color();
+        let color = self.selected_track_color();
         let stroke = |x: f32| {
             let inside = (window_x[0]..window_x[1]).contains(&x);
             let color = if inside {
@@ -303,7 +336,7 @@ fn wheel_fraction(curve: LaneCurve, value: u16) -> f32 {
 /// The track's `moves` (arrangement ticks) as a lane from event tick `first`
 /// to `last` draws them, the clip's event ticks `offset` before the
 /// arrangement's: those between, the last one before and the first one after.
-fn moves_in_lane(
+pub(super) fn moves_in_lane(
     moves: &[AutomationMove],
     offset: i32,
     first: i32,

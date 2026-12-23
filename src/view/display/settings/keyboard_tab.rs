@@ -555,6 +555,15 @@ const FIXED: &[FixedGroup] = &[
         ],
     ),
     (
+        "Automation lane",
+        &[
+            ("Drag", "Mark a stretch of the knob's automation"),
+            ("⌘A", "Mark all of it"),
+            ("⌫", "Remove the moves in the stretch"),
+            ("Esc", "Drop the stretch, then leave the lane"),
+        ],
+    ),
+    (
         "Browser",
         &[
             ("Enter", "Open the project or template, import the clip"),

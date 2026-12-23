@@ -85,6 +85,8 @@ enum ScrollingDrag {
     WindowEdge,
     /// A wheel lane's span.
     WheelSpan,
+    /// A stretch of the arranger's automation lane.
+    AutomationSpan,
 }
 
 impl ScrollingDrag {
@@ -95,7 +97,8 @@ impl ScrollingDrag {
             | ScrollingDrag::Marquee
             | ScrollingDrag::ClipEdge
             | ScrollingDrag::LoopBand
-            | ScrollingDrag::Marker => Pane::Arranger,
+            | ScrollingDrag::Marker
+            | ScrollingDrag::AutomationSpan => Pane::Arranger,
             ScrollingDrag::NoteMove
             | ScrollingDrag::NoteResize
             | ScrollingDrag::WindowEdge
@@ -113,7 +116,8 @@ impl ScrollingDrag {
             | ScrollingDrag::Marker
             | ScrollingDrag::NoteResize
             | ScrollingDrag::WindowEdge
-            | ScrollingDrag::WheelSpan => false,
+            | ScrollingDrag::WheelSpan
+            | ScrollingDrag::AutomationSpan => false,
         }
     }
 
@@ -130,7 +134,8 @@ impl ScrollingDrag {
             | ScrollingDrag::LoopBand
             | ScrollingDrag::Marker
             | ScrollingDrag::WindowEdge
-            | ScrollingDrag::WheelSpan => false,
+            | ScrollingDrag::WheelSpan
+            | ScrollingDrag::AutomationSpan => false,
         }
     }
 }
@@ -193,6 +198,12 @@ impl Display {
         }
         if gesture.wheel_span_anchor.is_some() {
             return Some((ScrollingDrag::WheelSpan, true));
+        }
+        if gesture
+            .automation_mark
+            .is_some_and(|mark| mark.anchor.is_some())
+        {
+            return Some((ScrollingDrag::AutomationSpan, true));
         }
         None
     }
@@ -298,6 +309,7 @@ impl Display {
             ScrollingDrag::NoteMove | ScrollingDrag::NoteResize => self.extend_note_drag(x, y),
             ScrollingDrag::WindowEdge => self.extend_window_edge_drag(x),
             ScrollingDrag::WheelSpan => self.extend_wheel_span(x),
+            ScrollingDrag::AutomationSpan => self.extend_automation_span(x),
         }
     }
 }
@@ -505,6 +517,7 @@ mod tests {
             (ScrollingDrag::NoteResize, Pane::Clip, false),
             (ScrollingDrag::WindowEdge, Pane::Clip, false),
             (ScrollingDrag::WheelSpan, Pane::Clip, false),
+            (ScrollingDrag::AutomationSpan, Pane::Arranger, false),
         ];
         for (drag, pane, vertical) in drags {
             assert_eq!(drag.pane(), pane, "{drag:?}");

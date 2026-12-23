@@ -42,6 +42,11 @@ pub(super) enum KeyFocus {
     /// (`600-markers.md` decision 7). Only effective in `Arranger` while
     /// that marker is set.
     Markers(u8),
+    /// The arranger's automation lane (a press in it), so `Delete` removes
+    /// the moves in its marked stretch rather than clips. Only effective in
+    /// `Arranger` while the lane shows (`730-track-automation.md` decision
+    /// 31).
+    AutomationLane,
 }
 
 /// The clip panel's height: the whole lane area, or a band docked below the
@@ -107,6 +112,10 @@ pub(super) enum PaneLayout {
     Docked,
 }
 
+/// Height of the arranger's automation lane (`730-track-automation.md`
+/// decision 25), its top seam included. Tuned by eye.
+pub(super) const AUTOMATION_LANE_H: f32 = 56.0;
+
 /// The share of the lane area the docked clip view takes.
 const DOCKED_CLIP_FRACTION: f32 = 0.4;
 /// The gap between the docked panes, where the split line is drawn.
@@ -115,8 +124,13 @@ pub(super) const PANE_GAP_Y: f32 = 6.0;
 /// The rect of each visible pane, `None` for a hidden one.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(super) struct PaneRects {
-    /// The arranger's rect, when shown.
+    /// The arranger's rect, when shown, above its automation lane.
     pub(super) arranger: Option<Rect>,
+    /// The automation lane docked under the arranger's tracks, as wide as
+    /// the arranger, when both show. It is the arranger's in time, scroll
+    /// and zoom ([`pane_at_y`](Self::pane_at_y)), but outside its rect, so
+    /// nothing of the tracks reaches into it.
+    pub(super) automation: Option<Rect>,
     /// The clip view's rect, when shown.
     pub(super) clip: Option<Rect>,
     /// The knob panel's column, left of the clip view and as tall: shown
@@ -151,25 +165,33 @@ impl PaneRects {
     }
 
     /// The visible pane holding screen y `y`. A y in the gap between docked
-    /// panes counts as the pane below; outside every pane (the header, the
+    /// panes counts as the pane below, one in the automation lane as the
+    /// arranger; outside every pane (the header, the
     /// status bar), `None`.
     pub(super) fn pane_at_y(self, y: f32) -> Option<Pane> {
-        if let Some(arranger) = self.arranger
+        let arranger_bottom = self.automation.or(self.arranger).map(|rect| rect.max.y);
+        if let (Some(arranger), Some(bottom)) = (self.arranger, arranger_bottom)
             && y >= arranger.min.y
-            && y < arranger.max.y
+            && y < bottom
         {
             return Some(Pane::Arranger);
         }
         let clip = self.clip?;
-        let top = self.arranger.map_or(clip.min.y, |arranger| arranger.max.y);
+        let top = arranger_bottom.unwrap_or(clip.min.y);
         (y >= top && y <= clip.max.y).then_some(Pane::Clip)
     }
 }
 
 /// Splits `lane_area` into pane rects for `layout`, the knob panel taking
 /// the `knob_column_w` left of the clip view — the arranger's track-header
-/// reservation, so the panel lines up under the headers.
-pub(super) fn pane_rects(lane_area: Rect, layout: PaneLayout, knob_column_w: f32) -> PaneRects {
+/// reservation, so the panel lines up under the headers — and, with
+/// `automation_lane`, the automation lane the bottom of the arranger.
+pub(super) fn pane_rects(
+    lane_area: Rect,
+    layout: PaneLayout,
+    knob_column_w: f32,
+    automation_lane: bool,
+) -> PaneRects {
     let (arranger, clip_band) = match layout {
         PaneLayout::ArrangerOnly => (Some(lane_area), None),
         PaneLayout::ClipOnly => (None, Some(lane_area)),
@@ -183,6 +205,14 @@ pub(super) fn pane_rects(lane_area: Rect, layout: PaneLayout, knob_column_w: f32
             (Some(arranger), Some(clip))
         }
     };
+    let automation = arranger.filter(|_| automation_lane).map(|mut lane| {
+        lane.min.y = (lane.max.y - AUTOMATION_LANE_H).max(lane.min.y);
+        lane
+    });
+    let arranger = arranger.map(|mut arranger| {
+        arranger.max.y = automation.map_or(arranger.max.y, |lane| lane.min.y);
+        arranger
+    });
     let split = clip_band.map(|band| {
         let knobs_right = (band.min.x + knob_column_w).min(band.max.x);
         let mut knobs = band;
@@ -194,6 +224,7 @@ pub(super) fn pane_rects(lane_area: Rect, layout: PaneLayout, knob_column_w: f32
     let knobs = split.map(|(_, knobs)| knobs);
     PaneRects {
         arranger,
+        automation,
         clip: split.map(|(clip, _)| clip),
         knobs,
         knob_grid: knobs.map(|mut grid| {
@@ -262,7 +293,7 @@ mod tests {
     use egui::{Rect, pos2};
 
     use super::{
-        ClipPanel, PANE_GAP_Y, Pane, PaneLayout, PanelSize, clip_event_tick_at,
+        AUTOMATION_LANE_H, ClipPanel, PANE_GAP_Y, Pane, PaneLayout, PanelSize, clip_event_tick_at,
         clip_pane_frame_value, clip_span_in_arrangement, pane_rects,
     };
 
@@ -326,7 +357,7 @@ mod tests {
 
     #[test]
     fn docked_splits_the_lane_area_with_the_clip_view_below() {
-        let rects = pane_rects(lane_area(), PaneLayout::Docked, KNOBS_W);
+        let rects = pane_rects(lane_area(), PaneLayout::Docked, KNOBS_W, false);
         let arranger = rects.get(Pane::Arranger).unwrap();
         let clip = rects.get(Pane::Clip).unwrap();
         let knobs = rects.knobs.unwrap();
@@ -345,7 +376,7 @@ mod tests {
 
     #[test]
     fn pane_at_y_picks_the_pane_and_gives_the_gap_to_the_one_below() {
-        let rects = pane_rects(lane_area(), PaneLayout::Docked, KNOBS_W);
+        let rects = pane_rects(lane_area(), PaneLayout::Docked, KNOBS_W, false);
         let arranger = rects.get(Pane::Arranger).unwrap();
         let clip = rects.get(Pane::Clip).unwrap();
 
@@ -355,7 +386,7 @@ mod tests {
         assert_eq!(rects.pane_at_y(10.0), None, "the header");
         assert_eq!(rects.pane_at_y(clip.max.y + 5.0), None, "the status bar");
 
-        let single = pane_rects(lane_area(), PaneLayout::ClipOnly, KNOBS_W);
+        let single = pane_rects(lane_area(), PaneLayout::ClipOnly, KNOBS_W, false);
         assert_eq!(single.pane_at_y(100.0), Some(Pane::Clip));
         // Beside the clip view, the knob panel's column is no pane.
         assert_eq!(single.pane_at(pos2(KNOBS_W + 1.0, 100.0)), Some(Pane::Clip));
@@ -410,12 +441,12 @@ mod tests {
 
     #[test]
     fn a_single_pane_takes_the_whole_lane_area_beside_the_knobs() {
-        let arranger = pane_rects(lane_area(), PaneLayout::ArrangerOnly, KNOBS_W);
+        let arranger = pane_rects(lane_area(), PaneLayout::ArrangerOnly, KNOBS_W, false);
         assert_eq!(arranger.get(Pane::Arranger), Some(lane_area()));
         assert_eq!(arranger.get(Pane::Clip), None);
         assert_eq!(arranger.knobs, None, "hidden with the clip view");
 
-        let clip = pane_rects(lane_area(), PaneLayout::ClipOnly, KNOBS_W);
+        let clip = pane_rects(lane_area(), PaneLayout::ClipOnly, KNOBS_W, false);
         let mut beside = lane_area();
         beside.min.x = KNOBS_W;
         assert_eq!(clip.get(Pane::Clip), Some(beside));
@@ -428,17 +459,48 @@ mod tests {
     /// column instead of spreading down the whole lane area.
     #[test]
     fn the_knob_grid_is_as_tall_as_docked_in_every_layout() {
-        let docked = pane_rects(lane_area(), PaneLayout::Docked, KNOBS_W);
+        let docked = pane_rects(lane_area(), PaneLayout::Docked, KNOBS_W, false);
         assert_eq!(docked.knob_grid, docked.knobs);
 
-        let maximized = pane_rects(lane_area(), PaneLayout::ClipOnly, KNOBS_W);
+        let maximized = pane_rects(lane_area(), PaneLayout::ClipOnly, KNOBS_W, false);
         let grid = maximized.knob_grid.unwrap();
         let knobs = maximized.knobs.unwrap();
         assert_eq!(grid.min, knobs.min);
         assert_eq!(grid.width(), knobs.width());
         assert_eq!(grid.height(), docked.knobs.unwrap().height());
 
-        let arranger = pane_rects(lane_area(), PaneLayout::ArrangerOnly, KNOBS_W);
+        let arranger = pane_rects(lane_area(), PaneLayout::ArrangerOnly, KNOBS_W, false);
         assert_eq!(arranger.knob_grid, None);
+    }
+
+    /// The automation lane takes its height from the bottom of the arranger
+    /// and nothing else moves; hidden, the layout is as without it.
+    #[test]
+    fn the_automation_lane_is_docked_under_the_arrangers_tracks() {
+        for layout in [PaneLayout::Docked, PaneLayout::ArrangerOnly] {
+            let without = pane_rects(lane_area(), layout, KNOBS_W, false);
+            let with = pane_rects(lane_area(), layout, KNOBS_W, true);
+            let (full, arranger) = (without.arranger.unwrap(), with.arranger.unwrap());
+            let lane = with.automation.unwrap();
+
+            assert_eq!(without.automation, None);
+            assert_eq!(lane.height(), AUTOMATION_LANE_H);
+            assert_eq!(arranger.union(lane), full);
+            assert_eq!(arranger.max.y, lane.min.y);
+            assert_eq!((with.clip, with.knobs), (without.clip, without.knobs));
+
+            // In time it is the arranger's: a scroll or a zoom over it.
+            assert_eq!(with.pane_at(lane.center()), Some(Pane::Arranger));
+        }
+        let docked = pane_rects(lane_area(), PaneLayout::Docked, KNOBS_W, true);
+        let gap_y = docked.automation.unwrap().max.y + 1.0;
+        assert_eq!(docked.pane_at_y(gap_y), Some(Pane::Clip));
+    }
+
+    /// With the clip view maximized there is no arranger to dock it under.
+    #[test]
+    fn a_maximized_clip_view_hides_the_automation_lane() {
+        let rects = pane_rects(lane_area(), PaneLayout::ClipOnly, KNOBS_W, true);
+        assert_eq!(rects.automation, None);
     }
 }

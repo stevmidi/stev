@@ -1,6 +1,6 @@
 # Track Automation
 
-**Status: agreed 2026-12-20; phase 1 built and hand-tested 2026-12-20, phase 2 dropped (decision 15), phase 3 left. Issue: #67.** A plugin parameter's recorded moves leave the clips and live on the track, at timeline positions. Riding a knob shapes the sound along the arrangement, so duplicating, moving or deleting a clip no longer touches it. `/` stays the way to record: notes and wheels go to the clip, knob moves to the track. Pitch bend, the mod wheel and the sustain pedal stay in the clip. Read `archive/400` (the knobs), `archive/370` (the landing rule this departs from), `100` (running capture), `600` decision 9 (how markers follow time edits) and `620` (the file format) first.
+**Status: agreed 2026-12-20; phase 1 built and hand-tested 2026-12-20, phase 2 dropped (decision 15), phase 3 built 2026-12-20. Issue: #67.** A plugin parameter's recorded moves leave the clips and live on the track, at timeline positions. Riding a knob shapes the sound along the arrangement, so duplicating, moving or deleting a clip no longer touches it. `/` stays the way to record: notes and wheels go to the clip, knob moves to the track. Pitch bend, the mod wheel and the sustain pedal stay in the clip. Read `archive/400` (the knobs), `archive/370` (the landing rule this departs from), `100` (running capture), `600` decision 9 (how markers follow time edits) and `620` (the file format) first.
 
 ## Background
 
@@ -92,6 +92,15 @@ Settled 2026-12-20 from a mock-up of three layouts: the curve over the selected 
 - **The marquee's refusal** when no knob was turned inside it: `No knob was turned inside the marquee`.
 - **The footer says a ride alone landed** (`Knob moves captured on the track`), since until phase 3 nothing in the arranger shows it.
 - **`⌘A` in a knob's lane marks the stretch the clip plays**, not the whole track: the lane shows no more than that.
+
+### As built, phase 3
+
+- **The strip is part of the arranger's rect**, its bottom `AUTOMATION_LANE_H` (56px) taken off it while shown (`PaneRects::automation`, `pane.rs`), so the lanes' viewport shrinks and nothing of the tracks reaches into it. It is the arranger's in time: a scroll or zoom over it goes to the arranger (`pane_at_y`), and the arranger's grid, cursor line and playhead run across it. Maximized, there is no arranger and no lane; the toggle still flips whether it shows.
+- **The knob it shows is the one last selected in the knob panel** (`RenderState::automation_knob`, set by `select_knob`), kept once the panel gives the keyboard back, and by position, as the clip view's knob lanes are, so it follows the selected track. With the clip panel hidden the knob panel is too, and the lane keeps the knob it had.
+- **The value at the header's right is the one in force at the playhead**, which stands on the cursor while stopped, as whole percent of the parameter's range: the plugin's own text for a value isn't read.
+- **A press in the lane leaves the cursor where it is** and drops the arranger's marquee, so the `Delete` after it can't be mistaken for one on clips, and two washes never show at once. The plain arrows still move the cursor and the track selection from the lane; with a modifier they are the marquee's and hand the keyboard back, as every pane command but the zoom, the grid, undo and redo does (`Action::leaves_automation_lane`). `⌘A` marks from bar 1 to the end of the arrangement or past the last move. A stretch belongs to one curve: a change of track or knob drops it.
+- **The arranger's scroll and overview reach the last knob move on any track**, as they reach the last clip, so a ride past the clips can be scrolled to (`arranger_last_content_tick`).
+- **The clip view's knob lane and the arranger's draw the same way** (`draw_lane_curve`); the arranger's has no window, so nothing is dimmed.
 
 ### Tests and docs the build owes
 

@@ -659,21 +659,23 @@ impl Display {
     /// only while the pointer is over this pane (`hover_cursor`). It
     /// reflects the pointer and nothing else — the committed cursor is the
     /// timeline's play triangle — so with the pointer elsewhere there is no
-    /// line.
-    pub(super) fn draw_cursor_line(&self, painter: &Painter, rect: Rect) {
+    /// line. `y` is the surface's span: the pane's
+    /// ([`pane_lines_y`](Self::pane_lines_y)), or the automation lane's.
+    pub(super) fn draw_cursor_line(&self, painter: &Painter, y: Rangef) {
         let Some(tick) = self.pane_hover_cursor_tick() else {
             return;
         };
         self.draw_lane_vline(
             painter,
-            rect,
+            y,
             tick,
             Stroke::new(CURSOR_LINE_W, cursor_line_color()),
         );
     }
 
-    /// Paints the playhead line while the transport is running.
-    pub(super) fn draw_playhead(&self, painter: &Painter, rect: Rect) {
+    /// Paints the playhead line across `y`, as the cursor line, while the
+    /// transport is running.
+    pub(super) fn draw_playhead(&self, painter: &Painter, y: Rangef) {
         if !self.render_running() {
             return;
         }
@@ -682,26 +684,33 @@ impl Display {
         };
         self.draw_lane_vline(
             painter,
-            rect,
+            y,
             playback,
             Stroke::new(1.0_f32, theme::playhead()),
         );
     }
 
-    /// Strokes a full-height line down the lanes at `tick` (at the frame's
-    /// render scroll), from the header's baseline (`time_marker_base`), so
-    /// it hangs from the cursor triangle's foot; skipped when its screen-x
-    /// has scrolled into the left gutter or off the right edge.
-    fn draw_lane_vline(&self, painter: &Painter, rect: Rect, tick: i32, stroke: Stroke) {
+    /// Where the active pane's cursor line and playhead run: down the lanes
+    /// from the header's baseline (`time_marker_base`), so they hang from
+    /// the cursor triangle's foot, to the pane's bottom.
+    pub(super) fn pane_lines_y(&self, rect: Rect, ppp: f32) -> Rangef {
+        Rangef::new(
+            self.time_marker_base(rect, ppp),
+            rect.min.y + self.track_area_bottom(),
+        )
+    }
+
+    /// Strokes a line across `y` at `tick` (at the frame's render scroll);
+    /// skipped when its screen-x has scrolled into the left gutter or off
+    /// the right edge.
+    fn draw_lane_vline(&self, painter: &Painter, y: Rangef, tick: i32, stroke: Stroke) {
         let x = (tick as f32 * self.pixels_per_tick() + self.content_origin_x()
             - self.render_scroll_x())
         .round();
         if !self.content_x_on_screen(x) {
             return;
         }
-        let y_top = self.time_marker_base(rect, painter.pixels_per_point());
-        let y_bottom = rect.min.y + self.track_area_bottom();
-        painter.vline(x, y_top..=y_bottom, stroke);
+        painter.vline(x, y, stroke);
     }
 
     /// Paints a bold, neutral-toned accent across the **selected track's row

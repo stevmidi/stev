@@ -215,6 +215,12 @@ impl Automation {
         self.curves.iter().any(|curve| curve.reaches(tick))
     }
 
+    /// The tick of the last move of any parameter.
+    pub(crate) fn last_tick(&self) -> Option<i32> {
+        let last = |curve: &Curve| curve.moves.last().map(|&(tick, _)| tick);
+        self.curves.iter().filter_map(last).max()
+    }
+
     /// Runs `edit` on `param`'s moves, an empty list when it has none, and
     /// drops the curve when it leaves nothing.
     fn edit_moves(&mut self, param: PluginParam, edit: impl FnOnce(&mut Vec<AutomationMove>)) {
@@ -281,6 +287,16 @@ mod tests {
         assert_eq!(automation.in_force(CUTOFF, 499), Some((100, 0.25)));
         assert_eq!(automation.in_force(CUTOFF, 1_000_000), Some((500, 0.75)));
         assert_eq!(automation.in_force(DRIVE, 500), None);
+    }
+
+    #[test]
+    fn the_last_tick_is_the_furthest_of_every_parameter() {
+        assert_eq!(Automation::default().last_tick(), None);
+        let automation = Automation::from_saved([
+            (CUTOFF, vec![(0, 0.1), (900, 0.2)]),
+            (DRIVE, vec![(0, 0.1), (400, 0.2)]),
+        ]);
+        assert_eq!(automation.last_tick(), Some(900));
     }
 
     /// A hand-edited file can hold anything: it loads as a curve playback

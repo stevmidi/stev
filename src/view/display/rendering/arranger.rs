@@ -35,6 +35,12 @@ const THUMBNAIL_NOTE_LIFT: f32 = 0.3;
 /// (`030-ui-design.md` § Arranger Track Header). Eye-tuned.
 const TRACK_NAME_LIFT: f32 = 0.5;
 
+/// A track name's colour ([`TRACK_NAME_LIFT`]); the automation lane's knob
+/// name's too.
+pub(super) fn track_name_color() -> Color32 {
+    theme::fg_dim().lerp_to_gamma(theme::fg(), TRACK_NAME_LIFT)
+}
+
 impl Display {
     /// Paints the arranger lane fills, gutter, per-track header chrome and the
     /// groove seams between tracks. Called from `rendering/mod.rs` **before**
@@ -530,7 +536,7 @@ impl Display {
         };
         let format = TextFormat {
             font_id: FontId::proportional(TRACK_NAME_FONT_SIZE),
-            color: theme::fg_dim().lerp_to_gamma(theme::fg(), TRACK_NAME_LIFT),
+            color: track_name_color(),
             ..Default::default()
         };
         draw_truncated(

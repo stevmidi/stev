@@ -18,26 +18,40 @@ use super::*;
 pub(super) const REGION_BAND_H: f32 = 10.0;
 
 impl Display {
+    /// The lines of `tiers`' finest tier on screen in the active pane, left
+    /// to right: each one's tick and screen x.
+    pub(super) fn visible_grid_lines(&self, tiers: GridTiers) -> impl Iterator<Item = (i32, f32)> {
+        let scroll_x = self.render_scroll_x();
+        let content_x = self.content_origin_x();
+        let ppt = self.pixels_per_tick();
+        let step_ticks = tiers.snap_ticks;
+        let (first, count) = timeline_step_span(
+            scroll_x,
+            content_x,
+            self.content_w(),
+            ppt * step_ticks as f32,
+        );
+        let on_screen = content_x - 1.0..=self.content_right_x() + 1.0;
+        (first..first + count)
+            .map(move |i| {
+                let x = grid_line_x(i, step_ticks, ppt, content_x, scroll_x);
+                (i * step_ticks, x)
+            })
+            .filter(move |(_, x)| on_screen.contains(x))
+    }
+
     /// Paints the bar-number ruler into `rect`.
     pub(super) fn draw_timeline(&self, painter: &Painter, rect: Rect) {
         /// Ruler bar-tick width, and the arranger's in-lane bar-line width.
         const BAR_STROKE_W: f32 = 1.0;
-        let scroll_x = self.render_scroll_x();
-
         let sw = rect.width();
         let area_top = rect.min.y + self.timeline_top();
         let area_bottom = rect.min.y + self.track_area_bottom();
         let strip_bottom = area_top + Self::TIMELINE_H;
         let content_x = self.content_origin_x();
-        let content_right = self.content_right_x();
-        let ppt = self.pixels_per_tick();
         // Walk the finest visible tier; each line is styled by the coarsest
         // tier it sits on (`GridTiers::role_at`). See `grid.rs`.
         let tiers = self.grid_tiers();
-        let step_ticks = tiers.snap_ticks;
-        let pixels_per_step: f32 = ppt * step_ticks as f32;
-        let (first_visible, num_visible) =
-            timeline_step_span(scroll_x, content_x, self.content_w(), pixels_per_step);
 
         // The strip background covers the content area only — the corner to
         // the left of `content_x` belongs to the left-gutter panel in both
@@ -145,13 +159,7 @@ impl Display {
             0
         };
 
-        for i in first_visible..(first_visible + num_visible) {
-            let tick = i * step_ticks;
-            let x = grid_line_x(i, step_ticks, ppt, content_x, scroll_x);
-            if x < content_x - 1.0 || x > content_right + 1.0 {
-                continue;
-            }
-
+        for (tick, x) in self.visible_grid_lines(tiers) {
             // Each line: the in-lane line down into the clip area, then its
             // ruler tick hanging off the strip. The bar tick spans the full
             // region band (`REGION_BAND_H`) so its top meets the bar-number
@@ -371,7 +379,7 @@ impl Display {
 
     /// The header's baseline on screen: where the cursor triangle and range
     /// arrows stand (`draw_time_selection`) and the cursor line and the
-    /// playhead start (`draw_lane_vline`), so each line hangs from the
+    /// playhead start (`pane_lines_y`), so each line hangs from the
     /// triangle's foot. In the arranger the marker strip's floor, where the
     /// flags stand too; in the clip view, which has no marker strip, the
     /// timeline strip's bottom.

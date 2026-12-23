@@ -33,6 +33,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
   carries it along. The knob holds each value until the next move, wherever
   playback starts. Pitch bend, the mod wheel and the sustain pedal stay in the
   clip (`docs/730-track-automation.md`).
+- The automation lane: `⌥⌘A` (or View → Show or Hide Automation) shows a
+  strip under the arranger's tracks with the selected track's automation for
+  the knob last clicked in the knob panel, along the whole arrangement. Drag
+  in it to mark a stretch and press `Delete` to remove the moves there;
+  `⌘A` marks all of it.
 
 ### Changed
 

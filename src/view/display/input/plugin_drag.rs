@@ -37,8 +37,13 @@ impl Display {
         if self.pane_at(x, y) != Some(Pane::Arranger) {
             return None;
         }
-        // Above the first track (the strip, the performance lane) is none.
-        self.in_pane(Pane::Arranger, |display| display.track_idx_at(y))
+        // Above the first track (the strip, the performance lane) is none,
+        // and so is the automation lane below the last.
+        self.in_pane(Pane::Arranger, |display| {
+            display
+                .track_idx_at(y)
+                .filter(|_| !display.is_mouse_on_automation_lane(x, y))
+        })
     }
 
     /// The drop: selects the track under the pointer (the cursor stays put)
