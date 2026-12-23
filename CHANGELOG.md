@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-23
+
 ### Added
 
 - Track automation: the knob turns `/` captures while playing now live on the
