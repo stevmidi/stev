@@ -17,6 +17,8 @@ use crate::view::display::clip_lane::LaneCurve;
 use crate::view::display::fields::track_rename::{TRACK_NAME_FONT_SIZE, track_number_label};
 use crate::view::display::knob_panel::LABEL_FONT_SIZE;
 
+use super::knob_panel::PLACEHOLDER_LABELS;
+
 /// The lane with no track selected (the performance lane is).
 const NO_TRACK_HINT: &str = "No track selected";
 /// The lane on a knob that drives nothing.
@@ -75,28 +77,24 @@ impl Display {
         if let Some((start, end)) = self.automation_span() {
             self.draw_lane_span(painter, content, start, end);
         }
-        match (self.automation_lane_hint(), curve) {
-            (Some(hint), _) => {
-                painter.text(
-                    content.center(),
-                    Align2::CENTER_CENTER,
-                    hint,
-                    FontId::proportional(LABEL_FONT_SIZE),
-                    theme::fg_dim(),
-                );
-            }
-            (None, Some((_, param))) => {
-                let (first, last) = self.lane_ticks(content);
-                let shown = moves_in_lane(moves, 0, first as i32, last as i32);
-                self.draw_lane_curve(
-                    painter,
-                    content,
-                    LaneCurve::Param(param),
-                    &shown,
-                    [f32::NEG_INFINITY, f32::INFINITY],
-                );
-            }
-            (None, None) => {}
+        if let Some(hint) = self.automation_lane_hint() {
+            painter.text(
+                content.center(),
+                Align2::CENTER_CENTER,
+                hint,
+                FontId::proportional(LABEL_FONT_SIZE),
+                theme::fg_dim(),
+            );
+        } else if let Some((_, param)) = curve {
+            let (first, last) = self.lane_ticks(content);
+            let shown = moves_in_lane(moves, 0, first as i32, last as i32);
+            self.draw_lane_curve(
+                painter,
+                content,
+                LaneCurve::Param(param),
+                &shown,
+                [f32::NEG_INFINITY, f32::INFINITY],
+            );
         }
         self.draw_cursor_line(painter, lane.y_range());
         self.draw_playhead(painter, lane.y_range());
@@ -168,10 +166,10 @@ impl Display {
         });
 
         let knob = self.render.automation_knob;
-        let knob_name = match self.knob_name(knob) {
-            Some(name) => name.to_owned(),
-            None => format!("Knob {}", knob + 1),
-        };
+        let knob_name = self
+            .knob_name(knob)
+            .unwrap_or(PLACEHOLDER_LABELS[knob])
+            .to_owned();
         draw_truncated(
             painter,
             pos2(name.min.x, name.center().y),

@@ -199,10 +199,7 @@ impl Display {
         if gesture.wheel_span_anchor.is_some() {
             return Some((ScrollingDrag::WheelSpan, true));
         }
-        if gesture
-            .automation_mark
-            .is_some_and(|mark| mark.anchor.is_some())
-        {
+        if gesture.automation_anchor().is_some() {
             return Some((ScrollingDrag::AutomationSpan, true));
         }
         None

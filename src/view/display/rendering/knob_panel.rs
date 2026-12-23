@@ -34,7 +34,7 @@ const FRAME_ARM: f32 = 0.2;
 /// the plugin.
 const ARMED_LABEL: &str = "Turn…";
 /// An unassigned knob's dim label, by knob (counted from 1).
-const PLACEHOLDER_LABELS: [&str; KNOB_COUNT] = [
+pub(super) const PLACEHOLDER_LABELS: [&str; KNOB_COUNT] = [
     "Knob 1", "Knob 2", "Knob 3", "Knob 4", "Knob 5", "Knob 6", "Knob 7", "Knob 8",
 ];
 /// How strongly an unassigned knob's dial and label are drawn, unless it is

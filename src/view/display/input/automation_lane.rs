@@ -14,7 +14,6 @@ use crate::core::input_event::{InputEvent, is_pane_focus_key};
 use crate::core::keymap::Action;
 use crate::models::knobs::PluginParam;
 
-use super::gestures::snapped_span;
 use super::*;
 
 /// A stretch marked in the automation lane, or a press about to mark one
@@ -136,13 +135,12 @@ impl Display {
     /// snapped tick under `x`, either way round; none while they meet. A
     /// no-op with no press held. Arranger only.
     pub(super) fn extend_automation_span(&mut self, x: f32) {
-        let Some(anchor) = self.gesture.automation_mark.and_then(|mark| mark.anchor) else {
+        let Some(anchor) = self.gesture.automation_anchor() else {
             return;
         };
-        let tick = self.snapped_tick_at(x);
-        let grid = self.pointer_grid_ticks();
+        let span = self.lane_span_to(anchor, x);
         if let Some(mark) = &mut self.gesture.automation_mark {
-            mark.span = snapped_span(anchor.min(tick), anchor.max(tick), grid);
+            mark.span = span;
         }
     }
 
@@ -172,10 +170,7 @@ impl Display {
     /// The lane's keys while it has the keyboard ([`automation_lane_key`]).
     /// Returns whether it consumed `event`.
     pub(super) fn handle_automation_lane_key(&mut self, event: &InputEvent) -> bool {
-        let Some((key, action)) = self.focus_key_press(event) else {
-            return false;
-        };
-        let InputEvent::KeyPressed { modifiers, .. } = *event else {
+        let Some((key, modifiers, action)) = self.focus_key_press(event) else {
             return false;
         };
         match automation_lane_key(key, modifiers, action, self.automation_span().is_some()) {

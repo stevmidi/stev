@@ -690,10 +690,18 @@ impl Display {
         );
     }
 
+    /// The active pane's cursor line and playhead, down its lanes
+    /// ([`pane_lines_y`](Self::pane_lines_y)).
+    pub(super) fn draw_pane_lines(&self, painter: &Painter, rect: Rect) {
+        let y = self.pane_lines_y(rect, painter.pixels_per_point());
+        self.draw_cursor_line(painter, y);
+        self.draw_playhead(painter, y);
+    }
+
     /// Where the active pane's cursor line and playhead run: down the lanes
     /// from the header's baseline (`time_marker_base`), so they hang from
     /// the cursor triangle's foot, to the pane's bottom.
-    pub(super) fn pane_lines_y(&self, rect: Rect, ppp: f32) -> Rangef {
+    fn pane_lines_y(&self, rect: Rect, ppp: f32) -> Rangef {
         Rangef::new(
             self.time_marker_base(rect, ppp),
             rect.min.y + self.track_area_bottom(),

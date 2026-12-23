@@ -82,7 +82,7 @@ impl Display {
     /// [`focus_key_press`](Self::focus_key_press)). Returns whether it
     /// consumed `event`.
     pub(super) fn handle_knob_panel_key(&mut self, knob: usize, event: &InputEvent) -> bool {
-        let Some((key, action)) = self.focus_key_press(event) else {
+        let Some((key, _, action)) = self.focus_key_press(event) else {
             return false;
         };
         match knob_panel_key(key, action) {

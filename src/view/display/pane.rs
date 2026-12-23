@@ -164,20 +164,25 @@ impl PaneRects {
         self.pane_at_y(pos.y)
     }
 
+    /// The bottom of the arranger's part of the lane area: the automation
+    /// lane's while it shows, which belongs to the arranger in time.
+    pub(super) fn arranger_bottom(self) -> Option<f32> {
+        self.automation.or(self.arranger).map(|rect| rect.max.y)
+    }
+
     /// The visible pane holding screen y `y`. A y in the gap between docked
     /// panes counts as the pane below, one in the automation lane as the
     /// arranger; outside every pane (the header, the
     /// status bar), `None`.
     pub(super) fn pane_at_y(self, y: f32) -> Option<Pane> {
-        let arranger_bottom = self.automation.or(self.arranger).map(|rect| rect.max.y);
-        if let (Some(arranger), Some(bottom)) = (self.arranger, arranger_bottom)
+        if let (Some(arranger), Some(bottom)) = (self.arranger, self.arranger_bottom())
             && y >= arranger.min.y
             && y < bottom
         {
             return Some(Pane::Arranger);
         }
         let clip = self.clip?;
-        let top = arranger_bottom.unwrap_or(clip.min.y);
+        let top = self.arranger_bottom().unwrap_or(clip.min.y);
         (y >= top && y <= clip.max.y).then_some(Pane::Clip)
     }
 }

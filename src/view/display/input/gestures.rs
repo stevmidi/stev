@@ -1444,10 +1444,7 @@ impl Display {
         // edges, so its line does too, wherever its drag wanders.
         let in_automation_lane = self.active_pane() == Pane::Arranger
             && (self.is_mouse_on_automation_lane(x, y)
-                || self
-                    .gesture
-                    .automation_mark
-                    .is_some_and(|mark| mark.anchor.is_some()));
+                || self.gesture.automation_anchor().is_some());
         self.gesture.hover_cursor = ((in_automation_lane || self.is_mouse_inside_pane(x, y))
             && !self.is_mouse_on_overview(x, y)
             && self.content_x_on_screen(x))

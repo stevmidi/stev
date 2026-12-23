@@ -1106,9 +1106,7 @@ impl Display {
         if let Some(geom) = &note_geom {
             self.draw_time_selection(painter, rect);
             self.draw_clip_view(painter, rect, geom);
-            let lines_y = self.pane_lines_y(rect, painter.pixels_per_point());
-            self.draw_cursor_line(painter, lines_y);
-            self.draw_playhead(painter, lines_y);
+            self.draw_pane_lines(painter, rect);
             return;
         }
 
@@ -1123,9 +1121,7 @@ impl Display {
         let lanes_painter = self.arranger_layout().lanes_painter(painter, rect);
         self.draw_time_selection_gaps(&lanes_painter, rect);
         self.draw_arranger_view(&lanes_painter, rect);
-        let lines_y = self.pane_lines_y(rect, painter.pixels_per_point());
-        self.draw_cursor_line(painter, lines_y);
-        self.draw_playhead(painter, lines_y);
+        self.draw_pane_lines(painter, rect);
         self.draw_selected_track_cursor(painter, rect);
     }
 
@@ -1158,7 +1154,7 @@ impl Display {
             return;
         };
         let offset = rect.min.to_vec2();
-        let arranger_bottom = panes.automation.unwrap_or(arranger).max.y;
+        let arranger_bottom = panes.arranger_bottom().unwrap_or(arranger.max.y);
         let split_y = ((arranger_bottom + clip.min.y) * 0.5).round() + offset.y;
         painter.hline(
             arranger.min.x + offset.x..=arranger.max.x + offset.x,
@@ -1533,7 +1529,7 @@ impl Display {
 
     /// The arranger track whose lane holds screen `y` — the header
     /// hit-tests' shared rule: arranger only, inside the lane viewport.
-    fn arranger_track_at(&self, y: f32) -> Option<usize> {
+    pub(in crate::view::display) fn arranger_track_at(&self, y: f32) -> Option<usize> {
         if self.active_pane() != Pane::Arranger {
             return None;
         }

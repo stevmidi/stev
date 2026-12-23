@@ -260,6 +260,13 @@ impl GestureState {
         self.note_drag.is_some() || self.velocity_drag.is_some()
     }
 
+    /// The tick an automation-lane press landed on while its button is held
+    /// (`AutomationMark::anchor`): `Some` exactly while a stretch is being
+    /// dragged.
+    pub(super) fn automation_anchor(&self) -> Option<i32> {
+        self.automation_mark?.anchor
+    }
+
     /// Whether a pointer drag that lands on the grid is live, the drags
     /// `⌘` takes off the grid (`710-grid-density-and-snap.md` decisions 11
     /// and 13): the marquees, a wheel-lane or automation span, a note, clip, window-edge,
@@ -270,9 +277,7 @@ impl GestureState {
         self.time_selection_anchor.is_some()
             || self.event_marquee_anchor.is_some()
             || self.wheel_span_anchor.is_some()
-            || self
-                .automation_mark
-                .is_some_and(|mark| mark.anchor.is_some())
+            || self.automation_anchor().is_some()
             || self.note_drag.is_some()
             || self.clip_resize_drag.is_some()
             || self.window_edge_drag.is_some()

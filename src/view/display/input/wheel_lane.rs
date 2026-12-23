@@ -134,15 +134,21 @@ impl Display {
     /// snapped tick under `x`, either way round; none while they meet. A
     /// no-op with no press. Clip pane only.
     pub(super) fn extend_wheel_span(&mut self, x: f32) {
-        let Some(anchor) = self.gesture.wheel_span_anchor else {
-            return;
-        };
+        if let Some(anchor) = self.gesture.wheel_span_anchor {
+            self.gesture.wheel_span = self.lane_span_to(anchor, x);
+        }
+    }
+
+    /// A lane drag's span from `anchor` to the snapped tick under `x`,
+    /// either way round, on the pointer's grid; none while they meet. The
+    /// wheel lane's and the automation lane's.
+    pub(super) fn lane_span_to(&self, anchor: i32, x: f32) -> Option<(i32, i32)> {
         let tick = self.snapped_tick_at(x);
-        self.gesture.wheel_span = snapped_span(
+        snapped_span(
             anchor.min(tick),
             anchor.max(tick),
             self.pointer_grid_ticks(),
-        );
+        )
     }
 
     /// Drops the wheel span and any drag marking one.
@@ -164,7 +170,10 @@ impl Display {
     /// else, and for what goes on past it — a clipboard chord, which first
     /// hands the keyboard back to the notes as a note command does, and Esc
     /// during an audio export, which goes on to cancel it.
-    pub(super) fn focus_key_press(&mut self, event: &InputEvent) -> Option<(Key, Option<Action>)> {
+    pub(super) fn focus_key_press(
+        &mut self,
+        event: &InputEvent,
+    ) -> Option<(Key, KeyModifiers, Option<Action>)> {
         match *event {
             InputEvent::KeyPressed { key, .. }
                 if key == Key::Escape && self.is_exporting_audio() =>
@@ -172,7 +181,7 @@ impl Display {
                 None
             }
             InputEvent::KeyPressed { key, modifiers } => {
-                Some((key, self.pressed_action(key, modifiers)))
+                Some((key, modifiers, self.pressed_action(key, modifiers)))
             }
             InputEvent::Copy { .. } | InputEvent::Cut { .. } | InputEvent::Paste { .. } => {
                 self.key_focus = KeyFocus::Pane;
@@ -214,7 +223,7 @@ impl Display {
     /// read through [`focus_key_press`](Self::focus_key_press)). Returns
     /// whether it consumed `event`.
     pub(super) fn handle_wheel_lane_key(&mut self, event: &InputEvent) -> bool {
-        let Some((key, action)) = self.focus_key_press(event) else {
+        let Some((key, _, action)) = self.focus_key_press(event) else {
             return false;
         };
         let has_span = self.gesture.wheel_span.is_some();
