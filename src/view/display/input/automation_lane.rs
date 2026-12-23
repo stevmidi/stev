@@ -9,6 +9,7 @@
 //! there ([`Action::leaves_automation_lane`]). The cursor stays where it is.
 
 use egui::{Key, pos2};
+use uuid::Uuid;
 
 use crate::core::input_event::{InputEvent, is_pane_focus_key};
 use crate::core::keymap::Action;
@@ -18,11 +19,16 @@ use super::*;
 
 /// A stretch marked in the automation lane, or a press about to mark one
 /// (`GestureState::automation_mark`). It belongs to one curve: a change of
-/// track or knob drops it (`Display::drop_stale_automation_mark`).
+/// track or knob drops it (`Display::drop_stale_automation_mark`), and so
+/// does another track coming to its position (an undo of a track's removal),
+/// so its `Delete` never lands on the wrong track.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(in crate::view::display) struct AutomationMark {
-    /// The track whose automation is marked.
+    /// The track whose automation is marked, by position.
     track_idx: usize,
+    /// That track's identity (`TrackLane::id`): a position can change
+    /// hands.
+    track_id: Uuid,
     /// The parameter whose curve is marked.
     param: PluginParam,
     /// The tick the press landed on, `Some` while the button is held.
@@ -30,6 +36,15 @@ pub(in crate::view::display) struct AutomationMark {
     /// The stretch, `(start, end)` in arrangement ticks, never empty.
     /// `None` until a drag marks one.
     pub(in crate::view::display) span: Option<(i32, i32)>,
+}
+
+impl AutomationMark {
+    /// Whether the mark is still on the lane's curve: the same track, by
+    /// position and identity (`track_id` the id at its position now), and
+    /// the same parameter.
+    fn is_on(&self, curve: Option<(usize, PluginParam)>, track_id: Option<Uuid>) -> bool {
+        curve == Some((self.track_idx, self.param)) && track_id == Some(self.track_id)
+    }
 }
 
 /// What a key does while the automation lane has the keyboard.
@@ -125,6 +140,7 @@ impl Display {
             .filter(|_| self.content_x_on_screen(x))
             .map(|(track_idx, param)| AutomationMark {
                 track_idx,
+                track_id: self.tracks[track_idx].id,
                 param,
                 anchor: Some(self.snapped_tick_at(x)),
                 span: None,
@@ -160,8 +176,9 @@ impl Display {
         };
         // `key_focus`, not `key_owner`: a press from the clip view marks before
         // the sequencer has moved the focus to the arranger.
+        let track_id = self.tracks.get(mark.track_idx).map(|track| track.id);
         if self.key_focus != KeyFocus::AutomationLane
-            || self.automation_lane_curve() != Some((mark.track_idx, mark.param))
+            || !mark.is_on(self.automation_lane_curve(), track_id)
         {
             self.gesture.automation_mark = None;
         }
@@ -218,6 +235,7 @@ impl Display {
                 let &(last, _) = self.tracks[track_idx].automation.moves(param).last()?;
                 Some(AutomationMark {
                     track_idx,
+                    track_id: self.tracks[track_idx].id,
                     param,
                     anchor: None,
                     span: Some((0, self.arranger_last_content_tick().max(last + 1))),
@@ -230,8 +248,11 @@ impl Display {
 mod tests {
     use egui::Key;
 
-    use super::{AutomationLaneKey, KeyModifiers, automation_lane_key};
+    use uuid::Uuid;
+
+    use super::{AutomationLaneKey, AutomationMark, KeyModifiers, automation_lane_key};
     use crate::core::keymap::Action;
+    use crate::models::knobs::test_param;
 
     const PLAIN: KeyModifiers = KeyModifiers {
         shift: false,
@@ -240,6 +261,26 @@ mod tests {
         ctrl: false,
     };
     const HAND_BACK: Option<AutomationLaneKey> = Some(AutomationLaneKey::Leave { consumed: false });
+
+    /// A stretch is dropped once its track's position holds another track
+    /// (an undo of a removal puts one back there), even on the same
+    /// parameter: its `Delete` would land on the wrong track.
+    #[test]
+    fn a_mark_is_tied_to_its_track_not_its_position() {
+        let (ours, theirs) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let param = test_param(7);
+        let mark = AutomationMark {
+            track_idx: 2,
+            track_id: ours,
+            param,
+            anchor: None,
+            span: Some((0, 960)),
+        };
+        assert!(mark.is_on(Some((2, param)), Some(ours)));
+        assert!(!mark.is_on(Some((2, param)), Some(theirs)));
+        assert!(!mark.is_on(Some((1, param)), Some(ours)));
+        assert!(!mark.is_on(None, Some(ours)));
+    }
 
     /// Delete is the lane's with a stretch or without one: it never falls
     /// through to the clips.

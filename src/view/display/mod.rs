@@ -117,7 +117,7 @@ use self::pane::{
 use self::project_dialog::{DialogButton, ProjectDialog};
 use self::project_state::ProjectViewState;
 use self::render_state::RenderState;
-use self::rendering::ARRANGER_LANE_SEAM_W;
+use self::rendering::{ARRANGER_LANE_SEAM_W, ARRANGER_MIN_LANE_H};
 use self::settings::SettingsModal;
 use self::settings::midi_tab::MidiTab;
 use self::status_message::StatusMessage;
@@ -487,6 +487,15 @@ impl Display {
     /// (`600-markers.md` decision 2). 20 while a seam closed it off from the
     /// ruler above too; 18 once that went (2026-11-27). Tune by eye.
     const MARKER_STRIP_H: f32 = 18.0;
+    /// What the arranger keeps above a shown automation lane: its strips
+    /// (the overview, the timeline, the markers, the performance lane) and
+    /// one track lane at its shortest. Short of it the lane isn't shown
+    /// (`pane_rects`).
+    const ARRANGER_ROOM_OVER_AUTOMATION: f32 = OVERVIEW_H
+        + Self::TIMELINE_H
+        + Self::MARKER_STRIP_H
+        + Self::PERFORMANCE_LANE_H
+        + ARRANGER_MIN_LANE_H;
 
     // --- Constructor ---
     #[allow(clippy::too_many_arguments)]
@@ -840,7 +849,9 @@ impl Display {
             self.lane_area_rect(),
             self.render.clip_panel.layout(),
             Self::KNOB_COLUMN_W,
-            self.render.automation_lane,
+            self.render
+                .automation_lane
+                .then_some(Self::ARRANGER_ROOM_OVER_AUTOMATION),
         )
     }
 

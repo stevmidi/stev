@@ -30,6 +30,7 @@ Nothing scrolls in time. Moving a clip, extending a marquee, or lengthening a cl
    | Clip view | Note resize | time |
    | Clip view | Window band handle (the lead clip's window in the timeline strip, `020` § Clip Edge Drag-Resize) | time |
    | Clip view | Wheel-lane span (`archive/380-wheel-lane.md`) | time |
+   | Arranger | Automation-lane stretch (`730`, added with its phase 3) | time |
 
 2. **The note marquee still doesn't scroll, on either axis.** The reason it was left out stands: the view sliding under a sweep whose notes audition is distracting, and it would select notes the user never saw. Ableton does the same.
 3. **Drags that aren't about a place don't scroll:** the velocity drag, the octave-legend zoom drag, the overview drag (it is a scroll itself), the track header's volume and pan bars, the tempo chip.
@@ -87,7 +88,7 @@ One phase.
 
 ### Docs and tests the build owes
 
-- `020`: the note move's "Past the edge" bullet and the clip band, marquee, clip edge, window band and wheel span bullets.
+- `020`: the note move's "Past the edge" bullet and the clip band, marquee, clip edge, window band and wheel span bullets, and the automation lane's focus bullet.
 - `030`: § Piano Roll and § Arranger Navigation (the edge scroll).
 - `580`: the "No autoscroll" bullet replaced by a pointer to this doc.
 - `CHANGELOG.md` under `[Unreleased]`.

@@ -216,6 +216,27 @@ impl ArrangerLayout {
         self.lane_top(self.track_count)
     }
 
+    /// The track whose lane holds screen `y`, clamped to the last at the
+    /// bottom (float division can round the last lane's y range short by a
+    /// hair); `None` above the viewport (the timeline strip, the
+    /// performance lane, a lane scrolled up under them).
+    pub(super) fn track_at(&self, y: f32) -> Option<usize> {
+        if y < self.lanes_top {
+            return None;
+        }
+        let idx = ((y - self.tracks_top()) / self.lane_h) as usize;
+        Some(idx.min(self.track_count - 1))
+    }
+
+    /// [`track_at`](Self::track_at) inside the viewport only: `None` below
+    /// it too, where a lane scrolled down runs on under the automation lane
+    /// (`730-track-automation.md` decision 31). The bottom is the viewport's,
+    /// never the last lane's, so its last pixel row still hits.
+    pub(super) fn track_in_viewport_at(&self, y: f32) -> Option<usize> {
+        let (_, bottom) = self.lanes_y_span();
+        self.track_at(y).filter(|_| y < bottom)
+    }
+
     /// The lane viewport's top and bottom screen y: the band whose edges
     /// the drag auto-scroll watches (`input/edge_scroll.rs`).
     pub(super) fn lanes_y_span(&self) -> (f32, f32) {
@@ -1259,13 +1280,7 @@ impl Display {
     /// bottom edge rather than returning `None` there, since float division
     /// can round the last lane's y range short by a hair.
     pub(super) fn track_idx_at(&self, y: f32) -> Option<usize> {
-        let layout = self.arranger_layout();
-        if y < layout.lanes_top {
-            return None;
-        }
-
-        let idx = ((y - layout.tracks_top()) / layout.lane_h) as usize;
-        Some(idx.min(layout.track_count - 1))
+        self.arranger_layout().track_at(y)
     }
 
     /// True when `y` falls within the reserved performance lane row, above
@@ -1533,9 +1548,7 @@ impl Display {
         if self.active_pane() != Pane::Arranger {
             return None;
         }
-        // A lane can run on below the viewport, under the automation lane.
-        let (_, bottom) = self.arranger_layout().lanes_y_span();
-        self.track_idx_at(y).filter(|_| y < bottom)
+        self.arranger_layout().track_in_viewport_at(y)
     }
 
     /// The note row under screen `y`, `None` outside the note area (above
@@ -2307,6 +2320,32 @@ mod tests {
             add_row_h: ADD_TRACK_ROW_H,
         };
         assert_eq!(layout.lanes_y_span(), (50.0, 450.0));
+    }
+
+    /// The headers' hit test ends at the viewport's bottom, under which the
+    /// automation lane sits over lanes scrolled down: its last pixel row
+    /// still hits the track there, a y past it none, as `track_at` would.
+    #[test]
+    fn a_header_hit_stops_at_the_bottom_of_the_viewport() {
+        let layout = ArrangerLayout {
+            markers_top: 4.0,
+            markers_h: 16.0,
+            performance_lane_top: 20.0,
+            performance_lane_h: 30.0,
+            lanes_top: 50.0,
+            viewport_h: 400.0,
+            scroll_y: 0.0,
+            max_scroll_y: 600.0,
+            lane_h: 80.0,
+            track_count: 12,
+            add_row_h: ADD_TRACK_ROW_H,
+        };
+        assert_eq!(layout.track_in_viewport_at(49.9), None);
+        assert_eq!(layout.track_in_viewport_at(50.0), Some(0));
+        // Lane 5 runs 370..450, the viewport's last row is 449.x.
+        assert_eq!(layout.track_in_viewport_at(449.9), Some(4));
+        assert_eq!(layout.track_in_viewport_at(450.0), None);
+        assert_eq!(layout.track_at(450.0), Some(5));
     }
 
     #[test]

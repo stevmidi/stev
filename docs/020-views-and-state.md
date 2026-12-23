@@ -214,7 +214,7 @@ Every range-scoped key below reads `self.gesture.time_selection`, but they split
 
 `720-drag-autoscroll.md`, built 2026-12-18; the mechanics are in `030` § Arranger Navigation.
 
-- **Every drag that places something in time scrolls in time**: in the arranger the clip band move (`⌥` copy included), the mouse marquee, a clip edge, the loop band (edge or body) and a marker flag; in the clip view a note move or resize, a window band handle and a wheel-lane span. The clip band move, the arranger marquee and the note move also scroll across tracks or pitches.
+- **Every drag that places something in time scrolls in time**: in the arranger the clip band move (`⌥` copy included), the mouse marquee, a clip edge, the loop band (edge or body), a marker flag and an automation-lane stretch; in the clip view a note move or resize, a window band handle and a wheel-lane span. The clip band move, the arranger marquee and the note move also scroll across tracks or pitches.
 - **Not the event marquee**, on either axis (§ Event Marquee Selection), nor the drags that aren't about a place: velocity, the octave legend, the overview, the mix bars, the tempo chip. A keyboard clip move (`⌘←`/`⌘→`) has no pointer and doesn't scroll.
 - **A zone just inside each edge** starts it, on all four edges of both panes; a drag pressed inside a zone doesn't scroll toward that edge until the pointer has left the zone once (only past the edge counts until then).
 - **The dragged thing follows the edge**: each scrolled frame re-applies the drag at the pointer held to the visible content, through the same `extend_*` a pointer move takes, so it snaps as usual and sends what a move sends.
