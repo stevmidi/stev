@@ -12,9 +12,13 @@ use super::Sequencer;
 
 impl Sequencer {
     /// The clips whose start lies in the section holding `tick`, on every
-    /// track, with their track's index (decision 6).
-    pub(crate) fn clips_in_section(&self, tick: i32) -> impl Iterator<Item = (usize, &Clip)> {
-        let map = self.tempo_map();
+    /// track, with their track's index (decision 6), with the sections of
+    /// `map`: the sequencer's own, or one being planned.
+    pub(crate) fn clips_in_section(
+        &self,
+        map: &TempoMap,
+        tick: i32,
+    ) -> impl Iterator<Item = (usize, &Clip)> {
         let start = map.section_start(tick);
         let end = map.section_end(tick);
         self.tracks()
@@ -29,56 +33,105 @@ impl Sequencer {
     /// The only clip of the section holding `tick`, with its track's index;
     /// `None` with none or more than one.
     pub(crate) fn section_sole_clip(&self, tick: i32) -> Option<(usize, &Clip)> {
-        let mut clips = self.clips_in_section(tick);
+        self.sole_clip_in(self.tempo_map(), tick)
+    }
+
+    /// [`section_sole_clip`](Self::section_sole_clip) with `map`'s sections.
+    fn sole_clip_in(&self, map: &TempoMap, tick: i32) -> Option<(usize, &Clip)> {
+        let mut clips = self.clips_in_section(map, tick);
         let only = clips.next()?;
         clips.next().is_none().then_some(only)
     }
 
-    /// Whether the section holding `tick` has no clip.
-    pub(crate) fn is_section_empty(&self, tick: i32) -> bool {
-        self.clips_in_section(tick).next().is_none()
+    /// Whether the section of `map` holding `tick` has no clip.
+    pub(crate) fn is_section_empty(&self, map: &TempoMap, tick: i32) -> bool {
+        self.clips_in_section(map, tick).next().is_none()
     }
 
-    /// The tempo map a stopped take starting at `start` leaves: the take
-    /// starts a tempo section of its own, so it is its section's only clip
-    /// and gets everything a project's first clip does (`740-tempo-sections.md`
-    /// decision 13). A section marker goes on the bar line at or before
-    /// `start` (none on bar 1), at the tempo already there; if a clip in the
-    /// old section starts after the take, a second marker on the bar line at
-    /// or before that clip keeps the old tempo for it. Neither changes what
-    /// is heard until the take's tempo is set.
-    ///
-    /// `None` when there is nothing to place, the take already being the
-    /// only clip of its section, and when the take can't have a section of
-    /// its own: another clip starts in its bar, at or before `start`, or the
-    /// next one starts in the same bar.
+    /// The tempo map a stopped take starting at `start` leaves, `None` when
+    /// it is the one there is: the take's own section placed
+    /// ([`place_take_section`](Self::place_take_section)), and the finished
+    /// ones around it folded
+    /// ([`fold_finished_sections`](Self::fold_finished_sections)). Nothing
+    /// sounds different for either (`740-tempo-sections.md` decisions 13 and
+    /// 14).
     pub(crate) fn take_section_map(&self, start: i32) -> Option<TempoMap> {
-        let others: Vec<i32> = self
-            .clips_in_section(start)
-            .map(|(_, clip)| clip.start_tick())
-            .collect();
-        if others.is_empty() {
-            return None;
+        let mut map = self.tempo_map().clone();
+        self.place_take_section(&mut map, start);
+        self.fold_finished_sections(&mut map, start);
+        (map != *self.tempo_map()).then_some(map)
+    }
+
+    /// Starts a tempo section in `map` for a stopped take at `start`, so the
+    /// take is its section's only clip and gets everything a project's first
+    /// clip does (decision 13). A section marker goes on the bar line at or
+    /// before `start` (none on bar 1), at the tempo already there; if a clip
+    /// in the old section starts after the take, a second marker on the bar
+    /// line at or before that clip keeps the old tempo for it. Neither
+    /// changes what is heard until the take's tempo is set.
+    ///
+    /// Places nothing when the take is already the only clip of its section,
+    /// nor when it can't have a section of its own: another clip on any
+    /// track plays between its bar line and `start` (one running on past the
+    /// marker would play across two tempos once the take is fitted), or the
+    /// next one starts in the same bar.
+    fn place_take_section(&self, map: &mut TempoMap, start: i32) {
+        if self.is_section_empty(map, start) {
+            return;
         }
         let meter = self.meter();
         let bar = meter.bar_line_at_or_before(start).max(0);
-        if others.iter().any(|&other| other >= bar && other <= start) {
-            return None;
-        }
-        let restore = others
+        let shared = self
+            .tracks()
             .iter()
-            .filter(|&&other| other > start)
-            .min()
-            .map(|&next| meter.bar_line_at_or_before(next));
-        if restore.is_some_and(|restore| restore <= bar) {
-            return None;
+            .flat_map(|track| track.clips())
+            .any(|clip| clip.start_tick() <= start && clip.end_tick() > bar);
+        if shared {
+            return;
         }
-        let mut map = self.tempo_map().clone();
+        let restore = self
+            .clips_in_section(map, start)
+            .map(|(_, clip)| clip.start_tick())
+            .filter(|&other| other > start)
+            .min()
+            .map(|next| meter.bar_line_at_or_before(next));
+        if restore.is_some_and(|restore| restore <= bar) {
+            return;
+        }
         if let Some(restore) = restore {
             map.add_change(restore);
         }
         map.add_change(bar);
-        Some(map)
+    }
+
+    /// Folds each finished section of `map` that repeats the tempo before it
+    /// into the section before (decision 14): its only clip is whole bars
+    /// (`Clip::is_whole_bars`), so Enter has nothing left to fit and the
+    /// section has done its job. Kept: a section whose neighbour before has
+    /// an only clip still to be fitted, which would stop being an only clip,
+    /// and the markers at both ends of the section holding `take`, where the
+    /// take about to land is shaped.
+    fn fold_finished_sections(&self, map: &mut TempoMap, take: i32) {
+        let meter = self.meter();
+        let own = (map.section_start(take), map.section_end(take));
+        for change in map.changes().to_vec() {
+            let before = change.tick - 1;
+            if change.tick == own.0
+                || Some(change.tick) == own.1
+                || map.tempo_at(before) != change.tempo_us
+            {
+                continue;
+            }
+            let finished = self
+                .sole_clip_in(map, change.tick)
+                .is_some_and(|(_, clip)| clip.is_whole_bars(meter));
+            let unfitted_before = self
+                .sole_clip_in(map, before)
+                .is_some_and(|(_, clip)| !clip.is_whole_bars(meter));
+            if finished && !unfitted_before {
+                map.remove_change(change.tick);
+            }
+        }
     }
 
     /// Whether `clip` is the only clip of its section: the section's tempo
@@ -106,15 +159,24 @@ mod tests {
         let late = clip_at(4 * BAR, BAR);
         sequencer.tracks_mut()[0].add_clip(&late);
 
-        assert_eq!(sequencer.clips_in_section(0).count(), 3, "one section");
+        assert_eq!(
+            sequencer.clips_in_section(sequencer.tempo_map(), 0).count(),
+            3,
+            "one section"
+        );
         assert!(sequencer.section_sole_clip(0).is_none());
 
         set_sections(&mut sequencer, &[(4 * BAR, 600_000)]);
-        assert_eq!(sequencer.clips_in_section(BAR).count(), 2);
+        assert_eq!(
+            sequencer
+                .clips_in_section(sequencer.tempo_map(), BAR)
+                .count(),
+            2
+        );
         let (track, only) = sequencer.section_sole_clip(5 * BAR).unwrap();
         assert_eq!((track, only.id()), (0, late.id()));
         assert!(sequencer.is_alone_in_its_section(&late));
-        assert!(!sequencer.is_section_empty(4 * BAR));
+        assert!(!sequencer.is_section_empty(sequencer.tempo_map(), 4 * BAR));
     }
 
     /// A take after every other clip gets one marker on its bar; between
@@ -138,5 +200,83 @@ mod tests {
         assert_eq!(sequencer.take_section_map(10 * BAR + 200), None, "its bar");
         sequencer.tracks_mut()[2].add_clip(&clip_at(4 * BAR, BAR));
         assert_eq!(sequencer.take_section_map(4 * BAR + 50), None, "its bar");
+    }
+
+    /// A clip on another track that runs over the take's bar line shares its
+    /// section: a marker there would leave that clip playing across two
+    /// tempos once the take is fitted. One ending on the bar line doesn't.
+    #[test]
+    fn a_stopped_take_under_a_running_clip_starts_no_section() {
+        let mut sequencer = test_sequencer();
+        sequencer.tracks_mut()[1].add_clip(&clip_at(2 * BAR, 5 * BAR));
+        assert_eq!(sequencer.take_section_map(4 * BAR), None);
+        assert_eq!(sequencer.take_section_map(6 * BAR + 50), None);
+        assert!(sequencer.take_section_map(7 * BAR).is_some());
+    }
+
+    /// A run of whole-bar takes at one tempo ends up as one section, but
+    /// for the newest take's (decision 14).
+    #[test]
+    fn finished_sections_at_the_same_tempo_fold_into_the_one_before() {
+        let mut sequencer = test_sequencer();
+        let tempo = sequencer.tempo_map().first();
+        for start in [0, 4 * BAR, 8 * BAR] {
+            sequencer.tracks_mut()[0].add_clip(&clip_at(start, 2 * BAR));
+        }
+        set_sections(&mut sequencer, &[(4 * BAR, tempo), (8 * BAR, tempo)]);
+        let after = sequencer.take_section_map(12 * BAR).unwrap();
+        assert_eq!(sections_of(&after), [(12 * BAR, tempo)]);
+    }
+
+    /// Another tempo, a take still to be fitted and an empty section each
+    /// keep their marker, and so does a finished section after an unfitted
+    /// only clip, which has to stay one.
+    #[test]
+    fn a_section_still_needed_is_not_folded() {
+        let mut sequencer = test_sequencer();
+        let tempo = sequencer.tempo_map().first();
+        for (start, length) in [
+            (0, 2 * BAR),
+            (4 * BAR, 2 * BAR + 100),
+            (8 * BAR, 2 * BAR),
+            (12 * BAR, 2 * BAR),
+        ] {
+            sequencer.tracks_mut()[0].add_clip(&clip_at(start, length));
+        }
+        let kept = [
+            (4 * BAR, tempo),
+            (8 * BAR, tempo),
+            (12 * BAR, tempo + 1000),
+            (16 * BAR, tempo + 1000),
+        ];
+        set_sections(&mut sequencer, &kept);
+        // The take lands in the empty section already there.
+        assert_eq!(sequencer.take_section_map(20 * BAR), None);
+        // Past an empty section it isn't in, which stays too.
+        set_sections(&mut sequencer, &[(16 * BAR, tempo), (20 * BAR, tempo)]);
+        assert_eq!(sequencer.take_section_map(20 * BAR), None);
+    }
+
+    /// The markers around the take stay, so it is still alone between them,
+    /// and a take that shares its section doesn't become exact by a fold.
+    #[test]
+    fn a_fold_leaves_the_takes_own_section_alone() {
+        let mut sequencer = test_sequencer();
+        let tempo = sequencer.tempo_map().first();
+        for start in [0, 2 * BAR, 8 * BAR] {
+            sequencer.tracks_mut()[0].add_clip(&clip_at(start, 2 * BAR));
+        }
+        set_sections(&mut sequencer, &[(2 * BAR, tempo)]);
+        let after = sequencer.take_section_map(5 * BAR).unwrap();
+        assert_eq!(sections_of(&after), [(5 * BAR, tempo), (8 * BAR, tempo)]);
+        assert!(sequencer.is_section_empty(&after, 5 * BAR));
+
+        set_sections(&mut sequencer, &[(2 * BAR, tempo), (8 * BAR, tempo)]);
+        let shared = sequencer.take_section_map(9 * BAR);
+        assert_eq!(
+            shared.as_ref().map(sections_of),
+            Some(vec![(8 * BAR, tempo)])
+        );
+        assert!(!sequencer.is_section_empty(&shared.unwrap(), 9 * BAR));
     }
 }

@@ -38,6 +38,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
   tempo section of its own, so it gets everything a project's first clip
   does: its exact length, the loop over it, and Enter fitting its tempo. The
   clips after it keep theirs. One undo takes the take and its section back.
+  Once a take is whole bars at the same tempo as the section before it, the
+  next stopped take folds its section into that one.
 
 ### Changed
 

@@ -188,6 +188,13 @@ impl Clip {
         }
     }
 
+    /// Whether the window is a whole number of bars of `meter` from a bar line
+    /// in event space: nothing left for Enter's tempo fit to do.
+    pub(crate) fn is_whole_bars(&self, meter: Meter) -> bool {
+        let bar = meter.bar_ticks();
+        self.region_length() % bar == 0 && self.region.start() % bar == 0
+    }
+
     /// Discards events before `cutoff_tick` **without** rebasing the survivors —
     /// their ticks keep their absolute values. Prunes the offs thereby
     /// orphaned. Used to drop stale history from a running capture.
@@ -456,6 +463,15 @@ mod tests {
         assert_eq!(clip.cursor_tick(), 1100);
         // Same phase inside the region, so the same thing plays.
         assert_eq!(clip.phase_from_event_tick(1200), 100);
+    }
+
+    #[test]
+    fn whole_bars_need_the_length_and_the_start() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let whole = |start, end| clip_with_region(start, end).is_whole_bars(Meter::FOUR_FOUR);
+        assert!(whole(bar, bar * 3));
+        assert!(!whole(bar, bar * 3 + 100), "the length");
+        assert!(!whole(100, bar + 100), "the start");
     }
 
     #[test]

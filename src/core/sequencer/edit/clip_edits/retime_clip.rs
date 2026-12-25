@@ -141,9 +141,7 @@ impl RetimeClipEdit {
         let Some((track_idx, clip)) = sequencer.section_sole_clip(sequencer.live_tick()) else {
             return Ok(None);
         };
-        let meter = sequencer.meter();
-        let bar = meter.bar_ticks();
-        if clip.region_length() % bar == 0 && clip.region().start() % bar == 0 {
+        if clip.is_whole_bars(sequencer.meter()) {
             return Ok(None);
         }
 
@@ -152,8 +150,9 @@ impl RetimeClipEdit {
 
     /// Stretches the selected clip `direction` bars longer/shorter (`⌥=`/`⌥-`).
     /// `Ok(None)` without a selected clip, or when it is one bar and can't
-    /// shrink; refused when it is the project's only clip and the tempo
-    /// that keeps its wall-clock length is outside the app's range.
+    /// shrink; refused when it is its section's only clip and the tempo that
+    /// keeps its wall-clock length is outside the app's range, or it would
+    /// run past the next section marker.
     pub(crate) fn rescale_selected(
         sequencer: &Sequencer,
         direction: i32,

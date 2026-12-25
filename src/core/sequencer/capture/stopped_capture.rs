@@ -35,9 +35,10 @@ impl Sequencer {
     /// at the cursor.
     ///
     /// Returned with its track's index and, when the take starts a tempo
-    /// section of its own, the tempo map it was framed on, for the commit to
-    /// put in ([`take_section_map`](Self::take_section_map)); a marquee's
-    /// take never does.
+    /// section of its own or folds finished ones, the tempo map it was framed
+    /// on, for the commit to put in
+    /// ([`take_section_map`](Self::take_section_map)); a marquee's take never
+    /// does either.
     ///
     /// `marquee` is the arranger marquee's tick span `[start, end)`, when it
     /// frames the capture (`archive/470-marquee-capture.md` decision 4): a length
@@ -146,8 +147,8 @@ impl Sequencer {
     /// away what the user sets by ear. Every later clip is nearest whole bars
     /// from the detected start. Neither goes past the next clip or the next
     /// section marker: floored to the bars that fit there, or the bare gap
-    /// when not even one bar does. `section_map` is the map with the take's
-    /// own section, when it starts one: it is then its section's first clip.
+    /// when not even one bar does. `section_map` is the map the take
+    /// leaves, when it isn't the one there is.
     ///
     /// When the room cuts it to whole bars, the start moves up by the fewest
     /// whole bars that bring the last note-off into the window, so the notes
@@ -159,14 +160,13 @@ impl Sequencer {
         let bar = self.meter().bar_ticks();
         let start = clip.region().start();
         let raw = clip.region_length();
-        let rounded = if section_map.is_some() || self.is_section_empty(clip.start_tick()) {
+        let map = section_map.unwrap_or(self.tempo_map());
+        let rounded = if self.is_section_empty(map, clip.start_tick()) {
             raw
         } else {
             time::snap_to_grid(raw, bar).max(bar)
         };
-        let section_end = section_map
-            .unwrap_or(self.tempo_map())
-            .section_end(clip.start_tick());
+        let section_end = map.section_end(clip.start_tick());
         let fitted = self.fit_length_to_room(clip.start_tick(), rounded, section_end);
         if fitted == rounded {
             return (start, start + fitted);

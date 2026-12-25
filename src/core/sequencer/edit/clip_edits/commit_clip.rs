@@ -68,8 +68,9 @@ pub(crate) struct CommitClipEdit {
     /// What `,`/`.` can step the clip through.
     passes: Passes<PassGrid>,
     /// The tempo map before and after, when a stopped take starts a tempo
-    /// section of its own (`Sequencer::take_section_map`,
-    /// `740-tempo-sections.md` decision 13).
+    /// section of its own or folds finished ones
+    /// (`Sequencer::take_section_map`, `740-tempo-sections.md` decisions 13
+    /// and 14).
     sections: Option<(TempoMap, TempoMap)>,
 }
 

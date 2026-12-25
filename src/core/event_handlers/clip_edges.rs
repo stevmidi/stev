@@ -1,10 +1,11 @@
 //! `EventHandlers` workflows for moving one clip's edges through
 //! `ResizeClipEdit` — the arranger edge drag, the clip view's window band
 //! drag (`archive/290-framing-a-take.md`) and `[`/`]` in both views — and
-//! for fitting the tempo to the project's only clip with Enter
+//! for fitting the tempo to a section's only clip with Enter
 //! (`220-capture-without-pending-view.md`, `050-undo-redo.md`). An edit never
 //! moves the playhead, and moves the loop region in one case only: while the
-//! project has one clip, the loop is that clip (`loop_sole_clip_workflow`).
+//! edited clip is its section's only one (the project's, with no section
+//! markers), the loop is that clip (`loop_sole_clip_workflow`).
 
 use undo::Record;
 
@@ -141,9 +142,10 @@ impl EventHandlers {
 
     /// `⌥=`/`⌥-` (`SequencerCommand::RescaleSelectedClipTempo`): stretches the
     /// selected clip `direction` bars longer/shorter, retiming its notes and,
-    /// for the project's only clip, the tempo (`RetimeClipEdit`, undoable —
+    /// for its section's only clip, that section's tempo (`RetimeClipEdit`, undoable —
     /// the tempo with it). A no-op on a one-bar clip shrinking; refused in
-    /// the footer when the tempo would leave the app's range (issue #42).
+    /// the footer when the tempo would leave the app's range (issue #42) or
+    /// the clip would run past the next section marker.
     pub(super) fn rescale_selected_clip_workflow(
         &self,
         sequencer: &mut Sequencer,
@@ -191,7 +193,7 @@ impl EventHandlers {
     /// playing clip was re-seeked in place by the edit itself — at the same
     /// playhead for an edge edit, at the playhead moved with the notes for a
     /// retime of the only clip (`Sequencer::retime_clip_events`). The
-    /// project's only clip keeps the loop on it (`loop_sole_clip_workflow`),
+    /// section's only clip keeps the loop on it (`loop_sole_clip_workflow`),
     /// whose `SetRegion` also realigns the clock onto the playhead.
     pub(super) fn clip_resized_workflow(
         &self,

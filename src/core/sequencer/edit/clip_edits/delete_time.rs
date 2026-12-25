@@ -4,7 +4,9 @@
 //! or after `end` back left by the gap width to remove the gap it left behind.
 //! The markers go the same way: those inside are removed, the later ones
 //! pulled back (`600-markers.md` decision 9), and so does every track's
-//! automation (`730-track-automation.md` decision 19).
+//! automation (`730-track-automation.md` decision 19). The tempo section
+//! markers too, but for the one whose section runs on past the span: it
+//! moves to the cut (`740-tempo-sections.md` decision 10).
 
 use std::collections::HashSet;
 
@@ -496,18 +498,17 @@ mod tests {
         assert!(sequencer.markers().is_empty());
     }
 
-    /// A tempo section marker inside the deleted span goes and the later
-    /// ones move back; the undo puts them back (`740-tempo-sections.md`
-    /// decision 10).
+    /// A tempo section cut into starts at the cut and the later ones move
+    /// back; the undo puts them back (`740-tempo-sections.md` decision 10).
     #[test]
-    fn tempo_sections_inside_go_and_later_ones_move_back_until_undone() {
+    fn a_tempo_section_cut_into_starts_at_the_cut_until_undone() {
         let mut sequencer = test_sequencer();
         sequencer.tracks_mut()[0].add_clip(&clip_at(0, 3840));
         set_sections(&mut sequencer, &[(960, 400_000), (3840, 600_000)]);
 
         let mut edit = DeleteTimeEdit::from_time_range(&sequencer, 480, 1440).unwrap();
         edit.edit(&mut sequencer);
-        assert_eq!(sections(&sequencer), [(2880, 600_000)]);
+        assert_eq!(sections(&sequencer), [(480, 400_000), (2880, 600_000)]);
 
         edit.undo(&mut sequencer);
         assert_eq!(sections(&sequencer), [(960, 400_000), (3840, 600_000)]);

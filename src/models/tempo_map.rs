@@ -129,6 +129,12 @@ impl TempoMap {
         true
     }
 
+    /// Removes the section marker at `tick`, if one is there: its section
+    /// becomes part of the one before.
+    pub(crate) fn remove_change(&mut self, tick: i32) {
+        self.changes.retain(|change| change.tick != tick);
+    }
+
     /// Wall-clock nanoseconds from tick `from` to tick `to` (`from <= to`,
     /// else 0), each stretch at its section's tempo. Before tick 0 runs at
     /// the first tempo.
@@ -162,10 +168,18 @@ impl TempoMap {
         }
     }
 
-    /// Delete time over `[start, end)`: the section markers inside go, and
-    /// every one at or after `end` moves `end - start` earlier. A marker that
-    /// lands on another one's tick, or on tick 0, makes way for it.
+    /// Delete time over `[start, end)`: every section marker at or after
+    /// `end` moves `end - start` earlier, and those inside go, but for the
+    /// last one when its section runs on past `end`: it moves to the cut. One
+    /// that lands on tick 0 becomes the first section, its tempo the first
+    /// tempo. So what follows the cut always plays as it did.
     pub(crate) fn delete_time(&mut self, start: i32, end: i32) {
+        // The section playing at `end` starts there now, if it started inside.
+        if let Some(cut) = self.changes.iter_mut().rfind(|change| change.tick <= end)
+            && cut.tick >= start
+        {
+            cut.tick = end;
+        }
         self.changes
             .retain(|change| change.tick < start || change.tick >= end);
         for change in &mut self.changes {
@@ -173,8 +187,10 @@ impl TempoMap {
                 change.tick -= end - start;
             }
         }
+        if let Some(opening) = self.changes.iter().rfind(|change| change.tick <= 0) {
+            self.first = opening.tempo_us;
+        }
         self.changes.retain(|change| change.tick > 0);
-        self.changes.dedup_by_key(|change| change.tick);
     }
 
     /// Duplicate time's copy: the section markers in `[start, end)` placed
@@ -267,6 +283,9 @@ mod tests {
         assert!(!map.add_change(4 * BAR), "one there already");
         assert!(!map.add_change(0), "the first section owns tick 0");
         assert_eq!(ticks(&map), [2 * BAR, 4 * BAR, 8 * BAR]);
+        map.remove_change(4 * BAR);
+        assert_eq!(ticks(&map), [2 * BAR, 8 * BAR]);
+        assert_eq!(map.tempo_at(4 * BAR), T120, "part of the one before");
     }
 
     #[test]
@@ -302,9 +321,38 @@ mod tests {
         map.delete_time(4 * BAR, 6 * BAR);
         assert_eq!(ticks(&map), [4 * BAR, 8 * BAR], "an insert undone");
         map.delete_time(3 * BAR, 5 * BAR);
-        assert_eq!(ticks(&map), [6 * BAR], "the one inside goes");
+        assert_eq!(
+            ticks(&map),
+            [3 * BAR, 6 * BAR],
+            "the one inside, at the cut"
+        );
+        assert_eq!(map.tempo_at(3 * BAR), T60);
         map.delete_time(0, 6 * BAR);
-        assert!(map.changes().is_empty(), "one reaching tick 0 makes way");
+        assert!(map.changes().is_empty(), "the first section has no marker");
+        assert_eq!(
+            map.first(),
+            750_000,
+            "one reaching tick 0 opens the project"
+        );
+    }
+
+    /// What follows a cut keeps its tempo; a section deleted whole goes.
+    #[test]
+    fn a_cut_keeps_only_the_section_running_on_past_it() {
+        let three = [(4 * BAR, T60), (6 * BAR, 750_000), (8 * BAR, 600_000)];
+
+        let mut cut = map(&three);
+        cut.delete_time(3 * BAR, 7 * BAR);
+        assert_eq!(cut, map(&[(3 * BAR, 750_000), (4 * BAR, 600_000)]));
+
+        let mut whole = map(&three);
+        whole.delete_time(4 * BAR, 8 * BAR);
+        assert_eq!(whole, map(&[(4 * BAR, 600_000)]));
+
+        let mut from_the_start = map(&three);
+        from_the_start.delete_time(0, 7 * BAR);
+        assert_eq!(from_the_start.first(), 750_000);
+        assert_eq!(ticks(&from_the_start), [BAR]);
     }
 
     #[test]

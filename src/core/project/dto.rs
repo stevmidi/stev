@@ -22,7 +22,11 @@ use serde::{Deserialize, Serialize};
 
 use super::format::{PROJECT_FORMAT, SAVED_BY, first_format};
 use crate::{
-    core::{config, sequencer::Sequencer, time::Meter},
+    core::{
+        config,
+        sequencer::Sequencer,
+        time::{Meter, clamp_tempo_us},
+    },
     metadata::clip_metadata::ClipMetadata,
     models::{
         automation::{Automation, AutomationMove},
@@ -461,13 +465,14 @@ impl TempoChangeData {
     }
 
     /// The tempo map a saved first tempo and list mean, held to its rules
-    /// (`TempoMap::from_saved`).
+    /// (`TempoMap::from_saved`), each section's tempo to the app's range: a
+    /// file with a 0 in it would stop the clock there.
     fn map_of(first: i32, list: Vec<TempoChangeData>) -> TempoMap {
         TempoMap::from_saved(
             first,
             list.into_iter().map(|data| TempoChange {
                 tick: data.tick,
-                tempo_us: data.tempo_us,
+                tempo_us: clamp_tempo_us(data.tempo_us),
             }),
         )
     }
@@ -766,6 +771,18 @@ mod tests {
         let track = data.tracks[0].clone();
         data.tracks = vec![track; count];
         data
+    }
+
+    /// A section tempo no Stev writes is held to the app's range on load.
+    #[test]
+    fn a_section_tempo_out_of_range_is_clamped() {
+        let list = [0, 1_000_000_000].map(|tempo_us| TempoChangeData {
+            tick: 1920 + tempo_us.min(1920),
+            tempo_us,
+        });
+        let map = TempoChangeData::map_of(config::TEMPO_US_DEFAULT, list.to_vec());
+        let tempos: Vec<i32> = map.changes().iter().map(|change| change.tempo_us).collect();
+        assert_eq!(tempos, [clamp_tempo_us(0), clamp_tempo_us(i32::MAX)]);
     }
 
     /// A template keeps the instruments and their mix, and drops the
