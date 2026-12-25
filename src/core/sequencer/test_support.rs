@@ -129,7 +129,6 @@ pub(crate) fn track_colors(sequencer: &Sequencer) -> Vec<usize> {
     sequencer.tracks().iter().map(Track::color_slot).collect()
 }
 
-/// An empty clip spanning `[start_tick, start_tick + length)`.
 /// Puts tempo section markers `(tick, tempo_us)` on `sequencer`, its first
 /// tempo kept (`740-tempo-sections.md`).
 pub(crate) fn set_sections(sequencer: &mut Sequencer, sections: &[(i32, i32)]) {
@@ -144,14 +143,18 @@ pub(crate) fn set_sections(sequencer: &mut Sequencer, sections: &[(i32, i32)]) {
 
 /// `sequencer`'s tempo section markers, as `(tick, tempo_us)`.
 pub(crate) fn sections(sequencer: &Sequencer) -> Vec<(i32, i32)> {
-    sequencer
-        .tempo_map()
-        .changes()
+    sections_of(sequencer.tempo_map())
+}
+
+/// `map`'s section markers, as `(tick, tempo_us)`.
+pub(crate) fn sections_of(map: &TempoMap) -> Vec<(i32, i32)> {
+    map.changes()
         .iter()
         .map(|change| (change.tick, change.tempo_us))
         .collect()
 }
 
+/// An empty clip spanning `[start_tick, start_tick + length)`.
 pub(crate) fn clip_at(start_tick: i32, length: i32) -> Clip {
     let mut clip = Clip::new();
     clip.set_start_tick(start_tick);

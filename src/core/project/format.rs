@@ -190,7 +190,10 @@ mod tests {
         AutomationData, ClipData, EventData, KeyLengthData, KnobData, MarkerData, MeterData,
         TempoChangeData, TrackData, TrackOutputData,
     };
-    use crate::core::sequencer::{Sequencer, test_support::test_sequencer};
+    use crate::core::sequencer::{
+        Sequencer,
+        test_support::{sections, test_sequencer},
+    };
     use crate::core::time::Meter;
     use crate::models::automation::AutomationMove;
     use crate::models::performance_lane::KeyLength;
@@ -467,15 +470,9 @@ mod tests {
                 );
                 assert_eq!(sequencer.markers().as_slice().len(), 2, "{name}");
                 // Format 4 added a tempo section two bars of 7/8 in.
-                let sections: &[(i32, i32)] = if format >= 4 { &[(6720, 450_000)] } else { &[] };
-                let map = sequencer.tempo_map();
-                assert_eq!(map.first(), 600_000, "{name}");
-                let saved: Vec<(i32, i32)> = map
-                    .changes()
-                    .iter()
-                    .map(|change| (change.tick, change.tempo_us))
-                    .collect();
-                assert_eq!(saved, sections, "{name}");
+                let expected: &[(i32, i32)] = if format >= 4 { &[(6720, 450_000)] } else { &[] };
+                assert_eq!(sequencer.tempo_map().first(), 600_000, "{name}");
+                assert_eq!(sections(sequencer), expected, "{name}");
                 assert_eq!(state_of(sequencer, 0), CLAP_STATE, "{name}");
                 assert_eq!(state_of(sequencer, 1), VST3_STATE, "{name}");
                 assert!(

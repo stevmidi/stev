@@ -61,7 +61,8 @@ pub(crate) struct DeleteTimeEdit {
     markers_before: Option<Markers>,
     /// Likewise each track's automation.
     automation_before: Vec<Automation>,
-    /// Likewise the tempo map (`740-tempo-sections.md` decision 10).
+    /// Likewise the tempo map (`740-tempo-sections.md` decision 10); `None`
+    /// when no section marker moved.
     tempo_map_before: Option<TempoMap>,
 }
 
@@ -139,9 +140,7 @@ impl DeleteTimeEdit {
         self.automation_before =
             sequencer.edit_all_automation(|automation| automation.delete_time(start, end));
         let automation_moved = sequencer.automation_moved_from(&self.automation_before);
-        let tempo_map_before = sequencer.edit_tempo_map(|map| map.delete_time(start, end));
-        let sections_moved = *sequencer.tempo_map() != tempo_map_before;
-        self.tempo_map_before = Some(tempo_map_before);
+        self.tempo_map_before = sequencer.edit_tempo_map(|map| map.delete_time(start, end));
 
         if shifted.is_empty()
             && carve_added.is_empty()
@@ -149,7 +148,7 @@ impl DeleteTimeEdit {
             && carve_removed.is_empty()
             && !markers_moved
             && !automation_moved
-            && !sections_moved
+            && self.tempo_map_before.is_none()
         {
             return EditResult::NoOp;
         }

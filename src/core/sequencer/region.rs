@@ -305,21 +305,24 @@ impl Sequencer {
     }
 
     /// `length` fitted into the room a clip starting at `start_tick` on the
-    /// selected track has before the next clip: unchanged when it fits,
+    /// selected track has before the next clip and before `section_end`, the
+    /// next tempo section marker (a clip past it would play across two
+    /// tempos, `740-tempo-sections.md` decision 7): unchanged when it fits,
     /// otherwise floored to the whole bars that fit there, or the bare gap
     /// when not even one bar does. For the stopped capture commit.
-    pub(crate) fn fit_length_before_next_clip(&self, start_tick: i32, length: i32) -> i32 {
+    pub(crate) fn fit_length_to_room(
+        &self,
+        start_tick: i32,
+        length: i32,
+        section_end: Option<i32>,
+    ) -> i32 {
         let bar = self.meter().bar_ticks();
-        let Some(available) = self.room_before_next_clip(start_tick) else {
-            return length;
-        };
-        Self::fit_length_to_room(length, available, bar)
-    }
-
-    /// `length` held to `available` ticks of room: as it is when it fits,
-    /// else floored to the whole bars of `bar` ticks that do, or the bare
-    /// room when not even one bar does.
-    pub(crate) fn fit_length_to_room(length: i32, available: i32, bar: i32) -> i32 {
+        let available = self
+            .room_before_next_clip(start_tick)
+            .into_iter()
+            .chain(section_end.map(|end| end - start_tick))
+            .min()
+            .unwrap_or(length);
         if length <= available {
             length
         } else if available >= bar {

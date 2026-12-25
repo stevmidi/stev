@@ -2,11 +2,12 @@
 //! tempo fit to a section's only clip (`220-capture-without-pending-view.md`,
 //! `740-tempo-sections.md` decision 5) and `⌥=`/`⌥-`'s one-bar stretch
 //! (`010-keybindings.md`). While a section (the project, with no section
-//! markers) has one clip, that clip *is* its tempo reference: `[`/`]` shape its exact
-//! length by ear with the tempo left alone, Enter then makes that length a
-//! whole number of bars by changing the tempo rather than by rounding the
-//! edge, and `⌥=`/`⌥-` fix a bar count that came out wrong. Nothing about
-//! either is stored: each acts on what's there when the key is pressed.
+//! markers) has one clip, that clip *is* its tempo reference: `[`/`]` shape
+//! its exact length by ear with the tempo left alone, Enter then makes that
+//! length a whole number of bars by changing the tempo rather than by
+//! rounding the edge, and `⌥=`/`⌥-` fix a bar count that came out wrong.
+//! Nothing about either is stored: each acts on what's there when the key is
+//! pressed.
 //! Either is refused, with a footer line, when it would set a tempo the
 //! BPM chip couldn't (issue #42).
 

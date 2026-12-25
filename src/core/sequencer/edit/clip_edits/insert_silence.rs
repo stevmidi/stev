@@ -55,7 +55,8 @@ pub(crate) struct InsertSilenceEdit {
     /// Each track's automation as `edit()` found it, which `undo()` puts
     /// back.
     automation_before: Vec<Automation>,
-    /// Likewise the tempo map (`740-tempo-sections.md` decision 10).
+    /// Likewise the tempo map (`740-tempo-sections.md` decision 10); `None`
+    /// when no section marker moved.
     tempo_map_before: Option<TempoMap>,
 }
 
@@ -121,16 +122,15 @@ impl InsertSilenceEdit {
         self.automation_before =
             sequencer.edit_all_automation(|automation| automation.insert_time(insert_tick, amount));
         let automation_moved = sequencer.automation_moved_from(&self.automation_before);
-        let tempo_map_before = sequencer.edit_tempo_map(|map| map.insert_time(insert_tick, amount));
-        let sections_moved = *sequencer.tempo_map() != tempo_map_before;
-        self.tempo_map_before = Some(tempo_map_before);
+        self.tempo_map_before =
+            sequencer.edit_tempo_map(|map| map.insert_time(insert_tick, amount));
 
         if shifted.is_empty()
             && split_added.is_empty()
             && split_updated.is_empty()
             && !markers_moved
             && !automation_moved
-            && !sections_moved
+            && self.tempo_map_before.is_none()
         {
             return EditResult::NoOp;
         }

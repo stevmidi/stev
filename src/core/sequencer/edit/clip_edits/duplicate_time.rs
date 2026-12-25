@@ -55,8 +55,9 @@ use super::paste::PasteClipsEdit;
 /// tempo section markers move the same way, and Duplicate Time also copies
 /// those inside the span, so the copy keeps its tempo changes
 /// (`740-tempo-sections.md` decision 10); Paste Time copies none, as its
-/// clipboard holds clips alone. Nor is automation copied: the copy holds the value in force before it and waits to be
-/// ridden (`730-track-automation.md` decision 20).
+/// clipboard holds clips alone. Nor is automation copied: the copy holds the
+/// value in force before it and waits to be ridden
+/// (`730-track-automation.md` decision 20).
 ///
 /// The loop region is *moved* (not resized) if it starts at or after
 /// `region_from` — the duplicated span's start, or the cursor for a paste:
@@ -89,7 +90,9 @@ pub(crate) struct DuplicateTimeEdit {
     /// Duplicate Time's span start: the section markers in `[source,
     /// anchor)` are copied to the anchor on. `None` for Paste Time.
     source: Option<i32>,
-    /// The tempo map before the first `edit()`, which `undo()` puts back.
+    /// The tempo map before the span's section markers were copied, which
+    /// `undo()` puts back before `insert` undoes its own part. `None` when
+    /// none was.
     tempo_map_before: Option<TempoMap>,
 }
 
@@ -194,7 +197,6 @@ impl DuplicateTimeEdit {
         let mut shifted = Vec::new();
         let mut split_updated = Vec::new();
         let mut split_added = Vec::new();
-        let tempo_map_before = sequencer.tempo_map().clone();
 
         if let Some(insert) = self.insert.as_mut()
             && let EditResult::SilenceInserted {
@@ -215,9 +217,8 @@ impl DuplicateTimeEdit {
         if let Some(source) = self.source {
             let anchor = self.anchor;
             // The span's markers are where they were: the gap opened at its end.
-            sequencer.edit_tempo_map(|map| map.copy_span(source, anchor, anchor));
+            self.tempo_map_before = sequencer.edit_tempo_map(|map| map.copy_span(source, anchor));
         }
-        self.tempo_map_before = Some(tempo_map_before);
 
         if shifted.is_empty()
             && split_updated.is_empty()
@@ -264,6 +265,10 @@ impl DuplicateTimeEdit {
             sequencer.shift_region(-self.width);
         }
 
+        if let Some(map) = self.tempo_map_before.clone() {
+            sequencer.set_tempo_map(map);
+        }
+
         let mut unpasted = Vec::new();
 
         if let EditResult::ClipsUnpasted { unpasted: u, .. } = self.paste.undo(sequencer) {
@@ -285,9 +290,6 @@ impl DuplicateTimeEdit {
             shifted = s;
             split_updated = su;
             split_removed = sr;
-        }
-        if let Some(map) = self.tempo_map_before.clone() {
-            sequencer.set_tempo_map(map);
         }
 
         EditResult::TimeUnduplicated {

@@ -396,12 +396,13 @@ impl Sequencer {
     }
 
     /// Runs `edit` on the tempo map (the time edits carrying it), publishes
-    /// the live tempo, and returns the map as it was, for the undo.
-    pub(crate) fn edit_tempo_map(&mut self, edit: impl FnOnce(&mut TempoMap)) -> TempoMap {
+    /// the live tempo, and returns the map as it was, for the undo; `None`
+    /// when `edit` changed nothing.
+    pub(crate) fn edit_tempo_map(&mut self, edit: impl FnOnce(&mut TempoMap)) -> Option<TempoMap> {
         let before = self.tempo_map.clone();
         edit(&mut self.tempo_map);
         self.publish_tempo();
-        before
+        (self.tempo_map != before).then_some(before)
     }
 
     /// The tick the live tempo is read at: the playhead while running, the
@@ -509,7 +510,8 @@ impl Sequencer {
 
     // --- Project accessors ---
     /// The live tempo in µs per quarter note: the section at the cursor while
-    /// stopped, under the playhead while running ([`publish_tempo`](Self::publish_tempo)).
+    /// stopped, under the playhead while running
+    /// ([`publish_tempo`](Self::publish_tempo)).
     pub(crate) fn tempo_us(&self) -> i32 {
         self.tempo.load(Ordering::Relaxed)
     }

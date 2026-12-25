@@ -651,9 +651,10 @@ impl ProjectData {
     /// track count, meter and tempo), what describes a performance or a
     /// passing state reset — no clips, no automation, no markers
     /// (`600-markers.md` decision 10), no tempo sections, so one tempo, the
-    /// first section's (`740-tempo-sections.md` decision 12), no track muted, the default loop
-    /// region, the performance lane at a beat a key (it belongs to the piece,
-    /// `archive/510-performance-lane-keyboard.md` § Step 1b decision 5).
+    /// first section's (`740-tempo-sections.md` decision 12), no track muted,
+    /// the default loop region, the performance lane at a beat a key (it
+    /// belongs to the piece, `archive/510-performance-lane-keyboard.md`
+    /// § Step 1b decision 5).
     /// Applied when a template opens, so one holding clips (a project copied
     /// into the folder by hand) still opens empty, and when one is saved. See
     /// `archive/340-templates.md` decisions 5 and 6.
@@ -769,8 +770,7 @@ mod tests {
 
     /// A template keeps the instruments and their mix, and drops the
     /// performance: clips, markers, tempo sections, mutes, the loop region
-    /// and the lane's
-    /// key length and launch quantize.
+    /// and the lane's key length and launch quantize.
     #[test]
     fn a_template_keeps_the_setup_and_drops_the_performance() {
         let mut data = ProjectData {

@@ -53,15 +53,15 @@ impl Sequencer {
     /// its own: another clip starts in its bar, at or before `start`, or the
     /// next one starts in the same bar.
     pub(crate) fn take_section_map(&self, start: i32) -> Option<TempoMap> {
-        if self.is_section_empty(start) {
-            return None;
-        }
-        let meter = self.meter();
-        let bar = meter.bar_line_at_or_before(start).max(0);
         let others: Vec<i32> = self
             .clips_in_section(start)
             .map(|(_, clip)| clip.start_tick())
             .collect();
+        if others.is_empty() {
+            return None;
+        }
+        let meter = self.meter();
+        let bar = meter.bar_line_at_or_before(start).max(0);
         if others.iter().any(|&other| other >= bar && other <= start) {
             return None;
         }
@@ -91,9 +91,10 @@ impl Sequencer {
 
 #[cfg(test)]
 mod tests {
-    use crate::core::sequencer::test_support::{clip_at, test_sequencer};
+    use crate::core::sequencer::test_support::{
+        clip_at, sections_of, set_sections, test_sequencer,
+    };
     use crate::core::time::Meter;
-    use crate::models::tempo_map::{TempoChange, TempoMap};
 
     const BAR: i32 = Meter::FOUR_FOUR.bar_ticks();
 
@@ -108,26 +109,12 @@ mod tests {
         assert_eq!(sequencer.clips_in_section(0).count(), 3, "one section");
         assert!(sequencer.section_sole_clip(0).is_none());
 
-        sequencer.set_tempo_map(TempoMap::from_saved(
-            500_000,
-            [TempoChange {
-                tick: 4 * BAR,
-                tempo_us: 600_000,
-            }],
-        ));
+        set_sections(&mut sequencer, &[(4 * BAR, 600_000)]);
         assert_eq!(sequencer.clips_in_section(BAR).count(), 2);
         let (track, only) = sequencer.section_sole_clip(5 * BAR).unwrap();
         assert_eq!((track, only.id()), (0, late.id()));
         assert!(sequencer.is_alone_in_its_section(&late));
         assert!(!sequencer.is_section_empty(4 * BAR));
-    }
-
-    /// `(tick, tempo_us)` of each section marker in `map`.
-    fn placed(map: &TempoMap) -> Vec<(i32, i32)> {
-        map.changes()
-            .iter()
-            .map(|change| (change.tick, change.tempo_us))
-            .collect()
     }
 
     /// A take after every other clip gets one marker on its bar; between
@@ -141,12 +128,12 @@ mod tests {
         sequencer.tracks_mut()[0].add_clip(&clip_at(0, 2 * BAR));
         let tempo = sequencer.tempo_map().first();
         let after = sequencer.take_section_map(4 * BAR).unwrap();
-        assert_eq!(placed(&after), [(4 * BAR, tempo)]);
+        assert_eq!(sections_of(&after), [(4 * BAR, tempo)]);
         assert_eq!(after.tempo_at(5 * BAR), tempo, "nothing heard yet");
 
         sequencer.tracks_mut()[1].add_clip(&clip_at(10 * BAR + 100, BAR));
         let after = sequencer.take_section_map(4 * BAR + 50).unwrap();
-        assert_eq!(placed(&after), [(4 * BAR, tempo), (10 * BAR, tempo)]);
+        assert_eq!(sections_of(&after), [(4 * BAR, tempo), (10 * BAR, tempo)]);
 
         assert_eq!(sequencer.take_section_map(10 * BAR + 200), None, "its bar");
         sequencer.tracks_mut()[2].add_clip(&clip_at(4 * BAR, BAR));

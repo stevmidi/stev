@@ -2689,7 +2689,7 @@ mod tests {
         ride_knob(&mut seq, KNOB, 0.2, &[(bar / 4, 0.5)], 0);
         assert!(seq.taken_ride().is_empty());
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
         assert!(!wheel_moves(clip.events()).is_empty());
         let mut edit: SequencerEdit = CommitClipEdit::from_stopped_capture(&seq, None)
             .unwrap()

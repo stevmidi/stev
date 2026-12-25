@@ -15,6 +15,7 @@ use crate::{
     models::{
         clip::Clip,
         event::{Event, EventType},
+        tempo_map::TempoMap,
     },
 };
 
@@ -27,10 +28,16 @@ impl Sequencer {
     /// selected track, with swing detection. A later clip is rounded to the
     /// nearest whole bars; the project's first clip keeps its exact window
     /// and leaves the tempo alone — Enter fits the tempo to it
-    /// (`RetimeClipEdit`). It is **not cropped**: the capture source (the last `CAPTURE_BUFFER_BARS`) stays in
-    /// the clip as material outside its window, rebased so the window starts
-    /// on a bar line in event space. Pure. `None` on a buffer without a note,
-    /// no selected track, or no room at the cursor.
+    /// (`RetimeClipEdit`). It is **not cropped**: the capture source (the
+    /// last `CAPTURE_BUFFER_BARS`) stays in the clip as material outside its
+    /// window, rebased so the window starts on a bar line in event space.
+    /// Pure. `None` on a buffer without a note, no selected track, or no room
+    /// at the cursor.
+    ///
+    /// Returned with its track's index and, when the take starts a tempo
+    /// section of its own, the tempo map it was framed on, for the commit to
+    /// put in ([`take_section_map`](Self::take_section_map)); a marquee's
+    /// take never does.
     ///
     /// `marquee` is the arranger marquee's tick span `[start, end)`, when it
     /// frames the capture (`archive/470-marquee-capture.md` decision 4): a length
@@ -42,18 +49,19 @@ impl Sequencer {
     pub(crate) fn build_stopped_capture_clip(
         &self,
         marquee: Option<(i32, i32)>,
-    ) -> Option<(usize, Clip)> {
+    ) -> Option<(usize, Clip, Option<TempoMap>)> {
         if !self.capture_clip.has_notes() {
             return None;
         }
         let track_idx = self.selected_track_index()?;
-        let mut clip = match marquee {
-            Some((start, end)) => self.build_marquee_phrase_clip(start, end - start),
+        let (mut clip, section_map) = match marquee {
+            Some((start, end)) => (self.build_marquee_phrase_clip(start, end - start), None),
             None => {
                 let mut clip = self.build_detected_phrase_clip();
-                let (start, end) = self.fitted_phrase_window(&clip);
+                let section_map = self.take_section_map(clip.start_tick());
+                let (start, end) = self.fitted_phrase_window(&clip, section_map.as_ref());
                 clip.region_mut().set_region(Some(start), Some(end));
-                clip
+                (clip, section_map)
             }
         };
 
@@ -69,7 +77,7 @@ impl Sequencer {
         self.tracks
             .get(track_idx)?
             .fits(&clip)
-            .then_some((track_idx, clip))
+            .then_some((track_idx, clip, section_map))
     }
 
     /// Debug builds: dumps the capture a stopped `/` is about to frame as a
@@ -132,13 +140,14 @@ impl Sequencer {
 
     /// The detected phrase window as a new clip keeps it, with no marquee:
     /// a section's first clip (the project's, with no section markers,
-    /// `740-tempo-sections.md` decision 5) keeps its exact detected window — its tempo
-    /// changes only when Enter fits it (`RetimeClipEdit`), and the length it
-    /// ends up with *is* the tempo, so rounding it here would throw away
-    /// what the user sets by ear. Every later clip is nearest whole bars from
-    /// the detected start. Neither goes past the next clip or the next
+    /// `740-tempo-sections.md` decision 5) keeps its exact detected window —
+    /// its tempo changes only when Enter fits it (`RetimeClipEdit`), and the
+    /// length it ends up with *is* the tempo, so rounding it here would throw
+    /// away what the user sets by ear. Every later clip is nearest whole bars
+    /// from the detected start. Neither goes past the next clip or the next
     /// section marker: floored to the bars that fit there, or the bare gap
-    /// when not even one bar does.
+    /// when not even one bar does. `section_map` is the map with the take's
+    /// own section, when it starts one: it is then its section's first clip.
     ///
     /// When the room cuts it to whole bars, the start moves up by the fewest
     /// whole bars that bring the last note-off into the window, so the notes
@@ -146,28 +155,19 @@ impl Sequencer {
     /// phrase's were (2026-12-03: it used to keep the start and drop the end
     /// of the take). A gap under a bar keeps the detected start: a window
     /// that short can't reach the end and keep the bar lines both.
-    fn fitted_phrase_window(&self, clip: &Clip) -> (i32, i32) {
+    fn fitted_phrase_window(&self, clip: &Clip, section_map: Option<&TempoMap>) -> (i32, i32) {
         let bar = self.meter().bar_ticks();
         let start = clip.region().start();
         let raw = clip.region_length();
-        // The take's own section, when it starts one (`take_section_map`):
-        // it is then its section's first clip.
-        let section = self.take_section_map(clip.start_tick());
-        let map = section.as_ref().unwrap_or(self.tempo_map());
-        let rounded = if section.is_some() || self.is_section_empty(clip.start_tick()) {
+        let rounded = if section_map.is_some() || self.is_section_empty(clip.start_tick()) {
             raw
         } else {
             time::snap_to_grid(raw, bar).max(bar)
         };
-        let fitted = self.fit_length_before_next_clip(clip.start_tick(), rounded);
-        // Nor past the next section marker: the clip would play across two
-        // tempos (`740-tempo-sections.md` decision 7).
-        let fitted = match map.section_end(clip.start_tick()) {
-            Some(end) if clip.start_tick() + fitted > end => {
-                Self::fit_length_to_room(fitted, end - clip.start_tick(), bar)
-            }
-            _ => fitted,
-        };
+        let section_end = section_map
+            .unwrap_or(self.tempo_map())
+            .section_end(clip.start_tick());
+        let fitted = self.fit_length_to_room(clip.start_tick(), rounded, section_end);
         if fitted == rounded {
             return (start, start + fitted);
         }
@@ -262,15 +262,14 @@ mod tests {
                 ClipInstrumentEvent, CommitClipEdit, ResizeClipEdit, RetimeClipEdit, SequencerEdit,
                 capture::MarqueeRefusal,
                 test_support::{
-                    clip_at, instrument_track_0, note_off, note_on, rect, sequencer_with,
-                    tick_and_collect, tick_and_collect_messages,
+                    clip_at, instrument_track_0, note_off, note_on, rect, sections, sequencer_with,
+                    set_sections, tick_and_collect, tick_and_collect_messages,
                 },
             },
         },
         models::{
             clip::ClipEdge,
             event::{Event, EventType},
-            tempo_map::{TempoChange, TempoMap},
         },
     };
 
@@ -368,13 +367,13 @@ mod tests {
         add_clip(&mut seq, bar * 40, bar);
         fill_capture_roughly(&mut seq, bar * 3 / 2);
         seq.cursor_tick.store(0, Ordering::Relaxed);
-        let (_, plain) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, plain, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         let last = seq.capture_clip.events().last().unwrap().tick();
         let late = last + Meter::FOUR_FOUR.bars_to_ticks(config::CAPTURE_BUFFER_BARS) + bar;
         seq.capture_clip
             .add_event(Event::new(late, 0, vec![0xE0, 0x00, 0x40]));
-        let (_, with_bend) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, with_bend, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         assert_eq!(with_bend.region_length(), plain.region_length());
         assert_eq!(window_note_ons(&with_bend), window_note_ons(&plain));
@@ -394,7 +393,7 @@ mod tests {
         fill_capture_roughly(&mut seq, bar * 3 / 2);
         seq.cursor_tick.store(0, Ordering::Relaxed);
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         assert_eq!(clip.start_tick(), 0);
         assert_eq!(clip.region_length(), bar * 2);
@@ -416,7 +415,7 @@ mod tests {
         seq.tracks_mut()[1].add_clip(&clip_at(0, bar));
         fill_capture_roughly(&mut seq, bar * 3 / 2);
         seq.cursor_tick.store(0, Ordering::Relaxed);
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
         assert_eq!(clip.region_length(), bar * 2);
         assert_eq!(clip.region().start() % bar, 0);
 
@@ -528,7 +527,7 @@ mod tests {
         }
         seq.cursor_tick.store(0, Ordering::Relaxed);
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         assert_eq!(
             window_note_ons(&clip).len(),
@@ -593,7 +592,7 @@ mod tests {
         let captured = seq.capture_clip.events().len();
         seq.cursor_tick.store(0, Ordering::Relaxed);
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         assert_eq!(clip.events().len(), captured, "nothing is cropped away");
         assert_eq!(
@@ -621,7 +620,7 @@ mod tests {
         fill_capture_roughly(&mut seq, bar * 5 / 2);
         seq.cursor_tick.store(0, Ordering::Relaxed);
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         assert_eq!(clip.region_length(), bar);
         assert!(seq.selected_track().unwrap().fits(&clip));
@@ -662,7 +661,7 @@ mod tests {
         capture_four_bar_phrase(&mut seq);
         seq.cursor_tick.store(0, Ordering::Relaxed);
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         assert_eq!(clip.region_length(), bar * 2);
         let in_window = pitches_in_window(&clip);
@@ -690,7 +689,7 @@ mod tests {
             .add_event(Event::new(bar * 7, 0, vec![0x80, 60, 0]));
         seq.cursor_tick.store(0, Ordering::Relaxed);
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         assert_eq!(clip.region_length(), bar * 2);
         assert_eq!(pitches_in_window(&clip), vec![60]);
@@ -707,7 +706,7 @@ mod tests {
         capture_four_bar_phrase(&mut seq);
         seq.cursor_tick.store(0, Ordering::Relaxed);
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
 
         assert_eq!(clip.region_length(), bar * 7 / 10);
         let first_on = clip
@@ -898,7 +897,7 @@ mod tests {
         let captured = seq.capture_clip.events().len();
         let length = bar * 3 / 2;
 
-        let (_, clip) = seq
+        let (_, clip, _) = seq
             .build_stopped_capture_clip(Some((bar * 8, bar * 8 + length)))
             .unwrap();
 
@@ -921,7 +920,7 @@ mod tests {
         let mut seq = make_seq();
         quarters(&mut seq, bar, 8);
 
-        let (_, clip) = seq.build_stopped_capture_clip(Some((0, bar))).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(Some((0, bar))).unwrap();
 
         assert_eq!(clip.region_length(), bar);
         assert_eq!(window_note_ons(&clip).len(), 4);
@@ -941,7 +940,7 @@ mod tests {
         let mut seq = make_seq();
         quarters(&mut seq, bar * 2 + 300, 4);
 
-        let (_, clip) = seq
+        let (_, clip, _) = seq
             .build_stopped_capture_clip(Some((bar, bar * 9)))
             .unwrap();
 
@@ -971,15 +970,6 @@ mod tests {
 
     // --- Tempo sections (740-tempo-sections.md) ---
 
-    /// The section markers of `seq`'s tempo map, as `(tick, tempo_us)`.
-    fn sections(seq: &Sequencer) -> Vec<(i32, i32)> {
-        seq.tempo_map()
-            .changes()
-            .iter()
-            .map(|change| (change.tick, change.tempo_us))
-            .collect()
-    }
-
     /// A section's first take keeps its exact window, as a project's first
     /// clip does, and Enter fits that section's tempo alone (decision 5).
     #[test]
@@ -987,13 +977,7 @@ mod tests {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut seq = make_seq();
         add_clip(&mut seq, 0, bar * 2);
-        seq.set_tempo_map(TempoMap::from_saved(
-            config::TEMPO_US_DEFAULT,
-            [TempoChange {
-                tick: bar * 8,
-                tempo_us: config::TEMPO_US_DEFAULT,
-            }],
-        ));
+        set_sections(&mut seq, &[(bar * 8, config::TEMPO_US_DEFAULT)]);
         fill_capture_roughly(&mut seq, bar * 5 / 2);
         seq.cursor_tick.store(bar * 8, Ordering::Relaxed);
 
@@ -1026,17 +1010,11 @@ mod tests {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut seq = make_seq();
         add_clip(&mut seq, 0, bar);
-        seq.set_tempo_map(TempoMap::from_saved(
-            config::TEMPO_US_DEFAULT,
-            [TempoChange {
-                tick: bar * 3,
-                tempo_us: 600_000,
-            }],
-        ));
+        set_sections(&mut seq, &[(bar * 3, 600_000)]);
         fill_capture_roughly(&mut seq, bar * 5 / 2);
         seq.cursor_tick.store(bar * 2, Ordering::Relaxed);
 
-        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
         assert_eq!(clip.region_length(), bar, "floored to the bar before it");
     }
 

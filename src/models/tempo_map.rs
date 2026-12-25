@@ -98,7 +98,7 @@ impl TempoMap {
     }
 
     /// Whether a section marker sits at `tick`.
-    pub(crate) fn has_change_at(&self, tick: i32) -> bool {
+    fn has_change_at(&self, tick: i32) -> bool {
         self.changes.iter().any(|change| change.tick == tick)
     }
 
@@ -178,17 +178,17 @@ impl TempoMap {
     }
 
     /// Duplicate time's copy: the section markers in `[start, end)` placed
-    /// again from `to` on, at the same distance from it as from `start`, and
-    /// one at `to` when the tempo there isn't the one `start` plays at, so
+    /// again from `end` on, at the same distance from it as from `start`, and
+    /// one at `end` when the tempo there isn't the one `start` plays at, so
     /// the copy plays as its source does (decision 10). Call after the room
-    /// for the copy was inserted; what follows the copy keeps the tempo it
-    /// had, the source's last.
-    pub(crate) fn copy_span(&mut self, start: i32, end: i32, to: i32) {
+    /// for the copy was inserted at `end`; what follows the copy keeps the
+    /// tempo it had, the source's last.
+    pub(crate) fn copy_span(&mut self, start: i32, end: i32) {
         let opening = TempoChange {
-            tick: to,
+            tick: end,
             tempo_us: self.tempo_at(start),
         };
-        let copies: Vec<TempoChange> = (self.tempo_at(to) != opening.tempo_us)
+        let copies: Vec<TempoChange> = (self.tempo_at(end) != opening.tempo_us)
             .then_some(opening)
             .into_iter()
             .chain(
@@ -196,13 +196,12 @@ impl TempoMap {
                     .iter()
                     .filter(|change| change.tick >= start && change.tick < end)
                     .map(|change| TempoChange {
-                        tick: change.tick - start + to,
+                        tick: change.tick - start + end,
                         tempo_us: change.tempo_us,
                     }),
             )
             .collect();
-        let saved = self.changes.iter().copied().chain(copies);
-        *self = TempoMap::from_saved(self.first, saved.collect::<Vec<_>>());
+        *self = TempoMap::from_saved(self.first, self.changes.iter().copied().chain(copies));
     }
 }
 
@@ -279,7 +278,9 @@ mod tests {
         map.set_section_tempo(0, T60);
         assert_eq!(map.first(), T60);
         map.set_section_tempo(2 * BAR, 1);
-        assert_eq!(map, self::map(&[(4 * BAR, 750_000)]).with_first(T60));
+        assert_eq!(map.first(), T60, "no section starts there");
+        assert_eq!(ticks(&map), [4 * BAR]);
+        assert_eq!(map.tempo_at(4 * BAR), 750_000);
     }
 
     #[test]
@@ -311,7 +312,7 @@ mod tests {
         let mut map = map(&[(4 * BAR, T60), (6 * BAR, 750_000)]);
         // Duplicating bars 4–8 after themselves: the room first, then the copy.
         map.insert_time(8 * BAR, 4 * BAR);
-        map.copy_span(4 * BAR, 8 * BAR, 8 * BAR);
+        map.copy_span(4 * BAR, 8 * BAR);
         assert_eq!(ticks(&map), [4 * BAR, 6 * BAR, 8 * BAR, 10 * BAR]);
         assert_eq!(map.tempo_at(8 * BAR), T60);
         assert_eq!(map.tempo_at(10 * BAR), 750_000);
@@ -320,20 +321,13 @@ mod tests {
 
     #[test]
     fn a_copy_landing_in_another_tempo_opens_at_its_sources() {
-        // Bars 1–2 at 120, the rest at 60 from bar 2: a copy of bar 1 after
-        // bar 2 opens at 120 and goes back to 60 after it.
+        // Bar 1 at 120, the rest at 60: a copy of bars 1–2 opens at 120 and
+        // goes back to 60 a bar in, as they do.
         let mut map = map(&[(BAR, T60)]);
-        map.insert_time(2 * BAR, BAR);
-        map.copy_span(0, BAR, 2 * BAR);
-        assert_eq!(ticks(&map), [BAR, 2 * BAR]);
+        map.insert_time(2 * BAR, 2 * BAR);
+        map.copy_span(0, 2 * BAR);
+        assert_eq!(ticks(&map), [BAR, 2 * BAR, 3 * BAR]);
         assert_eq!(map.tempo_at(2 * BAR), T120);
-        assert_eq!(map.tempo_at(3 * BAR), T120, "no marker after it: a gap");
-    }
-
-    impl TempoMap {
-        fn with_first(mut self, first: i32) -> Self {
-            self.first = first;
-            self
-        }
+        assert_eq!(map.tempo_at(4 * BAR), T60, "what follows as it was");
     }
 }

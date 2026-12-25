@@ -2,9 +2,9 @@
 //! header's BPM field, dragged on its chip, or tapped (`T`). The section is
 //! the live one: at the cursor while stopped, under the playhead while
 //! running (`740-tempo-sections.md` decision 8); with no section markers,
-//! the project tempo. A drag or a tap
-//! burst sends a step per change; the steps of one gesture merge into a single
-//! undo step (`SequencerEdit::merge`).
+//! the project tempo. A drag or a tap burst sends a step per change; the
+//! steps of one gesture merge into a single undo step
+//! (`SequencerEdit::merge`). [`SetTempoMapEdit`]: a section marker placed.
 
 use crate::core::time::{clamp_tempo_us, round_tempo_us};
 use crate::models::tempo_map::TempoMap;
@@ -84,9 +84,8 @@ impl SetTempoEdit {
     }
 }
 
-/// Replaces the tempo map: a section marker placed (`S`), and in phase 2
-/// moved or removed from the marker strip (`740-tempo-sections.md`
-/// decisions 2, 3 and 9). The whole map before and after, as
+/// Replaces the tempo map: a section marker placed (`S`,
+/// `740-tempo-sections.md` decision 2). The whole map before and after, as
 /// `SetMarkerEdit` keeps the markers.
 pub(crate) struct SetTempoMapEdit {
     /// The map before.
@@ -128,7 +127,7 @@ impl SetTempoMapEdit {
 mod tests {
     use undo::Record;
 
-    use crate::core::sequencer::test_support::test_sequencer;
+    use crate::core::sequencer::test_support::{sections, set_sections, test_sequencer};
     use crate::core::sequencer::{Sequencer, SequencerEdit};
     use crate::core::time::{
         TEMPO_BPM_MAX, bpm_hundredths_to_tempo_us, bpm_to_tempo_us, tempo_us_to_bpm_hundredths,
@@ -137,9 +136,8 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use crate::core::time::Meter;
-    use crate::models::tempo_map::TempoChange;
 
-    use super::{SetTempoEdit, SetTempoMapEdit, TempoGesture, TempoMap};
+    use super::{SetTempoEdit, SetTempoMapEdit, TempoGesture};
 
     /// Records a tempo step to `tempo_us` in `gesture`, if it changes anything.
     fn set(
@@ -298,13 +296,8 @@ mod tests {
     /// The test sequencer with a section from bar 5 at 100 BPM.
     fn with_a_section() -> Sequencer {
         let mut sequencer = test_sequencer();
-        sequencer.set_tempo_map(TempoMap::from_saved(
-            500_000,
-            [TempoChange {
-                tick: 4 * BAR,
-                tempo_us: 600_000,
-            }],
-        ));
+        sequencer.set_tempo(500_000);
+        set_sections(&mut sequencer, &[(4 * BAR, 600_000)]);
         sequencer
     }
 
@@ -364,13 +357,10 @@ mod tests {
 
         let edit = SetTempoMapEdit::at_cursor(&sequencer).unwrap();
         record.edit(&mut sequencer, edit.into());
-        let placed: Vec<(i32, i32)> = sequencer
-            .tempo_map()
-            .changes()
-            .iter()
-            .map(|change| (change.tick, change.tempo_us))
-            .collect();
-        assert_eq!(placed, [(4 * BAR, 600_000), (6 * BAR, 600_000)]);
+        assert_eq!(
+            sections(&sequencer),
+            [(4 * BAR, 600_000), (6 * BAR, 600_000)]
+        );
         assert!(
             SetTempoMapEdit::at_cursor(&sequencer).is_none(),
             "one there"

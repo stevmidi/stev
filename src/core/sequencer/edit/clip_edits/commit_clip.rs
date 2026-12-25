@@ -108,12 +108,8 @@ impl CommitClipEdit {
         sequencer: &Sequencer,
         marquee: Option<(i32, i32)>,
     ) -> Option<Self> {
-        let (track_idx, clip) = sequencer.build_stopped_capture_clip(marquee)?;
-        let sections = marquee
-            .is_none()
-            .then(|| sequencer.take_section_map(clip.start_tick()))
-            .flatten()
-            .map(|after| (sequencer.tempo_map().clone(), after));
+        let (track_idx, clip, section_map) = sequencer.build_stopped_capture_clip(marquee)?;
+        let sections = section_map.map(|after| (sequencer.tempo_map().clone(), after));
         Some(Self {
             track_idx,
             clip,
