@@ -340,6 +340,37 @@ impl Clip {
         Event::new(tick, 0, vec![0x80 | channel, note, 0])
     }
 
+    /// Every note that starts before `start` and is still held after it, as
+    /// its pair laid from `start` to its end, stopped at `end`; an open one
+    /// closes there. Clones keep their ids and mutes. What playback chases in
+    /// at a window's start ([`held_at`]), less a note let go right on it,
+    /// which would have no length.
+    pub(super) fn notes_held_in(&self, start: i32, end: i32) -> Vec<Event> {
+        let pairing = self.pair_note_events();
+        let mut held = Vec::new();
+        for (idx, event) in self.events.iter().enumerate() {
+            if event.event_type() != Some(EventType::NoteOn) || event.tick() >= start {
+                continue;
+            }
+            let mut note_off = match pairing.on_to_off.get(&idx) {
+                Some(&off_idx) => self.events[off_idx].clone(),
+                None => {
+                    let mut note_off = Self::note_off_for(event, end);
+                    note_off.set_muted(event.is_muted());
+                    note_off
+                }
+            };
+            if note_off.tick() <= start {
+                continue;
+            }
+            note_off.set_tick(note_off.tick().min(end));
+            let mut note_on = event.clone();
+            note_on.set_tick(start);
+            held.extend([note_on, note_off]);
+        }
+        held
+    }
+
     /// Clones the `NoteOff`s for notes that have started but not ended at the
     /// current playback index — the offs a track must emit to silence this clip
     /// cleanly when it is muted or removed mid-playback. A muted note is left

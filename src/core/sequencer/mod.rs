@@ -75,7 +75,7 @@ pub(crate) use capture::{CaptureFraming, TakePlace};
 pub(crate) use commands::SequencerCommand;
 pub(crate) use edit::{
     AddTrackEdit, ClearAutomationSpanEdit, ClearControllerSpanEdit, CommitClipEdit,
-    CreateClipsEdit, DeleteInRangeEdit, DeleteSelectedEventsEdit, DeleteTimeEdit,
+    CreateClipsEdit, CropClipEdit, DeleteInRangeEdit, DeleteSelectedEventsEdit, DeleteTimeEdit,
     DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, EditResult,
     InsertCaptureEdit, InsertNotesEdit, InsertSilenceEdit, LandRideEdit, MoveClipEdit,
     MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit, NudgeNotesEdit, PassRefusal, PassStep,

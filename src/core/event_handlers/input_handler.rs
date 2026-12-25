@@ -122,6 +122,12 @@ impl EventHandlers {
                 self.send_sequencer(SequencerCommand::QuantizeEvents);
             }
 
+            // Crop the open clip to its window, whatever is selected; the
+            // arranger's `⌘J` (`Merge`) is view-local, on the marquee.
+            InputEvent::Action(Action::CropClip) => {
+                self.send_sequencer(SequencerCommand::CropClip);
+            }
+
             // Select every note in the open clip (the workflow publishes the
             // selection, so the arrows then edit). The arranger's
             // `SelectAllClips` is view-local, consumed in

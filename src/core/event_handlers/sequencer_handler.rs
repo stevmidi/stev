@@ -10,11 +10,12 @@ use undo::Record;
 
 use crate::core::agent::{AgentAnswer, AgentReply, answer};
 use crate::core::sequencer::{
-    ClearAutomationSpanEdit, ClearControllerSpanEdit, DeleteSelectedEventsEdit, DeleteTimeEdit,
-    DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, InsertNotesEdit,
-    InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit,
-    PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
-    SetTempoMapEdit, SetTrackOutputEdit, SplitClipsEdit, TempoGesture, UndoStep, top_step,
+    ClearAutomationSpanEdit, ClearControllerSpanEdit, CropClipEdit, DeleteSelectedEventsEdit,
+    DeleteTimeEdit, DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit,
+    InsertNotesEdit, InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit,
+    MuteSelectedEventsEdit, PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit,
+    SetMeterEdit, SetTempoEdit, SetTempoMapEdit, SetTrackOutputEdit, SplitClipsEdit, TempoGesture,
+    UndoStep, top_step,
 };
 use crate::core::time::TapTempo;
 use crate::models::clip::{ClipEdge, NoteNudge};
@@ -361,6 +362,14 @@ impl EventHandlers {
                     sequencer,
                     undo_record,
                     QuantizeEventsEdit::from_sequencer(sequencer),
+                );
+            }
+
+            SequencerCommand::CropClip => {
+                self.record_edit(
+                    sequencer,
+                    undo_record,
+                    CropClipEdit::from_sequencer(sequencer),
                 );
             }
 

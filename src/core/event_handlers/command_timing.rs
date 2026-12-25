@@ -353,6 +353,11 @@ const CASES: &[Case] = &[
         command: |_| SequencerCommand::QuantizeEvents,
     },
     Case {
+        name: "CropClip",
+        setup: none,
+        command: |_| SequencerCommand::CropClip,
+    },
+    Case {
         name: "ClearControllerSpan (bend, clip)",
         setup: none,
         command: |h| SequencerCommand::ClearControllerSpan {

@@ -12,7 +12,8 @@
 //! `InsertNotesEdit` (a double-click or `⌘+V`) and `DragNotesEdit` are
 //! the piano roll's note edits (`clip/note_edits.rs`). `ReplaceClipNotesEdit`
 //! is the agent bridge's, on a clip named by id. `ClearControllerSpanEdit` is the
-//! controller lane's `Delete`: a span of a controller cleared. See
+//! controller lane's `Delete`: a span of a controller cleared. `CropClipEdit`
+//! is the clip view's `⌘+J`: what the window hides dropped. See
 //! `050-undo-redo.md`.
 
 use std::sync::Arc;
@@ -773,6 +774,52 @@ impl ClearControllerSpanEdit {
 }
 
 // ---------------------------------------------------------------------------
+// CropClipEdit — hand-rolled around `ClipEventsEditState`: it acts on the
+// whole clip, not the selection (which it keeps, less the notes that go), and
+// refuses a clip with nothing hidden, so no empty step enters the record.
+// ---------------------------------------------------------------------------
+
+/// The clip view's `⌘+J`: the lead clip cropped to its window
+/// ([`Clip::cropped_events`]). It sounds as it did and stays as it is — its
+/// place, length, swing, mute and event ticks — with what the window hid
+/// gone, so `[`/`]` can't bring it back; `undo()` does. The arranger's `⌘+J`
+/// (`PasteClipsEdit::merging`) replaces the clip instead.
+pub(crate) struct CropClipEdit {
+    /// The target clip, its selection, and the pre-edit snapshot.
+    state: ClipEventsEditState,
+    /// The cropped events, put in by every `edit()`.
+    cropped: Arc<Vec<Event>>,
+}
+
+impl CropClipEdit {
+    /// The crop of the selected clip. `None` with no clip, or when its
+    /// window hides nothing.
+    pub(crate) fn from_sequencer(sequencer: &Sequencer) -> Option<Self> {
+        Some(Self {
+            cropped: sequencer.selected_clip()?.cropped_events()?,
+            state: ClipEventsEditState::from_selected_clip(sequencer)?,
+        })
+    }
+
+    /// Puts the cropped events in; the notes still there stay selected.
+    pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        let cropped = Arc::clone(&self.cropped);
+        let mut selection = self.state.selected_event_ids.clone();
+        selection.retain(|id| cropped.iter().any(|event| event.id() == *id));
+        self.state.edit_with(sequencer, |clip| {
+            clip.restore_shared_events(cropped);
+            clip.restore_event_selection(&selection);
+            selection
+        })
+    }
+
+    /// Restores the clip's events from before.
+    pub(super) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        self.state.undo(sequencer)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Event editing — shared state + macro-generated edit structs
 // ---------------------------------------------------------------------------
 
@@ -1212,5 +1259,41 @@ mod tests {
                 .unwrap()
                 .is_muted()
         );
+    }
+
+    /// The crop drops the hidden note, keeps the selection's notes that are
+    /// left, and undo and redo put each state back; with nothing hidden
+    /// there is no edit.
+    #[test]
+    fn a_crop_drops_the_hidden_notes_until_undone() {
+        let (mut sequencer, note_60_id, _) = sequencer_with_two_notes();
+        assert!(CropClipEdit::from_sequencer(&sequencer).is_none());
+
+        let clip = sequencer.selected_clip_mut().unwrap();
+        let late = Event::new(1200, 0, vec![0x90, 67, 90]);
+        let late_id = late.id();
+        clip.add_event(late);
+        clip.add_event(Event::new(1300, 0, vec![0x80, 67, 0]));
+        clip.sort_events_by_tick();
+        clip.restore_event_selection(&[note_60_id, late_id]);
+        let ids = |clip: &Clip| clip.events().iter().map(Event::id).collect::<Vec<_>>();
+        let before = ids(clip);
+
+        let mut edit = CropClipEdit::from_sequencer(&sequencer).unwrap();
+        for _ in 0..2 {
+            let EditResult::EventsModified {
+                selected_event_ids, ..
+            } = edit.edit(&mut sequencer)
+            else {
+                panic!("expected EventsModified");
+            };
+            assert_eq!(selected_event_ids, [note_60_id]);
+            let clip = sequencer.selected_clip().unwrap();
+            assert_eq!(clip.events().len(), 4);
+            assert_eq!(clip.selected_event_ids(), [note_60_id]);
+
+            edit.undo(&mut sequencer);
+            assert_eq!(ids(sequencer.selected_clip().unwrap()), before);
+        }
     }
 }

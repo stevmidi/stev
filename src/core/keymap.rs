@@ -133,6 +133,8 @@ pub(crate) enum Action {
     MuteNotes,
     /// Quantize the selected notes, or every note with none selected.
     Quantize,
+    /// Crop the clip to its window, dropping what it hides (clip view).
+    CropClip,
     /// Duplicate the selected notes after themselves (clip view).
     DuplicateNotes,
     /// Stretch the clip a bar longer, retiming its notes (clip view).
@@ -877,6 +879,14 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         CLIP,
         Scope::Clip,
         &[Chord::plain(Key::Q)],
+    ),
+    row(
+        Action::CropClip,
+        "clip.crop",
+        "Crop the clip to its window",
+        CLIP,
+        Scope::Clip,
+        &[Chord::cmd(Key::J)],
     ),
     row(
         Action::DuplicateNotes,

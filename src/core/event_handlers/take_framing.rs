@@ -387,6 +387,7 @@ mod tests {
         );
 
         run_command(&mut h, &mut record, SequencerCommand::QuantizeEvents);
+        run_command(&mut h, &mut record, SequencerCommand::CropClip);
         run_command(
             &mut h,
             &mut record,

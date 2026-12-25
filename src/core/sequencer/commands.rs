@@ -309,6 +309,10 @@ pub(crate) enum SequencerCommand {
     /// `070-quantization.md`). Bound to `Q` in `Clip`; the Arranger has no
     /// quantize.
     QuantizeEvents,
+    /// Crop the lead clip to its window (`CropClipEdit`, undoable), nothing
+    /// recorded when the window hides nothing. Bound to `⌘J` in `Clip`; the
+    /// Arranger's `⌘J` is [`MergeClips`](Self::MergeClips).
+    CropClip,
     /// `Delete` in a wheel's lane: clears `controller` over the event-tick
     /// span `start..end` of the lead clip, back to rest
     /// (`ClearControllerSpanEdit`, undoable — see `archive/380-wheel-lane.md`

@@ -40,10 +40,18 @@ Breaking entries are marked **Breaking** and say what to do about them.
   clips after it keep theirs. One undo takes the take and its section back.
   Once a take is whole bars at the same tempo as the section before it, the
   next stopped take folds its section into that one.
+- `⌘J` in the clip view crops the clip to its window: the notes outside it go,
+  and the clip sounds as it did. Undo brings them back.
 
 ### Changed
 
 - Projects saved by this version need Stev 0.25 or later.
+
+### Fixed
+
+- Merging clips (`⌘J` in the arranger) and exporting a clip as MIDI lost a note
+  held into a clip from before its start, such as the rest of a note split in
+  two, though it plays. Both keep it now, from the clip's start.
 
 ## [0.24.0] - 2026-12-23
 

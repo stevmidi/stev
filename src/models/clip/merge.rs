@@ -1,6 +1,6 @@
 //! Baking clips into what they play — the model half of Merge Clips
-//! (`⌘+J`, `PasteClipsEdit::merging`) and of the MIDI clip export
-//! (`⌘+⇧+E`). Only what plays is carried over, so the merged clip sounds
+//! (`⌘+J`, `PasteClipsEdit::merging`), of the clip view's crop (`⌘+J` there,
+//! `CropClipEdit`) and of the MIDI clip export (`⌘+⇧+E`). Only what plays is carried over, so the merged clip sounds
 //! exactly like the clips it replaces, and an exported file like the clip.
 
 use std::collections::HashMap;
@@ -53,7 +53,8 @@ impl Clip {
     /// Bakes `pieces` into one clip of `length` ticks. Each piece's window is
     /// laid down at the piece's `start_tick` (relative to the merged clip's
     /// start), so gaps between pieces become silence. Per piece, only what
-    /// plays survives: a note whose `NoteOn` lies in the window, its end
+    /// plays survives ([`heard_events`](Self::heard_events)): a note whose
+    /// `NoteOn` lies in the window, or held into it from before, its end
     /// stopped at the window end (playback releases it there today, so a
     /// merge never lets it ring on; an open note ends there too); other
     /// events inside the window as they are, plus the wheel moves playback
@@ -106,11 +107,7 @@ impl Clip {
     fn sounding_from(&self, origin: i32) -> Clip {
         let (window_start, window_end) = (self.region.start(), self.region.end());
         let end = origin + window_end - window_start;
-        let kept = self.windowed_events(
-            window_start..window_end,
-            |tick| tick - window_start + origin,
-            end,
-        );
+        let kept = self.heard_events(origin - window_start);
         let mut sounding = Clip::new();
         let mut events = self.wheel_edges(&kept, origin, end);
         events.extend(kept.into_iter().filter(|event| !event.is_muted()));
@@ -125,26 +122,9 @@ impl Clip {
     fn bake_into(&self, out: &mut Vec<Event>, ids: &mut FreshIds) -> bool {
         let (window_start, window_end) = (self.region.start(), self.region.end());
         let offset = self.start_tick - window_start;
-        let kept = self.windowed_events(
-            window_start..window_end,
-            |tick| tick + offset,
-            window_end + offset,
-        );
-
-        // Kept clones carry their source ids; a closed note's synthetic off
-        // has a fresh one, so it never matches.
-        let source: HashMap<Uuid, i32> = self
-            .events
-            .iter()
-            .map(|event| (event.id(), event.tick() + offset))
-            .collect();
+        let kept = self.heard_events(offset);
         let edges = self.wheel_edges(&kept, window_start + offset, window_end + offset);
-        let lossless = !self.muted
-            && edges.is_empty()
-            && kept.len() == self.events.len()
-            && kept
-                .iter()
-                .all(|event| source.get(&event.id()) == Some(&event.tick()));
+        let lossless = !self.muted && edges.is_empty() && self.hides_nothing(&kept, offset);
 
         // Edge moves first: one at the window start goes ahead of the
         // window's own events on that tick, as playback sends its chase.
@@ -157,6 +137,39 @@ impl Clip {
         lossless
     }
 
+    /// The events the window plays, muted ones included, moved `offset`
+    /// ticks later: what lies in it
+    /// ([`windowed_events`](Self::windowed_events)), and the notes held into
+    /// it from before, from its start, where playback chases them in
+    /// ([`notes_held_in`](Self::notes_held_in)). Clones keep their ids; the
+    /// result is unsorted. The one rule the merge, the export and the crop
+    /// carry notes over by; [`wheel_edges`](Self::wheel_edges) is the wheels'.
+    fn heard_events(&self, offset: i32) -> Vec<Event> {
+        let (start, end) = (self.region.start(), self.region.end());
+        let mut heard = self.notes_held_in(start, end);
+        for event in &mut heard {
+            event.set_tick(event.tick() + offset);
+        }
+        heard.extend(self.windowed_events(start..end, |tick| tick + offset, end + offset));
+        heard
+    }
+
+    /// Whether `heard`, this clip's [`heard_events`](Self::heard_events) at
+    /// `offset`, is every event it has, unaltered: none hidden, no note
+    /// shortened, moved to the window's start or closed (a closed note's
+    /// synthetic off has a fresh id, so it never matches).
+    fn hides_nothing(&self, heard: &[Event], offset: i32) -> bool {
+        let source: HashMap<Uuid, i32> = self
+            .events
+            .iter()
+            .map(|event| (event.id(), event.tick() + offset))
+            .collect();
+        heard.len() == self.events.len()
+            && heard
+                .iter()
+                .all(|event| source.get(&event.id()) == Some(&event.tick()))
+    }
+
     /// The controller moves playback makes around this clip's window that
     /// no event in it holds, so a bake sounds as the clip did: at
     /// `start_tick` the value of a controller held from hidden material
@@ -165,26 +178,53 @@ impl Clip {
     /// `end_tick` the rest of a wheel or the pedal the window leaves off it
     /// (the chase when playback moves on, `Track::seek`); a CC with no rest
     /// stays where it is. `kept` is the
-    /// window's events ([`windowed_events`](Self::windowed_events)); muted
+    /// window's events ([`heard_events`](Self::heard_events)); muted
     /// ones never sound, so they move nothing.
     fn wheel_edges(&self, kept: &[Event], start_tick: i32, end_tick: i32) -> Vec<Event> {
-        let held = self.controllers_at(self.start_tick);
-        let mut at_end = held.clone();
+        let mut at_end = self.controllers_at(self.start_tick);
         for event in kept {
             at_end.apply(event);
         }
 
-        let mut edges: Vec<Event> = held
-            .moved()
-            .filter(|&(controller, value)| controller.rest() != Some(value))
-            .map(|(controller, value)| Event::controller_move_at(start_tick, controller, value, 0))
-            .collect();
+        let mut edges = self.wheels_held_in(start_tick);
         edges.extend(Controller::RESTING.into_iter().filter_map(|resting| {
             let rest = resting.rest()?;
             (at_end.get(resting) != Some(rest))
                 .then(|| Event::new(end_tick, 0, resting.message(rest)))
         }));
         edges
+    }
+
+    /// The start half of [`wheel_edges`](Self::wheel_edges): the value of
+    /// each controller held into the window from before it, as a move at
+    /// `tick`.
+    fn wheels_held_in(&self, tick: i32) -> Vec<Event> {
+        self.controllers_at(self.start_tick)
+            .moved()
+            .filter(|&(controller, value)| controller.rest() != Some(value))
+            .map(|(controller, value)| Event::controller_move_at(tick, controller, value, 0))
+            .collect()
+    }
+
+    /// This clip's events cropped to its window, in place: event ticks, ids
+    /// and mutes are kept, so the clip plays as it did and the clip view
+    /// stays where it is. Notes and wheel moves outside go. A note held into
+    /// the window from before it starts at the window's start, where playback
+    /// chases it in (`heard_span`), and a wheel held in is written there; a
+    /// note running past the end stops at it. The rest a wheel left moved
+    /// goes back to is playback's at the clip's end, as before, so nothing is
+    /// written for it. `None` when the window hides nothing.
+    pub(crate) fn cropped_events(&self) -> Option<Arc<Vec<Event>>> {
+        let wheels = self.wheels_held_in(self.region.start());
+        let heard = self.heard_events(0);
+        if wheels.is_empty() && self.hides_nothing(&heard, 0) {
+            return None;
+        }
+
+        let mut cropped = Clip::new();
+        cropped.restore_events(wheels.into_iter().chain(heard).collect());
+        cropped.calculate_note_lengths();
+        Some(Arc::clone(cropped.shared_events()))
     }
 }
 
@@ -269,7 +309,7 @@ mod tests {
             (240, 720),
             &[
                 (0, 100, 59),   // before the window — hidden
-                (200, 400, 60), // starts before the window — never plays
+                (200, 400, 60), // held into the window — chased in at its start
                 (300, 400, 61), // inside
                 (600, 900, 62), // runs past the end — cut at 720 today
                 (800, 900, 63), // after the window — hidden
@@ -280,7 +320,11 @@ mod tests {
 
         assert_eq!(
             notes(&merged.clip),
-            vec![(60, 100, 61, false), (360, 120, 62, false)]
+            vec![
+                (0, 160, 60, false),
+                (60, 100, 61, false),
+                (360, 120, 62, false)
+            ]
         );
         assert!(!merged.lossless);
     }
@@ -365,8 +409,9 @@ mod tests {
         assert!(merged.lossless);
     }
 
-    /// A note held across a split stops at the split and isn't restarted in
-    /// the right half, so the merge keeps it short — it sounds as before.
+    /// A note held across a split stops at the split and playback strikes it
+    /// again in the right half (`Track::tick`'s chase), so the merge writes
+    /// both parts rather than healing it — it sounds as before.
     #[test]
     fn a_note_cut_by_a_split_stays_cut() {
         let left = piece(0, (0, 480), &[(400, 600, 60)]);
@@ -374,7 +419,10 @@ mod tests {
 
         let merged = Clip::merged(&[&left, &right], 960);
 
-        assert_eq!(notes(&merged.clip), vec![(400, 80, 60, false)]);
+        assert_eq!(
+            notes(&merged.clip),
+            [(400, 80, 60, false), (480, 120, 60, false)]
+        );
     }
 
     /// A same-pitch note ending exactly where the next piece's starts pairs
@@ -513,5 +561,87 @@ mod tests {
             .map(|e| (e.tick(), e.end_tick() - e.tick(), e.note_number().unwrap()))
             .collect();
         assert_eq!(notes, vec![(3900, 100, 61), (4200, 120, 63)]);
+    }
+
+    /// The right half of a clip split in the middle of a note plays the rest
+    /// of it, so a merge and an export keep it, from the half's start.
+    #[test]
+    fn a_note_held_into_the_window_is_merged_and_exported() {
+        let right = piece(480, (480, 960), &[(400, 700, 60), (100, 480, 62)]);
+        let merged = Clip::merged(&[&right], 960);
+        assert_eq!(notes(&merged.clip), [(480, 220, 60, false)]);
+        assert!(!merged.lossless);
+        assert_eq!(exported(&right), [(0, 0x90, 60), (220, 0x80, 60)]);
+    }
+
+    /// `clip` with its events cropped, `None` when nothing is hidden.
+    fn cropped(clip: &Clip) -> Option<Clip> {
+        let mut cropped = clip.clone();
+        cropped.restore_shared_events(clip.cropped_events()?);
+        Some(cropped)
+    }
+
+    /// The crop drops what the window hides and keeps every tick and id; a
+    /// second one finds nothing to do.
+    #[test]
+    fn a_crop_drops_what_the_window_hides_in_place() {
+        let clip = piece(
+            3840,
+            (240, 720),
+            &[(0, 100, 60), (300, 400, 61), (600, 900, 63), (800, 900, 65)],
+        );
+        let cropped = cropped(&clip).unwrap();
+        assert_eq!(
+            notes(&cropped),
+            [(300, 100, 61, false), (600, 120, 63, false)]
+        );
+        assert_eq!(cropped.bounds(), clip.bounds());
+        let id = |clip: &Clip| {
+            let mut events = clip.events().iter();
+            events.find(|e| e.tick() == 300).map(Event::id)
+        };
+        assert_eq!(id(&cropped), id(&clip));
+        assert!(cropped.cropped_events().is_none());
+    }
+
+    /// Playback chases in a note held over the window's start, so the crop
+    /// keeps it from there; one let go on the start goes.
+    #[test]
+    fn a_crop_keeps_a_note_held_into_the_window() {
+        let clip = piece(0, (240, 720), &[(100, 400, 60), (100, 240, 62)]);
+        let cropped = cropped(&clip).unwrap();
+        assert_eq!(notes(&cropped), [(240, 160, 60, false)]);
+
+        let over_both = piece(0, (240, 720), &[(100, 900, 60)]);
+        let events = over_both.cropped_events().unwrap();
+        let ticks: Vec<i32> = events.iter().map(Event::tick).collect();
+        assert_eq!(ticks, [240, 720]);
+    }
+
+    /// A bend held in from before the window is written at its start; its
+    /// return to rest at the end is still playback's, so nothing lands
+    /// outside the window. Mutes stay.
+    #[test]
+    fn a_crop_writes_a_held_bend_and_keeps_mutes() {
+        let mut clip = piece(0, (240, 720), &[(300, 400, 61)]);
+        clip.add_event(Event::new(100, 0, vec![0xE0, 0x00, 0x60]));
+        clip.sort_events_by_tick();
+        let on = clip.events().iter().find(|e| e.tick() == 300).unwrap().id();
+        clip.select_event(Some(on));
+        clip.toggle_muted_for_selected_events();
+
+        let cropped = cropped(&clip).unwrap();
+        assert_eq!(
+            wheel_moves(cropped.events()),
+            [(240, vec![0xE0, 0x00, 0x60])]
+        );
+        assert_eq!(notes(&cropped), [(300, 100, 61, true)]);
+        assert!(cropped.cropped_events().is_none());
+    }
+
+    #[test]
+    fn a_crop_of_a_clip_with_nothing_hidden_is_none() {
+        let clip = piece(0, (0, 480), &[(0, 100, 60), (300, 480, 61)]);
+        assert!(clip.cropped_events().is_none());
     }
 }
