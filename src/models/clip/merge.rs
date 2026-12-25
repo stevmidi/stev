@@ -560,6 +560,23 @@ mod tests {
         assert_eq!(exported(&right), [(0, 0x90, 60), (220, 0x80, 60)]);
     }
 
+    /// Playback chases in only a note with a `NoteOff`
+    /// (`Clip::chased_note_ons_at`), so an open one from before the window
+    /// is silent in it, and no bake may make it sound.
+    #[test]
+    fn an_open_note_from_before_the_window_stays_silent() {
+        let mut clip = piece(480, (480, 960), &[(600, 700, 62)]);
+        clip.add_event(on(400, 60));
+        clip.sort_events_by_tick();
+        assert!(clip.chased_note_ons_at(480).is_empty());
+
+        let merged = Clip::merged(&[&clip], 960);
+        assert_eq!(notes(&merged.clip), [(600, 100, 62, false)]);
+        assert_eq!(exported(&clip), [(120, 0x90, 62), (220, 0x80, 62)]);
+        let cropped = cropped(&clip).expect("the open note is hidden");
+        assert_eq!(notes(&cropped), [(600, 100, 62, false)]);
+    }
+
     /// `clip` with its events cropped, `None` when nothing is hidden.
     fn cropped(clip: &Clip) -> Option<Clip> {
         let mut cropped = clip.clone();

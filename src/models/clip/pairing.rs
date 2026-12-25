@@ -287,7 +287,8 @@ impl Clip {
     /// ([`windowed_events`](Self::windowed_events)), and the notes held into
     /// it from before, from its start, where playback chases them in
     /// ([`heard_span`]; one let go right on the start has no length and is
-    /// left out). Clones keep their ids; the result is unsorted. The one rule
+    /// left out, and an open one is never chased,
+    /// [`chased_note_ons_at`](Self::chased_note_ons_at)). Clones keep their ids; the result is unsorted. The one rule
     /// the merge, the export and the crop (`merge.rs`) carry notes over by.
     pub(super) fn heard_events(&self, offset: i32) -> Vec<Event> {
         let window = (self.region.start(), self.region.end());
@@ -301,7 +302,10 @@ impl Clip {
             if event.event_type() != Some(EventType::NoteOn) {
                 continue;
             }
-            let mut note_off = self.note_off_of(&pairing, idx, end);
+            let Some(&off_idx) = pairing.on_to_off.get(&idx) else {
+                continue;
+            };
+            let mut note_off = self.events[off_idx].clone();
             if let Some((from, to)) = heard_span(event.tick(), note_off.tick(), window)
                 && from < to
             {
