@@ -73,6 +73,19 @@ struct Case {
 /// No setup.
 fn none(_: &mut Harness, _: &mut Record<UndoStep>) {}
 
+/// The lead clip's window halved, so a crop has something to drop, and every
+/// note selected.
+fn hide_half_and_select_all(h: &mut Harness, record: &mut Record<UndoStep>) {
+    select_all(h, record);
+    let tick = h.sequencer.tracks()[0].clips()[0].region_length() / 2;
+    let edge = ClipEdge::End;
+    run_command(
+        h,
+        record,
+        SequencerCommand::SetClipWindowEdge { edge, tick },
+    );
+}
+
 /// Every event of the lead clip selected.
 fn select_all(h: &mut Harness, record: &mut Record<UndoStep>) {
     run_command(h, record, SequencerCommand::SelectAllEvents);
@@ -353,8 +366,8 @@ const CASES: &[Case] = &[
         command: |_| SequencerCommand::QuantizeEvents,
     },
     Case {
-        name: "CropClip",
-        setup: none,
+        name: "CropClip (half hidden, all selected)",
+        setup: hide_half_and_select_all,
         command: |_| SequencerCommand::CropClip,
     },
     Case {

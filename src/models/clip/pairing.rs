@@ -275,25 +275,59 @@ impl Clip {
         }
 
         let fold = |tick: i32| (tick - phase_origin).rem_euclid(loop_len);
-        self.restore_events(self.windowed_events(window_start..window_end, fold, loop_len - 1));
+        let pairing = self.pair_note_events();
+        let window = window_start..window_end;
+        self.restore_events(self.windowed_events(&pairing, window, fold, loop_len - 1));
         self.region_mut().set_region(Some(0), Some(loop_len));
         self.calculate_note_lengths();
+    }
+
+    /// The events the clip's window plays, muted ones included, moved
+    /// `offset` ticks later: what lies in it
+    /// ([`windowed_events`](Self::windowed_events)), and the notes held into
+    /// it from before, from its start, where playback chases them in
+    /// ([`heard_span`]; one let go right on the start has no length and is
+    /// left out). Clones keep their ids; the result is unsorted. The one rule
+    /// the merge, the export and the crop (`merge.rs`) carry notes over by.
+    pub(super) fn heard_events(&self, offset: i32) -> Vec<Event> {
+        let window = (self.region.start(), self.region.end());
+        let (start, end) = window;
+        let pairing = self.pair_note_events();
+        let shift = |tick: i32| tick + offset;
+        let mut heard = self.windowed_events(&pairing, start..end, shift, end + offset);
+
+        let before = self.events.iter().take_while(|event| event.tick() < start);
+        for (idx, event) in before.enumerate() {
+            if event.event_type() != Some(EventType::NoteOn) {
+                continue;
+            }
+            let mut note_off = self.note_off_of(&pairing, idx, end);
+            if let Some((from, to)) = heard_span(event.tick(), note_off.tick(), window)
+                && from < to
+            {
+                let mut note_on = event.clone();
+                note_on.set_tick(shift(from));
+                note_off.set_tick(shift(to));
+                heard.extend([note_on, note_off]);
+            }
+        }
+        heard
     }
 
     /// The events in `window`, retimed by `retime`, note pairs kept together:
     /// a paired `NoteOff` lands at its `NoteOn`'s retimed tick plus the note
     /// length, stopped at `last_tick`; a still-open note closes at
-    /// `last_tick` (its synthetic off muted like its `NoteOn`); orphan offs
-    /// are dropped. Clones keep their ids; the result is unsorted. The one
-    /// rule [`fold_into_loop`](Self::fold_into_loop) and Merge Clips' bake
-    /// (`merge.rs`) carry notes out of a window by.
-    pub(super) fn windowed_events(
+    /// `last_tick`; orphan offs are dropped. `pairing` is this clip's. Clones
+    /// keep their ids; the result is unsorted. The one rule
+    /// [`fold_into_loop`](Self::fold_into_loop) and
+    /// [`heard_events`](Self::heard_events) carry notes out of a window by.
+    fn windowed_events(
         &self,
+        pairing: &NotePairing,
         window: Range<i32>,
         retime: impl Fn(i32) -> i32,
         last_tick: i32,
     ) -> Vec<Event> {
-        let pairing = self.pair_note_events();
         let mut kept = Vec::with_capacity(self.events.len());
 
         for (idx, event) in self.events.iter().enumerate() {
@@ -306,23 +340,12 @@ impl Clip {
             retimed.set_tick(retime(tick));
             match event.event_type() {
                 Some(EventType::NoteOn) => {
-                    let on_tick = retimed.tick();
-                    kept.push(retimed);
-
-                    let note_off = match pairing.on_to_off.get(&idx) {
-                        Some(&off_idx) => {
-                            let length = self.events[off_idx].tick() - tick;
-                            let mut note_off = self.events[off_idx].clone();
-                            note_off.set_tick((on_tick + length).min(last_tick));
-                            note_off
-                        }
-                        None => {
-                            let mut note_off = Self::note_off_for(event, last_tick);
-                            note_off.set_muted(event.is_muted());
-                            note_off
-                        }
-                    };
-                    kept.push(note_off);
+                    let mut note_off = self.note_off_of(pairing, idx, last_tick);
+                    if pairing.on_to_off.contains_key(&idx) {
+                        let length = note_off.tick() - tick;
+                        note_off.set_tick((retimed.tick() + length).min(last_tick));
+                    }
+                    kept.extend([retimed, note_off]);
                 }
                 // Paired offs travel with their on; orphan offs are dropped.
                 Some(EventType::NoteOff) => {}
@@ -340,35 +363,17 @@ impl Clip {
         Event::new(tick, 0, vec![0x80 | channel, note, 0])
     }
 
-    /// Every note that starts before `start` and is still held after it, as
-    /// its pair laid from `start` to its end, stopped at `end`; an open one
-    /// closes there. Clones keep their ids and mutes. What playback chases in
-    /// at a window's start ([`held_at`]), less a note let go right on it,
-    /// which would have no length.
-    pub(super) fn notes_held_in(&self, start: i32, end: i32) -> Vec<Event> {
-        let pairing = self.pair_note_events();
-        let mut held = Vec::new();
-        for (idx, event) in self.events.iter().enumerate() {
-            if event.event_type() != Some(EventType::NoteOn) || event.tick() >= start {
-                continue;
-            }
-            let mut note_off = match pairing.on_to_off.get(&idx) {
-                Some(&off_idx) => self.events[off_idx].clone(),
-                None => {
-                    let mut note_off = Self::note_off_for(event, end);
-                    note_off.set_muted(event.is_muted());
-                    note_off
-                }
-            };
-            if note_off.tick() <= start {
-                continue;
-            }
-            note_off.set_tick(note_off.tick().min(end));
-            let mut note_on = event.clone();
-            note_on.set_tick(start);
-            held.extend([note_on, note_off]);
+    /// The `NoteOff` ending the note at `on_idx`: a clone of its paired one,
+    /// or for a still-open note a synthetic one at `last_tick`, muted like
+    /// its `NoteOn`.
+    fn note_off_of(&self, pairing: &NotePairing, on_idx: usize, last_tick: i32) -> Event {
+        if let Some(&off_idx) = pairing.on_to_off.get(&on_idx) {
+            return self.events[off_idx].clone();
         }
-        held
+        let note_on = &self.events[on_idx];
+        let mut note_off = Self::note_off_for(note_on, last_tick);
+        note_off.set_muted(note_on.is_muted());
+        note_off
     }
 
     /// Clones the `NoteOff`s for notes that have started but not ended at the

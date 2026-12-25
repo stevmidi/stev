@@ -16,6 +16,7 @@
 //! is the clip view's `⌘+J`: what the window hides dropped. See
 //! `050-undo-redo.md`.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -789,23 +790,30 @@ pub(crate) struct CropClipEdit {
     state: ClipEventsEditState,
     /// The cropped events, put in by every `edit()`.
     cropped: Arc<Vec<Event>>,
+    /// The selected notes the crop keeps, the selection after it.
+    kept_selection: Vec<Uuid>,
 }
 
 impl CropClipEdit {
     /// The crop of the selected clip. `None` with no clip, or when its
     /// window hides nothing.
     pub(crate) fn from_sequencer(sequencer: &Sequencer) -> Option<Self> {
+        let cropped = sequencer.selected_clip()?.cropped_events()?;
+        let state = ClipEventsEditState::from_selected_clip(sequencer)?;
+        let kept: HashSet<Uuid> = cropped.iter().map(Event::id).collect();
+        let mut kept_selection = state.selected_event_ids.clone();
+        kept_selection.retain(|id| kept.contains(id));
         Some(Self {
-            cropped: sequencer.selected_clip()?.cropped_events()?,
-            state: ClipEventsEditState::from_selected_clip(sequencer)?,
+            state,
+            cropped,
+            kept_selection,
         })
     }
 
     /// Puts the cropped events in; the notes still there stay selected.
     pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
         let cropped = Arc::clone(&self.cropped);
-        let mut selection = self.state.selected_event_ids.clone();
-        selection.retain(|id| cropped.iter().any(|event| event.id() == *id));
+        let selection = self.kept_selection.clone();
         self.state.edit_with(sequencer, |clip| {
             clip.restore_shared_events(cropped);
             clip.restore_event_selection(&selection);

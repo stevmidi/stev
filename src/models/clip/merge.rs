@@ -1,7 +1,8 @@
 //! Baking clips into what they play — the model half of Merge Clips
 //! (`⌘+J`, `PasteClipsEdit::merging`), of the clip view's crop (`⌘+J` there,
-//! `CropClipEdit`) and of the MIDI clip export (`⌘+⇧+E`). Only what plays is carried over, so the merged clip sounds
-//! exactly like the clips it replaces, and an exported file like the clip.
+//! `CropClipEdit`) and of the MIDI clip export (`⌘+⇧+E`). Only what plays is
+//! carried over, so the merged clip sounds exactly like the clips it
+//! replaces, and an exported file like the clip.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::core::midi::message::Controller;
+use crate::models::controllers::ControllerValues;
 use crate::models::event::Event;
 
 use super::Clip;
@@ -137,23 +139,6 @@ impl Clip {
         lossless
     }
 
-    /// The events the window plays, muted ones included, moved `offset`
-    /// ticks later: what lies in it
-    /// ([`windowed_events`](Self::windowed_events)), and the notes held into
-    /// it from before, from its start, where playback chases them in
-    /// ([`notes_held_in`](Self::notes_held_in)). Clones keep their ids; the
-    /// result is unsorted. The one rule the merge, the export and the crop
-    /// carry notes over by; [`wheel_edges`](Self::wheel_edges) is the wheels'.
-    fn heard_events(&self, offset: i32) -> Vec<Event> {
-        let (start, end) = (self.region.start(), self.region.end());
-        let mut heard = self.notes_held_in(start, end);
-        for event in &mut heard {
-            event.set_tick(event.tick() + offset);
-        }
-        heard.extend(self.windowed_events(start..end, |tick| tick + offset, end + offset));
-        heard
-    }
-
     /// Whether `heard`, this clip's [`heard_events`](Self::heard_events) at
     /// `offset`, is every event it has, unaltered: none hidden, no note
     /// shortened, moved to the window's start or closed (a closed note's
@@ -177,16 +162,17 @@ impl Clip {
     /// or the pedal off its rest, anything else moved there — and at
     /// `end_tick` the rest of a wheel or the pedal the window leaves off it
     /// (the chase when playback moves on, `Track::seek`); a CC with no rest
-    /// stays where it is. `kept` is the
-    /// window's events ([`heard_events`](Self::heard_events)); muted
-    /// ones never sound, so they move nothing.
+    /// stays where it is. `kept` is the window's events
+    /// ([`heard_events`](Self::heard_events)); muted ones never sound, so
+    /// they move nothing.
     fn wheel_edges(&self, kept: &[Event], start_tick: i32, end_tick: i32) -> Vec<Event> {
-        let mut at_end = self.controllers_at(self.start_tick);
+        let held = self.controllers_at(self.start_tick);
+        let mut edges = Self::wheels_held_in(&held, start_tick);
+
+        let mut at_end = held;
         for event in kept {
             at_end.apply(event);
         }
-
-        let mut edges = self.wheels_held_in(start_tick);
         edges.extend(Controller::RESTING.into_iter().filter_map(|resting| {
             let rest = resting.rest()?;
             (at_end.get(resting) != Some(rest))
@@ -195,12 +181,11 @@ impl Clip {
         edges
     }
 
-    /// The start half of [`wheel_edges`](Self::wheel_edges): the value of
-    /// each controller held into the window from before it, as a move at
-    /// `tick`.
-    fn wheels_held_in(&self, tick: i32) -> Vec<Event> {
-        self.controllers_at(self.start_tick)
-            .moved()
+    /// The start half of [`wheel_edges`](Self::wheel_edges): each controller
+    /// off its rest in `held`, the values held into the window from before
+    /// it, as a move at `tick`.
+    fn wheels_held_in(held: &ControllerValues, tick: i32) -> Vec<Event> {
+        held.moved()
             .filter(|&(controller, value)| controller.rest() != Some(value))
             .map(|(controller, value)| Event::controller_move_at(tick, controller, value, 0))
             .collect()
@@ -215,7 +200,8 @@ impl Clip {
     /// goes back to is playback's at the clip's end, as before, so nothing is
     /// written for it. `None` when the window hides nothing.
     pub(crate) fn cropped_events(&self) -> Option<Arc<Vec<Event>>> {
-        let wheels = self.wheels_held_in(self.region.start());
+        let held = self.controllers_at(self.start_tick);
+        let wheels = Self::wheels_held_in(&held, self.region.start());
         let heard = self.heard_events(0);
         if wheels.is_empty() && self.hides_nothing(&heard, 0) {
             return None;
@@ -224,7 +210,7 @@ impl Clip {
         let mut cropped = Clip::new();
         cropped.restore_events(wheels.into_iter().chain(heard).collect());
         cropped.calculate_note_lengths();
-        Some(Arc::clone(cropped.shared_events()))
+        Some(cropped.events)
     }
 }
 
