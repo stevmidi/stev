@@ -61,7 +61,7 @@ pub(crate) use event_edits::{
 pub(crate) use marker_edit::SetMarkerEdit;
 pub(crate) use meter_edit::SetMeterEdit;
 pub(crate) use pass_steps::{PassRefusal, PassStep, PassStepEdit};
-pub(crate) use tempo_edit::{SetTempoEdit, TempoGesture};
+pub(crate) use tempo_edit::{SetTempoEdit, SetTempoMapEdit, TempoGesture};
 pub(crate) use track_edits::{
     AddTrackEdit, RemoveTrackEdit, RenameTrackEdit, SetKnobParamEdit, SetTrackOutputEdit,
 };
@@ -527,8 +527,10 @@ pub(crate) enum EditResult {
         /// Its plugin now, state blob included — `None` for MIDI Out.
         instrument: Option<InstrumentRef>,
     },
-    /// The project tempo changed (`SetTempoEdit`'s edit and undo). The view
-    /// reads the tempo from its atomic, so the handler only wakes it.
+    /// A section's tempo or the tempo map changed (`SetTempoEdit`'s and
+    /// `SetTempoMapEdit`'s edit and undo). The view reads the live tempo
+    /// from its atomic and gets the map from the `"sequencer"` thread's loop
+    /// (`EventHandlers::sync_tempo_map`), so the handler only wakes it.
     TempoChanged,
     /// The project's meter changed (`SetMeterEdit`'s edit and undo). The
     /// view reads the meter from its atomic, so the handler only wakes it.
@@ -788,6 +790,7 @@ sequencer_edit_dispatch!(
     SetTrackOutput(SetTrackOutputEdit),
     SetKnobParam(SetKnobParamEdit),
     SetTempo(SetTempoEdit),
+    SetTempoMap(SetTempoMapEdit),
     SetMeter(SetMeterEdit),
     SetMarker(SetMarkerEdit),
 );
@@ -828,7 +831,8 @@ impl SequencerEdit {
             | SequencerEdit::InsertNotes(_)
             | SequencerEdit::ReplaceClipNotes(_)
             | SequencerEdit::DragNotes(_)
-            | SequencerEdit::SetMarker(_) => true,
+            | SequencerEdit::SetMarker(_)
+            | SequencerEdit::SetTempoMap(_) => true,
             SequencerEdit::AddTrack(_)
             | SequencerEdit::RemoveTrack(_)
             | SequencerEdit::RenameTrack(_)

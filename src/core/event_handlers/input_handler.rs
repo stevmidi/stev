@@ -135,6 +135,11 @@ impl EventHandlers {
             InputEvent::Action(Action::SetMarker(number)) => {
                 self.send_sequencer(SequencerCommand::SetMarker { number: *number });
             }
+            // `S` starts a tempo section at the cursor's bar
+            // (`740-tempo-sections.md` decision 2).
+            InputEvent::Action(Action::AddTempoSection) => {
+                self.send_sequencer(SequencerCommand::AddTempoSection);
+            }
             InputEvent::Action(Action::RecallMarker(number)) => {
                 self.send_transport(TransportCommand::RecallMarker { number: *number });
             }

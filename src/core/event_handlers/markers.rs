@@ -4,6 +4,8 @@
 //! in `handle_sequencer_command`); the time edits that carry them re-send
 //! the mirror from their `handle_edit_result` arms.
 
+use crate::models::tempo_map::TempoMap;
+
 use super::*;
 
 impl EventHandlers {
@@ -14,6 +16,21 @@ impl EventHandlers {
             .send(UiEvent::MarkersChanged {
                 markers: sequencer.markers().clone(),
             })
+            .ok();
+        self.request_repaint();
+    }
+
+    /// Sends `Display` the tempo map when it differs from `shown`, the one
+    /// last sent, and keeps it there: from the `"sequencer"` thread's loop,
+    /// so whatever changed the map (`S`, a fit, a time edit, an undo, a
+    /// load), the section flags follow (`740-tempo-sections.md`).
+    pub(crate) fn sync_tempo_map(&self, sequencer: &Sequencer, shown: &mut TempoMap) {
+        if sequencer.tempo_map() == shown {
+            return;
+        }
+        *shown = sequencer.tempo_map().clone();
+        self.ui_event_tx
+            .send(UiEvent::TempoMapChanged { map: shown.clone() })
             .ok();
         self.request_repaint();
     }

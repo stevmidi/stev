@@ -1,7 +1,8 @@
-//! Undoable retime of one clip together with the project tempo: Enter's
-//! tempo fit to the project's only clip (`220-capture-without-pending-view.md`)
-//! and `⌥=`/`⌥-`'s one-bar stretch (`010-keybindings.md`). While a project
-//! has one clip, that clip *is* the tempo reference: `[`/`]` shape its exact
+//! Undoable retime of one clip together with its section's tempo: Enter's
+//! tempo fit to a section's only clip (`220-capture-without-pending-view.md`,
+//! `740-tempo-sections.md` decision 5) and `⌥=`/`⌥-`'s one-bar stretch
+//! (`010-keybindings.md`). While a section (the project, with no section
+//! markers) has one clip, that clip *is* its tempo reference: `[`/`]` shape its exact
 //! length by ear with the tempo left alone, Enter then makes that length a
 //! whole number of bars by changing the tempo rather than by rounding the
 //! edge, and `⌥=`/`⌥-` fix a bar count that came out wrong. Nothing about
@@ -27,35 +28,45 @@ use super::super::EditResult;
 // RetimeClipEdit
 // ---------------------------------------------------------------------------
 
-/// Why a retime was refused: it would set the project tempo (µs per
-/// quarter, held here) outside the app's range, `TEMPO_BPM_MIN`..=
-/// `TEMPO_BPM_MAX`. Nothing changes and no undo step is recorded, and the
-/// footer says why — as a transpose leaving MIDI's range is refused, and
-/// rather than clamping, which would stop the clip lasting as long as it
-/// was played (issue #42).
+/// Why a retime was refused. Nothing changes and no undo step is recorded,
+/// and the footer says why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RetimeRefusal(i32);
+pub(crate) enum RetimeRefusal {
+    /// It would set the section's tempo (µs per quarter, held here) outside
+    /// the app's range, `TEMPO_BPM_MIN`..=`TEMPO_BPM_MAX` — refused as a
+    /// transpose leaving MIDI's range is, rather than clamped, which would
+    /// stop the clip lasting as long as it was played (issue #42).
+    TempoOutOfRange(i32),
+    /// The clip runs, or would run, past the next section marker: fitted, it
+    /// would play across two tempos (`740-tempo-sections.md` decision 7).
+    CrossesSection,
+}
 
 impl RetimeRefusal {
     /// The footer line.
     pub(crate) fn message(self) -> String {
-        format!(
-            "That would set {} BPM; tempos run {TEMPO_BPM_MIN}–{TEMPO_BPM_MAX} BPM",
-            format_bpm(self.0)
-        )
+        match self {
+            RetimeRefusal::TempoOutOfRange(tempo_us) => format!(
+                "That would set {} BPM; tempos run {TEMPO_BPM_MIN}–{TEMPO_BPM_MAX} BPM",
+                format_bpm(tempo_us)
+            ),
+            RetimeRefusal::CrossesSection => {
+                "The clip runs past the next tempo section: trim it with ] first".to_owned()
+            }
+        }
     }
 }
 
-/// Everything a retime changes: where the clip sits, its events and the
-/// project tempo.
+/// Everything a retime changes: where the clip sits, its events and its
+/// section's tempo.
 #[derive(Clone)]
 struct RetimedState {
     /// The clip's bounds.
     bounds: ClipBounds,
     /// The clip's events, shared with the clip (`Clip::shared_events`).
     events: Arc<Vec<Event>>,
-    /// The project tempo, µs per quarter note — what a retime of the
-    /// project's only clip sets (`RetimeClipEdit::sets_tempo`).
+    /// The clip's section's tempo, µs per quarter note — what a retime of a
+    /// section's only clip sets (`RetimeClipEdit::sets_tempo`).
     tempo_us: i32,
     /// The clip cursor, event ticks — a retime rescales it with the events.
     cursor_tick: i32,
@@ -86,8 +97,8 @@ impl Retime {
     }
 }
 
-/// Retimes one clip's events and, when it is the project's only clip, the
-/// project tempo with them — Enter's fit ([`fit_sole_clip`](Self::fit_sole_clip))
+/// Retimes one clip's events and, when it is its section's only clip, the
+/// section's tempo with them — Enter's fit ([`fit_sole_clip`](Self::fit_sole_clip))
 /// or `⌥=`/`⌥-` ([`rescale_selected`](Self::rescale_selected)). Either way the
 /// window start is then put back on a bar line
 /// (`Clip::align_window_start_to_bar`). The first `edit()` computes that and
@@ -102,10 +113,12 @@ pub(crate) struct RetimeClipEdit {
     clip_id: Uuid,
     /// Which retime.
     retime_kind: Retime,
-    /// Whether the edit moves the project tempo: only on the project's only
-    /// clip. When not, neither it nor its undo/redo touch the tempo, so a
-    /// tap tempo in between survives.
+    /// Whether the edit moves its section's tempo: only on the section's
+    /// only clip. When not, neither it nor its undo/redo touch the tempo, so
+    /// a tap tempo in between survives.
     sets_tempo: bool,
+    /// Where the clip's section starts: the section whose tempo it sets.
+    section: i32,
     /// State before the first `edit()`.
     before: RetimedState,
     /// State after the first `edit()`, replayed by redo.
@@ -116,20 +129,15 @@ pub(crate) struct RetimeClipEdit {
 }
 
 impl RetimeClipEdit {
-    /// Fits the tempo to the project's only clip as it stands (Enter).
-    /// `Ok(None)` unless there is exactly one clip, or when it is already
-    /// whole bars from a bar line — nothing to fit; refused when the fitted
-    /// tempo, after its one octave step, is outside the app's range.
+    /// Fits the live section's tempo to its only clip as it stands (Enter):
+    /// the section at the cursor while stopped, under the playhead while
+    /// running (`740-tempo-sections.md` decisions 5 and 8). `Ok(None)` unless
+    /// the section has exactly one clip, or when it is already whole bars
+    /// from a bar line — nothing to fit; refused when the fitted tempo,
+    /// after its one octave step, is outside the app's range, or when the
+    /// clip runs past the next section marker.
     pub(crate) fn fit_sole_clip(sequencer: &Sequencer) -> Result<Option<Self>, RetimeRefusal> {
-        if sequencer.number_of_clips() != 1 {
-            return Ok(None);
-        }
-        let Some((track_idx, clip)) = sequencer
-            .tracks()
-            .iter()
-            .enumerate()
-            .find_map(|(idx, track)| track.clips().first().map(|clip| (idx, clip)))
-        else {
+        let Some((track_idx, clip)) = sequencer.section_sole_clip(sequencer.live_tick()) else {
             return Ok(None);
         };
         let meter = sequencer.meter();
@@ -165,23 +173,36 @@ impl RetimeClipEdit {
 
     /// The edit on `clip` (on `track_idx`), its state before taken now —
     /// refused when it sets the tempo and that tempo is outside the app's
-    /// range ([`Retime::tempo_us`], the tempo `edit()` will set).
+    /// range ([`Retime::tempo_us`], the tempo `edit()` will set), or the
+    /// clip runs, before or after, past the next section marker.
     fn new(
         sequencer: &Sequencer,
         track_idx: usize,
         clip: &Clip,
         retime_kind: Retime,
     ) -> Result<Self, RetimeRefusal> {
-        let sets_tempo = sequencer.number_of_clips() == 1;
+        let sets_tempo = sequencer.is_alone_in_its_section(clip);
+        let map = sequencer.tempo_map();
+        let section = map.section_start(clip.start_tick());
+        let current_tempo = map.tempo_at(section);
         if sets_tempo
-            && let Some(tempo_us) = retime_kind.tempo_us(
-                clip.region_length(),
-                sequencer.tempo_us(),
-                sequencer.meter(),
-            )
-            && clamp_tempo_us(tempo_us) != tempo_us
+            && let Some(tempo_us) =
+                retime_kind.tempo_us(clip.region_length(), current_tempo, sequencer.meter())
         {
-            return Err(RetimeRefusal(tempo_us));
+            if clamp_tempo_us(tempo_us) != tempo_us {
+                return Err(RetimeRefusal::TempoOutOfRange(tempo_us));
+            }
+            // The clip keeps its wall-clock length: its ticks scale by the
+            // tempo's inverse.
+            let after =
+                i64::from(clip.region_length()) * i64::from(current_tempo) / i64::from(tempo_us);
+            let reach = i64::from(clip.region_length()).max(after);
+            if map
+                .section_end(clip.start_tick())
+                .is_some_and(|end| i64::from(clip.start_tick()) + reach > i64::from(end))
+            {
+                return Err(RetimeRefusal::CrossesSection);
+            }
         }
 
         Ok(Self {
@@ -189,10 +210,11 @@ impl RetimeClipEdit {
             clip_id: clip.id(),
             retime_kind,
             sets_tempo,
+            section,
             before: RetimedState {
                 bounds: clip.bounds(),
                 events: Arc::clone(clip.shared_events()),
-                tempo_us: sequencer.tempo_us(),
+                tempo_us: current_tempo,
                 cursor_tick: clip.cursor_tick(),
             },
             after: None,
@@ -211,7 +233,7 @@ impl RetimeClipEdit {
             return self.restore(sequencer, after, self.retime);
         }
 
-        let current_tempo = sequencer.tempo_us();
+        let current_tempo = sequencer.tempo_at(self.section);
         let meter = sequencer.meter();
         let Some(((after, metadata), retime)) = self.edit_clip(sequencer, |clip| {
             let (tempo_us, retime) = match self.retime_kind {
@@ -238,7 +260,7 @@ impl RetimeClipEdit {
         self.retime = retime;
 
         if self.sets_tempo {
-            sequencer.set_tempo(after.tempo_us);
+            sequencer.set_section_tempo(self.section, after.tempo_us);
         }
         self.after = Some(after);
         EditResult::ClipResized {
@@ -292,7 +314,7 @@ impl RetimeClipEdit {
         };
 
         if self.sets_tempo {
-            sequencer.set_tempo(state.tempo_us);
+            sequencer.set_section_tempo(self.section, state.tempo_us);
         }
         EditResult::ClipResized {
             clip: metadata,
@@ -722,7 +744,10 @@ mod tests {
         let Err(refusal) = RetimeClipEdit::rescale_selected(&sequencer, 1) else {
             panic!("320 BPM is past the range");
         };
-        assert_eq!(time::format_bpm(refusal.0), "320.00");
+        assert_eq!(
+            refusal,
+            RetimeRefusal::TempoOutOfRange(time::bpm_to_tempo_us(320))
+        );
         assert_eq!(clip(&sequencer).region_length(), bar * 3);
     }
 
@@ -755,7 +780,10 @@ mod tests {
         let Err(refusal) = RetimeClipEdit::fit_sole_clip(&sequencer) else {
             panic!("480 BPM is past the range");
         };
-        assert_eq!(time::format_bpm(refusal.0), "480.00");
+        let RetimeRefusal::TempoOutOfRange(tempo_us) = refusal else {
+            panic!("refused for its tempo");
+        };
+        assert_eq!(time::format_bpm(tempo_us), "480.00");
         assert_eq!(clip(&sequencer).region_length(), bar / 8);
     }
 

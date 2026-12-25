@@ -14,6 +14,7 @@
 
 use egui::{CornerRadius, FontId, Galley, Painter, Rect, Stroke, pos2};
 
+use crate::core::time::format_bpm;
 use crate::models::markers::{MAX_MARKER, Markers};
 
 use super::*;
@@ -168,6 +169,47 @@ impl Display {
                 flag.left + POLE_W + (flag.width - POLE_W - label.size().x) * 0.5
             };
             flags.galley(pos2(x, label_y), label, theme::fg());
+        }
+    }
+
+    /// Draws the tempo section markers (`740-tempo-sections.md` decision 3)
+    /// in the strip, under the numbered flags: each a pole on its bar line
+    /// and its tempo beside it (`93.00`), in `fg_dim` and unfilled, so it
+    /// reads apart from a numbered marker and never covers one.
+    pub(super) fn draw_section_flags(&self, painter: &Painter, rect: Rect) {
+        let changes = self.tempo_map.changes();
+        if changes.is_empty() {
+            return;
+        }
+        let (top, bottom) = self.marker_strip_span(rect);
+        let font = FontId::proportional(theme::FONT_SIZE_TL);
+        let ppp = painter.pixels_per_point();
+        let ink = ink_span(&painter.layout_no_wrap("1".to_owned(), font.clone(), theme::fg()));
+        let (flag_top, flag_bottom) =
+            flag_span(self.marker_strip_floor(rect, ppp), ink.1 - ink.0, ppp);
+        let label_y = flag_top + (LABEL_PAD_Y * ppp).round() / ppp - ink.0;
+        let content = Rect::from_x_y_ranges(
+            self.content_origin_x()..=self.content_right_x(),
+            top..=bottom,
+        );
+        let flags = painter.with_clip_rect(content.intersect(painter.clip_rect()));
+        for change in changes {
+            let left = self.tick_to_screen_x(change.tick);
+            if left > self.content_right_x() {
+                break;
+            }
+            flags.vline(
+                left + POLE_W * 0.5,
+                flag_top..=flag_bottom,
+                Stroke::new(POLE_W, theme::fg_dim()),
+            );
+            let label =
+                flags.layout_no_wrap(format_bpm(change.tempo_us), font.clone(), theme::fg_dim());
+            flags.galley(
+                pos2(left + POLE_W + LABEL_PAD_X, label_y),
+                label,
+                theme::fg_dim(),
+            );
         }
     }
 

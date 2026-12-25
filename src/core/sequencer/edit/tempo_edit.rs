@@ -1,9 +1,13 @@
-//! [`SetTempoEdit`]: the project tempo as one undo step — typed into the
-//! header's BPM field, dragged on its chip, or tapped (`T`). A drag or a tap
+//! [`SetTempoEdit`]: a section's tempo as one undo step — typed into the
+//! header's BPM field, dragged on its chip, or tapped (`T`). The section is
+//! the live one: at the cursor while stopped, under the playhead while
+//! running (`740-tempo-sections.md` decision 8); with no section markers,
+//! the project tempo. A drag or a tap
 //! burst sends a step per change; the steps of one gesture merge into a single
 //! undo step (`SequencerEdit::merge`).
 
 use crate::core::time::{clamp_tempo_us, round_tempo_us};
+use crate::models::tempo_map::TempoMap;
 
 use super::{EditResult, Sequencer};
 
@@ -17,8 +21,10 @@ pub(crate) enum TempoGesture {
     Taps(u64),
 }
 
-/// Sets the project tempo.
+/// Sets one section's tempo.
 pub(crate) struct SetTempoEdit {
+    /// Where the section starts (0 for the first).
+    section: i32,
     /// The tempo before, µs per quarter.
     before: i32,
     /// The tempo after, µs per quarter.
@@ -36,9 +42,11 @@ impl SetTempoEdit {
         tempo_us: i32,
         gesture: Option<TempoGesture>,
     ) -> Option<Self> {
-        let before = sequencer.tempo_us();
+        let section = sequencer.live_section_start();
+        let before = sequencer.tempo_at(section);
         let after = round_tempo_us(clamp_tempo_us(tempo_us));
         (before != after).then_some(SetTempoEdit {
+            section,
             before,
             after,
             gesture,
@@ -47,19 +55,20 @@ impl SetTempoEdit {
 
     /// Sets the new tempo.
     pub(crate) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        sequencer.set_tempo(self.after);
+        sequencer.set_section_tempo(self.section, self.after);
         EditResult::TempoChanged
     }
 
     /// Puts the old one back.
     pub(crate) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        sequencer.set_tempo(self.before);
+        sequencer.set_section_tempo(self.section, self.before);
         EditResult::TempoChanged
     }
 
-    /// Whether `other` is a later step of this edit's gesture.
+    /// Whether `other` is a later step of this edit's gesture, on the same
+    /// section.
     pub(crate) fn same_gesture(&self, other: &Self) -> bool {
-        self.gesture.is_some() && self.gesture == other.gesture
+        self.gesture.is_some() && self.gesture == other.gesture && self.section == other.section
     }
 
     /// Takes in `later`, a step of the same gesture. Steps are absolute, so
@@ -75,6 +84,46 @@ impl SetTempoEdit {
     }
 }
 
+/// Replaces the tempo map: a section marker placed (`S`), and in phase 2
+/// moved or removed from the marker strip (`740-tempo-sections.md`
+/// decisions 2, 3 and 9). The whole map before and after, as
+/// `SetMarkerEdit` keeps the markers.
+pub(crate) struct SetTempoMapEdit {
+    /// The map before.
+    before: TempoMap,
+    /// The map after.
+    after: TempoMap,
+}
+
+impl SetTempoMapEdit {
+    /// `S`: a section marker on the bar line at or before the arranger
+    /// cursor, at the tempo already in effect there, so nothing sounds
+    /// different (decision 2). `None` on bar 1, which the first section
+    /// owns, and where one already is: no undo step for it.
+    pub(crate) fn at_cursor(sequencer: &Sequencer) -> Option<Self> {
+        let tick = sequencer
+            .meter()
+            .bar_line_at_or_before(sequencer.cursor_tick());
+        let before = sequencer.tempo_map().clone();
+        let mut after = before.clone();
+        after
+            .add_change(tick)
+            .then_some(SetTempoMapEdit { before, after })
+    }
+
+    /// Puts the new map in.
+    pub(crate) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        sequencer.set_tempo_map(self.after.clone());
+        EditResult::TempoChanged
+    }
+
+    /// Puts the old one back.
+    pub(crate) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        sequencer.set_tempo_map(self.before.clone());
+        EditResult::TempoChanged
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use undo::Record;
@@ -85,7 +134,12 @@ mod tests {
         TEMPO_BPM_MAX, bpm_hundredths_to_tempo_us, bpm_to_tempo_us, tempo_us_to_bpm_hundredths,
     };
 
-    use super::{SetTempoEdit, TempoGesture};
+    use std::sync::atomic::Ordering;
+
+    use crate::core::time::Meter;
+    use crate::models::tempo_map::TempoChange;
+
+    use super::{SetTempoEdit, SetTempoMapEdit, TempoGesture, TempoMap};
 
     /// Records a tempo step to `tempo_us` in `gesture`, if it changes anything.
     fn set(
@@ -236,5 +290,99 @@ mod tests {
             Some(TempoGesture::Taps(0)),
         );
         assert_eq!(record.len(), 2);
+    }
+
+    /// The bars of the test sequencer's 4/4.
+    const BAR: i32 = Meter::FOUR_FOUR.bar_ticks();
+
+    /// The test sequencer with a section from bar 5 at 100 BPM.
+    fn with_a_section() -> Sequencer {
+        let mut sequencer = test_sequencer();
+        sequencer.set_tempo_map(TempoMap::from_saved(
+            500_000,
+            [TempoChange {
+                tick: 4 * BAR,
+                tempo_us: 600_000,
+            }],
+        ));
+        sequencer
+    }
+
+    /// Stopped, the tempo set is the cursor's section's; running, the
+    /// playhead's (`740-tempo-sections.md` decision 8). The live tempo
+    /// follows the same tick.
+    #[test]
+    fn a_tempo_is_set_on_the_live_section() {
+        let mut sequencer = with_a_section();
+        let mut record = Record::new();
+
+        sequencer.cursor_tick.store(5 * BAR, Ordering::Relaxed);
+        sequencer.publish_tempo();
+        assert_eq!(sequencer.tempo_us(), 600_000, "the cursor's section");
+        set(&mut record, &mut sequencer, 400_000, None);
+        assert_eq!(sequencer.tempo_at(5 * BAR), 400_000);
+        assert_eq!(sequencer.tempo_map().first(), 500_000);
+
+        sequencer.running.store(true, Ordering::Relaxed);
+        sequencer.playback_tick.store(BAR, Ordering::Relaxed);
+        sequencer.publish_tempo();
+        assert_eq!(sequencer.tempo_us(), 500_000, "the playhead's section");
+        set(&mut record, &mut sequencer, 375_000, None);
+        assert_eq!(sequencer.tempo_map().first(), 375_000);
+        assert_eq!(sequencer.tempo_at(5 * BAR), 400_000);
+
+        // An undo puts back the section it set, wherever the playhead is.
+        sequencer.playback_tick.store(5 * BAR, Ordering::Relaxed);
+        record.undo(&mut sequencer);
+        assert_eq!(sequencer.tempo_map().first(), 500_000);
+        assert_eq!(sequencer.tempo_at(5 * BAR), 400_000);
+    }
+
+    /// A drag that crosses into another section is two undo steps, one per
+    /// section.
+    #[test]
+    fn a_gesture_merges_only_within_one_section() {
+        let mut sequencer = with_a_section();
+        let mut record = Record::new();
+        let gesture = Some(TempoGesture::Drag(7));
+        set(&mut record, &mut sequencer, 480_000, gesture);
+        sequencer.cursor_tick.store(5 * BAR, Ordering::Relaxed);
+        set(&mut record, &mut sequencer, 400_000, gesture);
+        assert_eq!(record.len(), 2);
+    }
+
+    /// `S` places a section marker on the bar at or before the cursor, at
+    /// the tempo there, one undo step; never on bar 1, nor twice
+    /// (decision 2).
+    #[test]
+    fn s_starts_a_section_on_the_cursors_bar() {
+        let mut sequencer = with_a_section();
+        let mut record: Record<SequencerEdit> = Record::new();
+        sequencer
+            .cursor_tick
+            .store(6 * BAR + 100, Ordering::Relaxed);
+
+        let edit = SetTempoMapEdit::at_cursor(&sequencer).unwrap();
+        record.edit(&mut sequencer, edit.into());
+        let placed: Vec<(i32, i32)> = sequencer
+            .tempo_map()
+            .changes()
+            .iter()
+            .map(|change| (change.tick, change.tempo_us))
+            .collect();
+        assert_eq!(placed, [(4 * BAR, 600_000), (6 * BAR, 600_000)]);
+        assert!(
+            SetTempoMapEdit::at_cursor(&sequencer).is_none(),
+            "one there"
+        );
+
+        record.undo(&mut sequencer);
+        assert_eq!(sequencer.tempo_map().changes().len(), 1);
+
+        sequencer.cursor_tick.store(BAR / 2, Ordering::Relaxed);
+        assert!(
+            SetTempoMapEdit::at_cursor(&sequencer).is_none(),
+            "bar 1 is the first section's"
+        );
     }
 }

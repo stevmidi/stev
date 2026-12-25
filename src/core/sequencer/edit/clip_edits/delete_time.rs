@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::models::automation::Automation;
 use crate::models::markers::Markers;
+use crate::models::tempo_map::TempoMap;
 
 use super::super::super::Sequencer;
 use super::super::EditResult;
@@ -60,6 +61,8 @@ pub(crate) struct DeleteTimeEdit {
     markers_before: Option<Markers>,
     /// Likewise each track's automation.
     automation_before: Vec<Automation>,
+    /// Likewise the tempo map (`740-tempo-sections.md` decision 10).
+    tempo_map_before: Option<TempoMap>,
 }
 
 impl DeleteTimeEdit {
@@ -77,6 +80,7 @@ impl DeleteTimeEdit {
         let has_shift_target = delete.is_some()
             || !sequencer.clips_starting_at_or_after(end).is_empty()
             || sequencer.markers().any_at_or_after(start)
+            || sequencer.tempo_map().any_at_or_after(start)
             || sequencer.any_automation_at_or_after(start);
 
         if !has_shift_target {
@@ -90,6 +94,7 @@ impl DeleteTimeEdit {
             shift_targets: None,
             markers_before: None,
             automation_before: Vec::new(),
+            tempo_map_before: None,
         })
     }
 
@@ -134,6 +139,9 @@ impl DeleteTimeEdit {
         self.automation_before =
             sequencer.edit_all_automation(|automation| automation.delete_time(start, end));
         let automation_moved = sequencer.automation_moved_from(&self.automation_before);
+        let tempo_map_before = sequencer.edit_tempo_map(|map| map.delete_time(start, end));
+        let sections_moved = *sequencer.tempo_map() != tempo_map_before;
+        self.tempo_map_before = Some(tempo_map_before);
 
         if shifted.is_empty()
             && carve_added.is_empty()
@@ -141,6 +149,7 @@ impl DeleteTimeEdit {
             && carve_removed.is_empty()
             && !markers_moved
             && !automation_moved
+            && !sections_moved
         {
             return EditResult::NoOp;
         }
@@ -168,6 +177,9 @@ impl DeleteTimeEdit {
             *sequencer.markers_mut() = markers;
         }
         sequencer.restore_all_automation(&self.automation_before);
+        if let Some(map) = self.tempo_map_before.clone() {
+            sequencer.set_tempo_map(map);
+        }
 
         // Shift back right first — same ordering rationale as
         // `InsertSilenceEdit::undo`: this must happen before `delete.undo()`
@@ -207,7 +219,7 @@ mod tests {
     use crate::models::event::Event;
 
     use crate::core::sequencer::test_support::{
-        clip_at, drain, instrument_track_0, sequencer_with, test_sequencer,
+        clip_at, drain, instrument_track_0, sections, sequencer_with, set_sections, test_sequencer,
     };
 
     use super::*;
@@ -483,5 +495,22 @@ mod tests {
             EditResult::TimeDeleted { .. }
         ));
         assert!(sequencer.markers().is_empty());
+    }
+
+    /// A tempo section marker inside the deleted span goes and the later
+    /// ones move back; the undo puts them back (`740-tempo-sections.md`
+    /// decision 10).
+    #[test]
+    fn tempo_sections_inside_go_and_later_ones_move_back_until_undone() {
+        let mut sequencer = test_sequencer();
+        sequencer.tracks_mut()[0].add_clip(&clip_at(0, 3840));
+        set_sections(&mut sequencer, &[(960, 400_000), (3840, 600_000)]);
+
+        let mut edit = DeleteTimeEdit::from_time_range(&sequencer, 480, 1440).unwrap();
+        edit.edit(&mut sequencer);
+        assert_eq!(sections(&sequencer), [(2880, 600_000)]);
+
+        edit.undo(&mut sequencer);
+        assert_eq!(sections(&sequencer), [(960, 400_000), (3840, 600_000)]);
     }
 }

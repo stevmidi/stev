@@ -80,7 +80,8 @@ impl EventHandlers {
             })?;
         let folder = project::create_audio_export_dir(
             name,
-            sequencer.tempo_us(),
+            // The tempo the export starts at (`740-tempo-sections.md`).
+            sequencer.tempo_at(plan.start_tick),
             sequencer.meter(),
             plan.start_tick,
         )
@@ -147,6 +148,9 @@ impl EventHandlers {
             self.reanchor_playback(anchor, sequencer, transport);
         }
         sequencer.tick(at);
+        // Playback takes a section's tempo from the tick it enters it on
+        // (`740-tempo-sections.md`).
+        sequencer.publish_tempo();
         // `Space` on the armed lane waits for the next beat
         // (`archive/550-phase-jumps.md` § The stop on the beat): stop once
         // playback has reached it, so the run ends on a whole beat.

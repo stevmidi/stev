@@ -22,6 +22,8 @@
 //!   cursor.
 //! - `tempo.rs` — first-clip tempo detection and the clip-relative tempo
 //!   rescale behind Enter's fit.
+//! - `sections.rs` — tempo sections: the clips a section holds and its only
+//!   clip, the section's tempo reference (`740-tempo-sections.md`).
 //! - `selection.rs` / `view.rs` — clip & event selection, clip-view snapshots.
 //! - `clipboard.rs` — the clip and note clipboards and the copies that fill
 //!   them.
@@ -52,6 +54,7 @@ mod mix;
 mod performance_lane;
 mod playback;
 mod region;
+mod sections;
 mod selection;
 mod state;
 mod tempo;
@@ -78,8 +81,9 @@ pub(crate) use edit::{
     MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit, NudgeNotesEdit, PassRefusal, PassStep,
     PasteClipsEdit, PasteLead, QuantizeEventsEdit, RemoveTrackEdit, RenameTrackEdit,
     ReplaceClipNotesEdit, ResizeClipEdit, RetimeClipEdit, RetimeRefusal, SequencerEdit,
-    SetKnobParamEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit, SetTrackOutputEdit,
-    SplitClipsEdit, StepOutput, TempoGesture, TransposeClipsEdit, UndoStep, ViewSnapshot, top_step,
+    SetKnobParamEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit, SetTempoMapEdit,
+    SetTrackOutputEdit, SplitClipsEdit, StepOutput, TempoGesture, TransposeClipsEdit, UndoStep,
+    ViewSnapshot, top_step,
 };
 pub(crate) use export::ExportRefusal;
 pub(crate) use instrument_event::ClipInstrumentEvent;

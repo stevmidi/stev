@@ -139,7 +139,7 @@ fn hash_project(
     let mut hasher = DefaultHasher::new();
     let meter = sequencer.meter();
     (
-        sequencer.tempo_us(),
+        sequencer.tempo_map(),
         meter.numerator(),
         meter.denominator(),
         sequencer.performance_lane_key_length(),
@@ -221,7 +221,7 @@ fn hash_automation(automation: &Automation) -> u64 {
 mod tests {
     use crate::core::project::dto::{
         AutomationData, ClipData, EventData, KnobData, MarkerData, MeterData, ProjectData,
-        TrackData, TrackOutputData,
+        TempoChangeData, TrackData, TrackOutputData,
     };
     use crate::core::sequencer::test_support::{
         clip_at, note_off, note_on, stub_instrument, test_sequencer,
@@ -317,6 +317,17 @@ mod tests {
     /// One edit for each thing a project saves.
     const SAVED_CHANGES: &[Change] = &[
         ("tempo", |s| s.set_tempo(400_000)),
+        ("a tempo section", |s| {
+            let mut map = s.tempo_map().clone();
+            map.add_change(3840);
+            s.set_tempo_map(map);
+        }),
+        ("a tempo section's tempo", |s| {
+            let mut map = s.tempo_map().clone();
+            map.add_change(3840);
+            map.set_section_tempo(3840, 400_000);
+            s.set_tempo_map(map);
+        }),
         ("meter", |s| s.set_meter(Meter::new(3, 4).unwrap())),
         ("performance-lane key length", |s| {
             s.set_performance_lane_key_length(KeyLength::HalfBar);
@@ -498,7 +509,7 @@ mod tests {
     /// undoing to the saved state counts as no change.
     #[test]
     fn undoing_a_change_restores_the_fingerprint() {
-        let sequencer = project();
+        let mut sequencer = project();
         let saved = fingerprint(&sequencer);
         let tempo = sequencer.tempo_us();
         sequencer.set_tempo(tempo + 1);
@@ -518,6 +529,7 @@ mod tests {
             format: _,
             saved_by: _,
             tempo_us: _,
+            tempo_changes,
             meter,
             performance_lane_key_length: _,
             performance_lane_launch_quantize: _,
@@ -531,6 +543,11 @@ mod tests {
             tick: _,
             name: _,
         } in markers
+        {}
+        for TempoChangeData {
+            tick: _,
+            tempo_us: _,
+        } in tempo_changes
         {}
         let [
             MeterData {

@@ -23,6 +23,26 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Added
+
+- Tempo sections: a project can change tempo along the timeline. `S` starts a
+  section on the bar at the arranger cursor, shown as a BPM flag in the marker
+  strip; it plays at its own tempo until the next one. Everything a project's
+  only clip does, a section's only clip now does: a take played stopped into
+  an empty section keeps its exact length, the loop follows it, and Enter fits
+  that section's tempo to it, leaving the others alone. The BPM chip and tap
+  tempo (`T`) set the tempo of the cursor's section while stopped and of the
+  playhead's while playing. Inserting, deleting and duplicating time carry the
+  sections along; templates drop them (`docs/740-tempo-sections.md`).
+- A take played stopped into a project that already has clips starts a
+  tempo section of its own, so it gets everything a project's first clip
+  does: its exact length, the loop over it, and Enter fitting its tempo. The
+  clips after it keep theirs. One undo takes the take and its section back.
+
+### Changed
+
+- Projects saved by this version need Stev 0.25 or later.
+
 ## [0.24.0] - 2026-12-23
 
 ### Added

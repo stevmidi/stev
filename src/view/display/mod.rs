@@ -143,6 +143,7 @@ use egui::{Color32, Rect, pos2};
 use uuid::Uuid;
 
 use crate::core::audio::{AudioLoad, AudioPrefs, EngineHandle};
+use crate::core::config::TEMPO_US_DEFAULT;
 use crate::core::keymap::{Action, Keymap};
 use crate::core::midi::input_tick::InputClock;
 use crate::core::midi::message::Midi3;
@@ -152,6 +153,7 @@ use crate::core::time::{Meter, pixels_to_ticks, px_per_beat_to_ppt, snap_to_grid
 use crate::models::clip::{clip_window_with_edge_at, min_window_length};
 use crate::models::markers::{MAX_MARKER, Markers};
 use crate::models::performance_lane::{Hand, KeyLength};
+use crate::models::tempo_map::TempoMap;
 use crate::view::appkit::MainGlContext;
 use crate::{
     core::{
@@ -343,6 +345,9 @@ pub(crate) struct Display {
     /// The arrangement's markers, mirrored from the sequencer
     /// (`UiEvent::MarkersChanged`), for the marker strip (`600-markers.md`).
     markers: Markers,
+    /// The tempo map, mirrored from the sequencer (`UiEvent::TempoMapChanged`),
+    /// for the section flags in the marker strip (`740-tempo-sections.md`).
+    tempo_map: TempoMap,
     /// Each marker's label width on its flag (`2 Chorus`), by number less
     /// one, measured as the strip is drawn (`measure_marker_flags`) and read
     /// by its hit test, which has no fonts at hand.
@@ -585,6 +590,7 @@ impl Display {
             )),
             tracks: TrackLane::defaults(),
             markers: Markers::default(),
+            tempo_map: TempoMap::new(TEMPO_US_DEFAULT),
             marker_label_w: [0.0; MAX_MARKER as usize],
             marker_rename: None,
             marker_stack: Vec::new(),

@@ -125,15 +125,14 @@ impl Sequencer {
         .map(Clip::id)
     }
 
-    /// The arrangement span of the project's only clip, on whichever track —
-    /// `None` with none or more than one. While a project has one clip, the
-    /// loop region is kept on it (`EventHandlers::loop_sole_clip_workflow`,
-    /// `220-capture-without-pending-view.md`).
-    pub(crate) fn sole_clip_span(&self) -> Option<(i32, i32)> {
-        if self.number_of_clips() != 1 {
-            return None;
-        }
-        let clip = self.tracks.iter().find_map(|track| track.clips().first())?;
+    /// The arrangement span of the only clip of the section holding `tick`,
+    /// on whichever track — `None` with none or more than one. While a
+    /// section has one clip, the loop region is kept on it
+    /// (`EventHandlers::loop_sole_clip_workflow`,
+    /// `220-capture-without-pending-view.md`, `740-tempo-sections.md`
+    /// decision 5); with no section markers, the project's only clip.
+    pub(crate) fn sole_clip_span(&self, tick: i32) -> Option<(i32, i32)> {
+        let (_, clip) = self.section_sole_clip(tick)?;
         Some((clip.start_tick(), clip.end_tick()))
     }
 
@@ -314,6 +313,13 @@ impl Sequencer {
         let Some(available) = self.room_before_next_clip(start_tick) else {
             return length;
         };
+        Self::fit_length_to_room(length, available, bar)
+    }
+
+    /// `length` held to `available` ticks of room: as it is when it fits,
+    /// else floored to the whole bars of `bar` ticks that do, or the bare
+    /// room when not even one bar does.
+    pub(crate) fn fit_length_to_room(length: i32, available: i32, bar: i32) -> i32 {
         if length <= available {
             length
         } else if available >= bar {

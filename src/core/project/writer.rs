@@ -172,7 +172,7 @@ mod tests {
 
     /// A snapshot of a project at `tempo_us`.
     fn snapshot(tempo_us: i32) -> ProjectSnapshot {
-        let sequencer = test_sequencer();
+        let mut sequencer = test_sequencer();
         sequencer.set_tempo(tempo_us);
         ProjectSnapshot::of(&sequencer)
     }

@@ -31,6 +31,7 @@ use crate::{
         knobs::{ParamId, PluginParam, knob_holding, knobs_from_saved},
         markers::{Marker, Markers},
         performance_lane::KeyLength,
+        tempo_map::{TempoChange, TempoMap},
         track::{InstrumentRef, Track, TrackOutput, track_name_from_input},
     },
 };
@@ -436,6 +437,42 @@ impl MarkerData {
     }
 }
 
+/// One tempo section marker, on disk (`740-tempo-sections.md` decision 12):
+/// from `tick` on, the tempo is `tempo_us`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TempoChangeData {
+    /// Where the section starts, in arrangement ticks; one at or before 0 is
+    /// dropped on load.
+    pub(crate) tick: i32,
+    /// Its tempo, µs per quarter note.
+    pub(crate) tempo_us: i32,
+}
+
+impl TempoChangeData {
+    /// Every section marker of `map`, as saved.
+    fn list_for(map: &TempoMap) -> Vec<TempoChangeData> {
+        map.changes()
+            .iter()
+            .map(|change| TempoChangeData {
+                tick: change.tick,
+                tempo_us: change.tempo_us,
+            })
+            .collect()
+    }
+
+    /// The tempo map a saved first tempo and list mean, held to its rules
+    /// (`TempoMap::from_saved`).
+    fn map_of(first: i32, list: Vec<TempoChangeData>) -> TempoMap {
+        TempoMap::from_saved(
+            first,
+            list.into_iter().map(|data| TempoChange {
+                tick: data.tick,
+                tempo_us: data.tempo_us,
+            }),
+        )
+    }
+}
+
 /// A whole project, on disk — the root of the `.stev` JSON.
 #[derive(Serialize, Deserialize, Clone)]
 pub(crate) struct ProjectData {
@@ -447,8 +484,14 @@ pub(crate) struct ProjectData {
     /// 4). Absent in files saved before formats.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) saved_by: Option<String>,
-    /// Tempo in microseconds per quarter note.
+    /// Tempo in microseconds per quarter note: the first section's, from
+    /// bar 1 (`740-tempo-sections.md`).
     pub(crate) tempo_us: i32,
+    /// The tempo section markers after the first section, in tick order
+    /// (`740-tempo-sections.md` decision 12, format 4). Absent with none,
+    /// and in projects saved before sections, which are one section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) tempo_changes: Vec<TempoChangeData>,
     /// The time signature, as a list of changes ([`MeterData`]). Absent in
     /// projects saved before time signatures, which load as 4/4.
     #[serde(default = "default_meter_list")]
@@ -480,6 +523,7 @@ impl Default for ProjectData {
             format: PROJECT_FORMAT,
             saved_by: Some(SAVED_BY.to_owned()),
             tempo_us: config::TEMPO_US_DEFAULT,
+            tempo_changes: Vec::new(),
             meter: default_meter_list(),
             performance_lane_key_length: KeyLengthData::Bar,
             performance_lane_launch_quantize: true,
@@ -572,7 +616,8 @@ impl ProjectSnapshot {
             data: ProjectData {
                 format: PROJECT_FORMAT,
                 saved_by: Some(SAVED_BY.to_owned()),
-                tempo_us: sequencer.tempo_us(),
+                tempo_us: sequencer.tempo_map().first(),
+                tempo_changes: TempoChangeData::list_for(sequencer.tempo_map()),
                 meter: MeterData::list_for(sequencer.meter()),
                 performance_lane_key_length: KeyLengthData::of(
                     sequencer.performance_lane_key_length(),
@@ -605,7 +650,8 @@ impl ProjectData {
     /// track's output and plugin state, name, colour, volume and pan; the
     /// track count, meter and tempo), what describes a performance or a
     /// passing state reset — no clips, no automation, no markers
-    /// (`600-markers.md` decision 10), no track muted, the default loop
+    /// (`600-markers.md` decision 10), no tempo sections, so one tempo, the
+    /// first section's (`740-tempo-sections.md` decision 12), no track muted, the default loop
     /// region, the performance lane at a beat a key (it belongs to the piece,
     /// `archive/510-performance-lane-keyboard.md` § Step 1b decision 5).
     /// Applied when a template opens, so one holding clips (a project copied
@@ -617,6 +663,7 @@ impl ProjectData {
         self.performance_lane_key_length = KeyLengthData::Bar;
         self.performance_lane_launch_quantize = true;
         self.markers.clear();
+        self.tempo_changes.clear();
         for track in &mut self.tracks {
             track.muted = false;
             track.automation.clear();
@@ -657,7 +704,7 @@ impl ProjectData {
         sequencer.new_project();
         sequencer.set_track_count(self.tracks.len());
 
-        sequencer.set_tempo(self.tempo_us);
+        sequencer.set_tempo_map(TempoChangeData::map_of(self.tempo_us, self.tempo_changes));
         sequencer.set_meter(meter_from_list(&self.meter));
         sequencer
             .set_performance_lane_key_length(self.performance_lane_key_length.into_key_length());
@@ -721,7 +768,8 @@ mod tests {
     }
 
     /// A template keeps the instruments and their mix, and drops the
-    /// performance: clips, markers, mutes, the loop region and the lane's
+    /// performance: clips, markers, tempo sections, mutes, the loop region
+    /// and the lane's
     /// key length and launch quantize.
     #[test]
     fn a_template_keeps_the_setup_and_drops_the_performance() {
@@ -759,8 +807,13 @@ mod tests {
             tick: 3840,
             name: Some("Chorus".to_owned()),
         });
+        data.tempo_changes.push(TempoChangeData {
+            tick: 7680,
+            tempo_us: 500_000,
+        });
         let mut expected = data.clone();
         expected.markers.clear();
+        expected.tempo_changes.clear();
         expected.region_start = 0;
         expected.region_end = config::REGION_LENGTH_DEFAULT;
         expected.performance_lane_key_length = KeyLengthData::Bar;

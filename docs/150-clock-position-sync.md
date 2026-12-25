@@ -125,7 +125,11 @@ flag and the clock channel. Every clock command originates from `Transport`;
   parked at the cursor while the clock keeps free-running as the coordinate live
   capture and the metronome are counting in; aligning to a parked playback
   position would drag that coordinate backwards mid-phrase.
-  One playback move rides on it: a retime of the project's only clip while
+  Tempo sections (`740-tempo-sections.md`) leave this untouched: the clock
+  reads the live section's tempo from the shared atomic at each firing
+  (`Sequencer::publish_tempo`) and still counts one tick per firing, so both
+  counters cross a section marker on the same tick.
+  One playback move rides on it: a retime of a section's only clip while
   playing (Enter's fit, `RetimeClipEdit`) moves `playback_tick` with the notes
   from inside the edit (`Sequencer::retime_clip_events`, `220` § Playback
   during edits), without a `TransportEvent` — nothing needs re-seeking or

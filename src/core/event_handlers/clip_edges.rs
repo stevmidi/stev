@@ -8,7 +8,9 @@
 
 use undo::Record;
 
-use crate::core::sequencer::{EdgeTarget, ResizeClipEdit, RetimeClipEdit, RetimeRefusal, UndoStep};
+use crate::core::sequencer::{
+    EdgeTarget, ResizeClipEdit, RetimeClipEdit, RetimeRefusal, SequencerEdit, UndoStep,
+};
 use crate::models::clip::{ClipBounds, ClipEdge, EventSpaceRetime};
 
 use super::*;
@@ -88,17 +90,24 @@ impl EventHandlers {
         }
     }
 
-    /// While the project has exactly one clip, the loop region is that clip:
-    /// its end can be judged against the wrap while shaping it, before Enter
-    /// sets the tempo — what the pending view did while it was open. The
-    /// stopped `/` that makes the first clip also turns looping on
-    /// (`turn_loop_on`); an edit to the clip only moves the loop, leaving a
-    /// loop the user switched off off. With any other number of clips it does
-    /// nothing: the one exception to "edits never move the transport"
+    /// While the section holding `tick` has exactly one clip, the loop
+    /// region is that clip: its end can be judged against the wrap while
+    /// shaping it, before Enter sets the section's tempo — what the pending
+    /// view did while it was open (`740-tempo-sections.md` decision 5; with
+    /// no section markers, the project's only clip). The stopped `/` that
+    /// makes a section's first clip also turns looping on (`turn_loop_on`);
+    /// an edit to the clip only moves the loop, leaving a loop the user
+    /// switched off off. With any other number of clips in the section it
+    /// does nothing: the one exception to "edits never move the transport"
     /// (`220-capture-without-pending-view.md`). A playhead an edit leaves past
     /// the new loop end runs on, which is accepted as correct.
-    pub(super) fn loop_sole_clip_workflow(&self, sequencer: &Sequencer, turn_loop_on: bool) {
-        let Some((start, end)) = sequencer.sole_clip_span() else {
+    pub(super) fn loop_sole_clip_workflow(
+        &self,
+        sequencer: &Sequencer,
+        tick: i32,
+        turn_loop_on: bool,
+    ) {
+        let Some((start, end)) = sequencer.sole_clip_span(tick) else {
             return;
         };
         let cmd = if turn_loop_on {
@@ -112,14 +121,15 @@ impl EventHandlers {
         self.send_transport(cmd);
     }
 
-    /// Enter (`SequencerCommand::FitTempo`): fits the tempo to the project's
-    /// only clip (`RetimeClipEdit`, undoable), so its length becomes whole
-    /// bars. Nothing is stored about it: the edit decides from what's there —
-    /// a no-op with more than one clip, or when the clip is already whole
-    /// bars from a bar line. Works while playing: the edit moves the playhead
-    /// with the retimed notes, so the pass plays on in phase
-    /// (`Sequencer::retime_clip_events`). Refused in the footer when the
-    /// fitted tempo is outside the app's range (issue #42).
+    /// Enter (`SequencerCommand::FitTempo`): fits the live section's tempo
+    /// to its only clip (`RetimeClipEdit`, undoable), so its length becomes
+    /// whole bars; with no section markers, the project's only clip. Nothing
+    /// is stored about it: the edit decides from what's there — a no-op when
+    /// the clip is already whole bars from a bar line. Works while playing:
+    /// the edit moves the playhead with the retimed notes, so the pass plays
+    /// on in phase (`Sequencer::retime_clip_events`).
+    /// Refused in the footer when the fitted tempo is outside the app's range
+    /// (issue #42) or the clip would run past the next section marker.
     pub(super) fn fit_first_clip_tempo_workflow(
         &self,
         sequencer: &mut Sequencer,
@@ -149,7 +159,7 @@ impl EventHandlers {
         &self,
         sequencer: &mut Sequencer,
         undo_record: &mut Record<UndoStep>,
-        edit: Result<Option<RetimeClipEdit>, RetimeRefusal>,
+        edit: Result<Option<impl Into<SequencerEdit>>, RetimeRefusal>,
     ) {
         match edit {
             Ok(edit) => {
@@ -189,7 +199,7 @@ impl EventHandlers {
         clip: ClipMetadata,
         retime: Option<EventSpaceRetime>,
     ) {
-        self.loop_sole_clip_workflow(sequencer, false);
+        self.loop_sole_clip_workflow(sequencer, clip.start_tick, false);
         let clip_id = clip.clip_id;
         self.ui_event_tx.send(UiEvent::ClipUpdated { clip }).ok();
         // Refresh the open clip view's notes before sending the retime, so
@@ -213,6 +223,7 @@ mod tests {
         Harness, add_clip, harness, run_command as run, statuses,
     };
     use crate::core::sequencer::SequencerCommand;
+    use crate::core::sequencer::test_support::set_sections;
     use crate::core::time::{self, Meter};
     use crate::core::transport::TransportCommand;
     use crate::core::view_state::ViewState;
@@ -491,5 +502,20 @@ mod tests {
         run(&mut h, &mut record, band_drag(ClipEdge::End, 1200));
         assert_eq!(lead_bounds(&h).2, 1200, "the edit happened");
         assert_eq!(h.transport_commands.try_iter().count(), 0);
+    }
+
+    /// A section's only clip keeps the loop on it as a project's only clip
+    /// does, though the project has other clips in other sections
+    /// (`740-tempo-sections.md` decision 5).
+    #[test]
+    fn the_loop_follows_a_sections_only_clip() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut h = playing_a_looped_clip();
+        let mut record = Record::new();
+        add_clip(&mut h.sequencer, bar * 8);
+        set_sections(&mut h.sequencer, &[(bar * 4, 600_000)]);
+
+        run(&mut h, &mut record, band_drag(ClipEdge::End, 1440));
+        assert_eq!(loop_moves(&h), (vec![(0, 1440)], false));
     }
 }

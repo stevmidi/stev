@@ -11,7 +11,8 @@
 //! (`SplitClipsEdit`, `DeleteInRangeEdit`); `ResizeClipEdit` moves one
 //! clip's edges and nothing else, and `RetimeClipEdit` retimes one clip with
 //! the tempo (Enter's fit, `⌥=`/`⌥-`); `CommitClipEdit` is the one that puts
-//! a take, committed as a brand-new clip, on a track; `CreateClipsEdit` is
+//! a take, committed as a brand-new clip, on a track (a stopped one with
+//! the tempo section it starts); `CreateClipsEdit` is
 //! the agent bridge's new clips, a paste that keeps the selection;
 //! `TransposeClipsEdit` moves every note of the clips a marquee covers whole
 //! (`archive/500-marquee-transpose.md`). See

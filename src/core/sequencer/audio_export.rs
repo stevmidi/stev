@@ -21,12 +21,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 
-use crate::core::{
-    config::MAX_TRACKS,
-    input_event::TimeSelectionRect,
-    project::stem_file_name,
-    time::{ticks_to_millis_f64, ticks_to_nanos},
-};
+use crate::core::{config::MAX_TRACKS, input_event::TimeSelectionRect, project::stem_file_name};
+use crate::models::tempo_map::TempoMap;
 
 use super::Sequencer;
 
@@ -113,9 +109,10 @@ pub(crate) struct AudioExportRun {
     /// The instant of the run's first tick. Made up: the run's time moves
     /// only as it is stepped.
     start: Instant,
-    /// The tempo the run began at, µs per quarter note: the tick length. It
-    /// can't change mid-run (the run blocks the command).
-    tempo_us: i32,
+    /// The tempo map, as the run began: each tick's length, through the
+    /// sections the run crosses (`740-tempo-sections.md`). It can't change
+    /// mid-run (the run blocks the commands).
+    tempo_map: TempoMap,
     /// How many ticks of the run have been played.
     ticks: u64,
     /// Whether its end mark has gone to the mixer, which will end the
@@ -125,10 +122,13 @@ pub(crate) struct AudioExportRun {
 }
 
 impl AudioExportRun {
-    /// The instant tick `n` of the run carries: `start + n × tick length`,
-    /// from the tempo in integers ([`ticks_to_nanos`]), so it never drifts.
+    /// The instant tick `n` of the run carries: `start` plus the time from
+    /// the plan's first tick to its `n`th, each stretch at its section's
+    /// tempo, in integers ([`TempoMap::nanos_between`]), so it never drifts.
     fn tick_instant(&self, n: u64) -> Instant {
-        self.start + Duration::from_nanos(ticks_to_nanos(self.tempo_us, n))
+        let from = self.plan.start_tick;
+        let to = from.saturating_add(i32::try_from(n).unwrap_or(i32::MAX));
+        self.start + Duration::from_nanos(self.tempo_map.nanos_between(from, to))
     }
 
     /// The run's time now: the instant of the next tick to play.
@@ -238,7 +238,10 @@ impl Sequencer {
         start: Instant,
     ) -> u32 {
         self.audio_exports_begun = self.audio_exports_begun.wrapping_add(1);
-        let total_ms = ticks_to_millis_f64(self.tempo_us(), plan.end_tick - plan.start_tick);
+        let total_ms = self
+            .tempo_map()
+            .nanos_between(plan.start_tick, plan.end_tick) as f64
+            / 1_000_000.0;
         let atomics = &self.audio_export_atomics;
         atomics.written_ms.store(0, Ordering::Relaxed);
         atomics.cancelled.store(false, Ordering::Relaxed);
@@ -250,7 +253,7 @@ impl Sequencer {
             loop_was_enabled: self.is_loop_enabled(),
             cancelled: false,
             start,
-            tempo_us: self.tempo_us(),
+            tempo_map: self.tempo_map().clone(),
             ticks: 0,
             ended: false,
         });
@@ -374,9 +377,10 @@ mod tests {
     use crate::core::sequencer::ClipInstrumentEvent;
     use crate::core::sequencer::test_support::{
         bend_at, clip_at, clip_with_marker_notes, drain, note_off, note_on, rect,
-        sequencer_with_outputs, step_audio_export as step, stub_instrument, test_sequencer,
+        sequencer_with_outputs, set_sections, step_audio_export as step, stub_instrument,
+        test_sequencer,
     };
-    use crate::core::time::Meter;
+    use crate::core::time::{Meter, ticks_to_nanos};
 
     use super::*;
 
@@ -749,5 +753,26 @@ mod tests {
             muted.audio_export_plan(two_bars()),
             Err(AudioExportRefusal::NothingToHear)
         );
+    }
+
+    /// A run crossing a tempo section's marker carries each tick at its
+    /// section's tempo: the instants after the marker space out at the new
+    /// one (`740-tempo-sections.md`).
+    #[test]
+    fn a_run_across_a_section_marker_changes_pace_there() {
+        let origin = Instant::now();
+        let mut sequencer = sequencer_with_clips(1);
+        let first = sequencer.tempo_map().first();
+        set_sections(&mut sequencer, &[(15, first * 2)]);
+        let plan = sequencer
+            .audio_export_plan(Some(rect(10, 20, 0, 0)))
+            .unwrap();
+        sequencer.begin_audio_export(plan, PathBuf::new(), origin);
+
+        let run = sequencer.audio_export.as_ref().unwrap();
+        let five = Duration::from_nanos(ticks_to_nanos(first, 5));
+        let five_slower = Duration::from_nanos(ticks_to_nanos(first * 2, 5));
+        assert_eq!(run.tick_instant(5), origin + five);
+        assert_eq!(run.tick_instant(10), origin + five + five_slower);
     }
 }

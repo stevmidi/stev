@@ -40,7 +40,7 @@ use crate::view::theme;
 use crate::view::theme::fonts::font_definitions;
 
 /// Pure data — `Clip`, `Event`, `Track`, `Region`, `PerformanceLane`,
-/// `Selection`, `ControllerTracker`, `Knob`, `Markers`. No I/O.
+/// `Selection`, `ControllerTracker`, `Knob`, `Markers`, `TempoMap`. No I/O.
 mod models {
     pub mod automation;
     pub mod clip;
@@ -52,6 +52,7 @@ mod models {
     pub mod pitch;
     pub mod region;
     pub mod selection;
+    pub mod tempo_map;
     pub mod track;
 }
 /// Render-side clip snapshots, built by the engine and shipped in `UiEvent`s.

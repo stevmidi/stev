@@ -14,7 +14,7 @@ use crate::core::sequencer::{
     DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, InsertNotesEdit,
     InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit,
     PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
-    SetTrackOutputEdit, SplitClipsEdit, TempoGesture, UndoStep, top_step,
+    SetTempoMapEdit, SetTrackOutputEdit, SplitClipsEdit, TempoGesture, UndoStep, top_step,
 };
 use crate::core::time::TapTempo;
 use crate::models::clip::{ClipEdge, NoteNudge};
@@ -638,6 +638,10 @@ impl EventHandlers {
 
             SequencerCommand::SetMeter { meter } => {
                 let edit = SetMeterEdit::new(sequencer, *meter);
+                self.record_edit(sequencer, undo_record, edit);
+            }
+            SequencerCommand::AddTempoSection => {
+                let edit = SetTempoMapEdit::at_cursor(sequencer);
                 self.record_edit(sequencer, undo_record, edit);
             }
             SequencerCommand::SetMarker { number } => {

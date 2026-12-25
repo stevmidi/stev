@@ -2,6 +2,8 @@
 
 **Status: complete (merged 2026-09-26).** The modal `PendingClip` view is gone: the stopped `/` commits a clip as an ordinary undoable edit; into a lead clip it opens a take session that inserts on Enter (`archive/290-framing-a-take.md`, 2026-10-13). `040-phrase-detection.md` holds the detection rules the stopped `/` uses. Adjusting the detected phrase ("Known gap") is solved by `archive/290`. Left open on purpose: the threads this spec scoped out (the metronome, fractional-bar loops, the Enter-while-playing phase glitch). The build history — the changes made to reach this spec, the phased plan, the gap-rule experiment and how the design was found — is in `archive/220-capture-without-pending-view-history.md`.
 
+**Tempo sections** (`740-tempo-sections.md`): everything this doc says of the project's only clip holds for the only clip in a tempo section, a project without section markers being one section: the stopped `/`'s exact window, the loop that follows it, exact `[`/`]`, Enter's fit and `⌥=`/`⌥-` all act on the clip's section and its tempo alone. A stopped take that would share its section starts one of its own (`740` decision 13), so it is always handled as a first clip unless another clip starts in its bar.
+
 ## Goal
 
 Keep the valuable part of the retired modal `PendingClip` view, the phrase **detection** (`capture/phrase_tokens.rs`, `capture/window.rs`, `sequencer/tempo.rs`), and replace the modal session with ordinary, undoable edits on a committed clip.

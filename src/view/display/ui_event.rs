@@ -20,6 +20,7 @@ use crate::{
     metadata::clip_view::ClipView,
     models::clip::EventSpaceRetime,
     models::markers::Markers,
+    models::tempo_map::TempoMap,
     models::track::{InstrumentRef, TrackShift},
     models::{
         automation::Automation,
@@ -301,6 +302,13 @@ pub(crate) enum UiEvent {
     MarkersChanged {
         /// Every marker, in tick order.
         markers: Markers,
+    },
+    /// The tempo map as it now is (`740-tempo-sections.md`): sent by the
+    /// `"sequencer"` thread's loop whenever it differs from the last one
+    /// sent, whatever changed it. The view draws the section flags from it.
+    TempoMapChanged {
+        /// The first tempo and the section markers.
+        map: TempoMap,
     },
     /// The arranger performance lane was armed (selected) — mutually
     /// exclusive with `TrackSelected`, which implicitly deselects it.

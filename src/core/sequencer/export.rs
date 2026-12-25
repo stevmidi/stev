@@ -54,7 +54,8 @@ impl Sequencer {
             bytes: write_smf(
                 &clip.exported_events(),
                 clip.region_length(),
-                self.tempo_us(),
+                // The clip's section's tempo (`740-tempo-sections.md`).
+                self.tempo_at(clip.start_tick()),
                 self.meter(),
             ),
         })

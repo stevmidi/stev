@@ -150,6 +150,10 @@ pub(crate) enum Action {
     /// Recall marker *n*: the cursor moves there stopped, playback jumps
     /// there running (`TransportCommand::RecallMarker`, decision 4).
     RecallMarker(u8),
+    /// Start a tempo section on the bar at the arranger cursor
+    /// (`SequencerCommand::AddTempoSection`, `740-tempo-sections.md`
+    /// decision 2).
+    AddTempoSection,
 }
 
 /// Which pane must have the keyboard for an action's chord to trigger it.
@@ -1055,6 +1059,14 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         Scope::Global,
         &[Chord::plain(Key::Num9)],
     ),
+    row(
+        Action::AddTempoSection,
+        "marker.add_tempo_section",
+        "Start a tempo section at the cursor",
+        MARKERS,
+        Scope::Global,
+        &[Chord::plain(Key::S)],
+    ),
 ];
 
 impl Action {
@@ -1116,6 +1128,7 @@ impl Action {
             && !matches!(
                 self,
                 Action::SetMarker(_)
+                    | Action::AddTempoSection
                     | Action::RenameTrack
                     | Action::ZoomIn
                     | Action::ZoomOut
@@ -1138,7 +1151,11 @@ impl Action {
     /// keys and `⌘R` are the pane's here. Delete and Select all are caught
     /// before this asks.
     pub(crate) fn leaves_automation_lane(self) -> bool {
-        self.leaves_marker_strip() || matches!(self, Action::SetMarker(_) | Action::RenameTrack)
+        self.leaves_marker_strip()
+            || matches!(
+                self,
+                Action::SetMarker(_) | Action::AddTempoSection | Action::RenameTrack
+            )
     }
 
     /// Whether this action, pressed while a wheel lane has the keyboard,

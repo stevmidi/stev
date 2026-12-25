@@ -107,8 +107,14 @@ impl EventHandlers {
             CaptureFraming::Unframed | CaptureFraming::KnobMoves { .. } => {}
         }
         if !into_lead_clip && !running {
-            // The project's first clip: loop over it.
-            self.loop_sole_clip_workflow(sequencer, true);
+            // A section's first clip (the project's, with no section
+            // markers): loop over it. The new clip starts at the marquee,
+            // else at the cursor.
+            let landed = match framing {
+                CaptureFraming::NewClip((start, _)) => start,
+                _ => sequencer.cursor_tick(),
+            };
+            self.loop_sole_clip_workflow(sequencer, landed, true);
         }
     }
 
@@ -185,6 +191,7 @@ mod tests {
     use crate::core::sequencer::test_support::{rect, ride_knob, spans, wrap_loop};
     use crate::core::sequencer::{PassStep, SequencerCommand, SequencerEdit, UndoStep, top_step};
     use crate::core::time::Meter;
+    use crate::core::transport::TransportCommand;
     use crate::core::view_state::ViewState;
     use crate::models::automation::Automation;
     use crate::models::event::{Event, EventType};
@@ -709,5 +716,31 @@ mod tests {
             edges.iter().all(|&(_, pitch, on)| !(pitch == 62 && on)),
             "{edges:?}"
         );
+    }
+
+    /// A stopped take after the song is its tempo section's only clip, so
+    /// the loop goes over it and turns on, as over a project's first clip
+    /// (`740-tempo-sections.md` decision 13).
+    #[test]
+    fn a_stopped_take_after_the_song_is_looped() {
+        let mut h = harness();
+        add_clip(&mut h.sequencer, 0);
+        h.handlers.set_view_state(ViewState::Arranger);
+        h.cursor_tick.store(4 * BAR, Ordering::Relaxed);
+        play_phrase(&mut h, 100);
+
+        slash(&mut h, None);
+
+        let clip = h.sequencer.tracks()[0].clips()[1].clone();
+        assert_eq!(clip.start_tick(), 4 * BAR);
+        let loops: Vec<(i32, i32)> = h
+            .transport_commands
+            .try_iter()
+            .filter_map(|cmd| match cmd {
+                TransportCommand::LoopOver { start, end } => Some((start, end)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(loops, [(4 * BAR, clip.end_tick())]);
     }
 }

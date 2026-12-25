@@ -1131,6 +1131,8 @@ impl Display {
             return;
         }
 
+        // The section flags under the numbered ones, which are drawn filled.
+        self.draw_section_flags(painter, rect);
         self.draw_marker_flags(painter, rect);
         // Over the flags: the triangles stand on the same floor.
         self.draw_time_selection(painter, rect);

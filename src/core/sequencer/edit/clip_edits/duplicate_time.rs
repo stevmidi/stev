@@ -4,6 +4,7 @@
 //! non-shifting `DuplicateClipsEdit` next door.
 
 use crate::core::input_event::TimeSelectionRect;
+use crate::models::tempo_map::TempoMap;
 
 use super::super::super::Sequencer;
 use super::super::super::clipboard::ClipClipboard;
@@ -50,8 +51,11 @@ use super::paste::PasteClipsEdit;
 /// from the (view-local) time selection or the cursor on redo.
 ///
 /// The markers at or after the anchor move on with the clips, through the
-/// `InsertSilenceEdit`; none is copied (`600-markers.md` decision 9). Nor is
-/// automation: the copy holds the value in force before it and waits to be
+/// `InsertSilenceEdit`; none is copied (`600-markers.md` decision 9). The
+/// tempo section markers move the same way, and Duplicate Time also copies
+/// those inside the span, so the copy keeps its tempo changes
+/// (`740-tempo-sections.md` decision 10); Paste Time copies none, as its
+/// clipboard holds clips alone. Nor is automation copied: the copy holds the value in force before it and waits to be
 /// ridden (`730-track-automation.md` decision 20).
 ///
 /// The loop region is *moved* (not resized) if it starts at or after
@@ -82,6 +86,11 @@ pub(crate) struct DuplicateTimeEdit {
     /// first `edit()` so redo replays the same decision; the region is not
     /// resized, only moved. See `Sequencer::shift_region`.
     region_shifted: Option<bool>,
+    /// Duplicate Time's span start: the section markers in `[source,
+    /// anchor)` are copied to the anchor on. `None` for Paste Time.
+    source: Option<i32>,
+    /// The tempo map before the first `edit()`, which `undo()` puts back.
+    tempo_map_before: Option<TempoMap>,
 }
 
 impl DuplicateTimeEdit {
@@ -102,14 +111,17 @@ impl DuplicateTimeEdit {
             .or_else(|| sequencer.selected_track_index().map(|idx| (idx, idx)))
             .unwrap_or_default();
 
-        Some(Self::inserting(
-            sequencer,
-            end,
-            end - start,
-            start,
-            Some(marquee_tracks),
-            paste,
-        ))
+        Some(Self {
+            source: Some(start),
+            ..Self::inserting(
+                sequencer,
+                end,
+                end - start,
+                start,
+                Some(marquee_tracks),
+                paste,
+            )
+        })
     }
 
     /// Paste Time, from the session clipboard, the cursor and the selected
@@ -168,6 +180,8 @@ impl DuplicateTimeEdit {
             insert,
             paste,
             region_shifted: None,
+            source: None,
+            tempo_map_before: None,
         }
     }
 
@@ -180,6 +194,7 @@ impl DuplicateTimeEdit {
         let mut shifted = Vec::new();
         let mut split_updated = Vec::new();
         let mut split_added = Vec::new();
+        let tempo_map_before = sequencer.tempo_map().clone();
 
         if let Some(insert) = self.insert.as_mut()
             && let EditResult::SilenceInserted {
@@ -197,6 +212,12 @@ impl DuplicateTimeEdit {
         if let EditResult::ClipsPasted { pasted: p, .. } = self.paste.edit(sequencer) {
             pasted = p;
         }
+        if let Some(source) = self.source {
+            let anchor = self.anchor;
+            // The span's markers are where they were: the gap opened at its end.
+            sequencer.edit_tempo_map(|map| map.copy_span(source, anchor, anchor));
+        }
+        self.tempo_map_before = Some(tempo_map_before);
 
         if shifted.is_empty()
             && split_updated.is_empty()
@@ -265,6 +286,9 @@ impl DuplicateTimeEdit {
             split_updated = su;
             split_removed = sr;
         }
+        if let Some(map) = self.tempo_map_before.clone() {
+            sequencer.set_tempo_map(map);
+        }
 
         EditResult::TimeUnduplicated {
             unpasted,
@@ -280,7 +304,9 @@ mod tests {
 
     use uuid::Uuid;
 
-    use crate::core::sequencer::test_support::{clip_at, spans, test_sequencer};
+    use crate::core::sequencer::test_support::{
+        clip_at, sections, set_sections, spans, test_sequencer,
+    };
 
     use super::*;
 
@@ -679,5 +705,28 @@ mod tests {
             panic!("expected TimeDuplicated");
         };
         assert_eq!(new_selection, None);
+    }
+
+    /// Duplicate Time copies the tempo section markers inside the span onto
+    /// the copy and moves the later ones on; the undo puts them back
+    /// (`740-tempo-sections.md` decision 10).
+    #[test]
+    fn duplicate_time_copies_the_tempo_sections_in_the_span() {
+        let mut sequencer = test_sequencer();
+        sequencer.tracks_mut()[0].add_clip(&clip_at(0, 200));
+        select(&mut sequencer, 0, None);
+        set_sections(&mut sequencer, &[(100, 400_000), (250, 600_000)]);
+
+        let mut edit = DuplicateTimeEdit::from_time_range(&sequencer, 0, 200).unwrap();
+        edit.edit(&mut sequencer);
+        // The copy opens at the first tempo, as the span did.
+        let first = sequencer.tempo_map().first();
+        assert_eq!(
+            sections(&sequencer),
+            [(100, 400_000), (200, first), (300, 400_000), (450, 600_000)]
+        );
+
+        edit.undo(&mut sequencer);
+        assert_eq!(sections(&sequencer), [(100, 400_000), (250, 600_000)]);
     }
 }

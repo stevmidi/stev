@@ -264,7 +264,7 @@ mod tests {
 
     /// Writes a project at `tempo_us`, from `origin`, as the copy at `path`.
     fn write(tempo_us: i32, origin: Option<ProjectOrigin>, path: &Path) {
-        let sequencer = test_sequencer();
+        let mut sequencer = test_sequencer();
         sequencer.set_tempo(tempo_us);
         write_copy(path, ProjectSnapshot::of(&sequencer), origin).unwrap();
     }

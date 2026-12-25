@@ -31,6 +31,7 @@ use crate::core::project::ProjectData;
 use crate::core::sequencer::{ExportStep, Sequencer, SequencerCommand, UndoStep};
 use crate::core::time::TapTempo;
 use crate::core::transport::{Transport, TransportCommand, TransportEvent};
+use crate::models::tempo_map::TempoMap;
 
 /// Starts the `"sequencer"` thread — the hub. Its `select!` loop ticks the
 /// transport on each [`ClockTick`], drains MIDI input, and dispatches every
@@ -63,6 +64,8 @@ pub(crate) fn start_sequencer_thread(
 
             let mut undo_record: Record<UndoStep> = Record::new();
             let mut tap_tempo = TapTempo::default();
+            // The tempo map the view was last sent (`sync_tempo_map`).
+            let mut shown_tempo_map = TempoMap::new(0);
             // The empty startup project counts as saved: quitting before
             // touching anything asks nothing.
             let mut open = OpenProject::new(SavedProject::of(&sequencer, None), recovery, storage);
@@ -166,6 +169,14 @@ pub(crate) fn start_sequencer_thread(
                         }
                     }
                 }
+                // Whatever moved the cursor or the playhead, started or
+                // stopped the transport or changed the tempo map, the live
+                // tempo follows (`740-tempo-sections.md` decision 8).
+                // Into another section: the chip shows its tempo.
+                if sequencer.publish_tempo() {
+                    event_handlers.request_repaint();
+                }
+                event_handlers.sync_tempo_map(&sequencer, &mut shown_tempo_map);
             }
         })
         .expect("Failed to spawn sequencer thread")

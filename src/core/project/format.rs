@@ -30,7 +30,10 @@ use super::migrations::automation_to_tracks;
 /// - 3 (Stev 0.24): a knob's recorded moves are their track's `automation`,
 ///   where a format-2 clip held them among its events
 ///   (`730-track-automation.md` decision 23).
-pub(crate) const PROJECT_FORMAT: u32 = 3;
+/// - 4 (Stev 0.25): `tempo_changes`, the tempo section markers, which a
+///   format-3 Stev would drop, playing every section at the first tempo
+///   (`740-tempo-sections.md` decision 12).
+pub(crate) const PROJECT_FORMAT: u32 = 4;
 
 /// The format of a file with no `format` key: every `.stev` saved before
 /// formats.
@@ -185,7 +188,7 @@ mod tests {
     use super::*;
     use crate::core::project::dto::{
         AutomationData, ClipData, EventData, KeyLengthData, KnobData, MarkerData, MeterData,
-        TrackData, TrackOutputData,
+        TempoChangeData, TrackData, TrackOutputData,
     };
     use crate::core::sequencer::{Sequencer, test_support::test_sequencer};
     use crate::core::time::Meter;
@@ -194,7 +197,7 @@ mod tests {
     use crate::models::track::TrackOutput;
 
     /// The version that froze the current format's fixtures, as they say.
-    const FROZEN_BY: &str = "0.24.0";
+    const FROZEN_BY: &str = "0.25.0";
 
     /// The made-up state blob of the CLAP track: never a real plugin's
     /// (`080` § Licensing).
@@ -251,6 +254,10 @@ mod tests {
             format: PROJECT_FORMAT,
             saved_by: Some(FROZEN_BY.to_owned()),
             tempo_us: 600_000,
+            tempo_changes: vec![TempoChangeData {
+                tick: 6720,
+                tempo_us: 450_000,
+            }],
             meter: vec![MeterData {
                 bar_index: 0,
                 numerator: 7,
@@ -459,6 +466,16 @@ mod tests {
                     "{name}: off where saved, on where the file predates it"
                 );
                 assert_eq!(sequencer.markers().as_slice().len(), 2, "{name}");
+                // Format 4 added a tempo section two bars of 7/8 in.
+                let sections: &[(i32, i32)] = if format >= 4 { &[(6720, 450_000)] } else { &[] };
+                let map = sequencer.tempo_map();
+                assert_eq!(map.first(), 600_000, "{name}");
+                let saved: Vec<(i32, i32)> = map
+                    .changes()
+                    .iter()
+                    .map(|change| (change.tick, change.tempo_us))
+                    .collect();
+                assert_eq!(saved, sections, "{name}");
                 assert_eq!(state_of(sequencer, 0), CLAP_STATE, "{name}");
                 assert_eq!(state_of(sequencer, 1), VST3_STATE, "{name}");
                 assert!(

@@ -289,10 +289,14 @@ methods take a track's position and look the slot up in its `tracks` mirror
   tick-granular — `playback_tick` only advances once per sequencer tick),
   `IS_PLAYING`, the loop region as `IS_LOOP_ACTIVE` + `loop_*_beats`, the
   playhead and loop bounds in seconds too (`HAS_SECONDS_TIMELINE`,
-  `BlockTransport::seconds_at`: exact, as a project has one tempo), and the
+  `BlockTransport::seconds_at`: from the live tempo, so exact in a project of one tempo section and off by the difference after a section change, `740`), and the
   project's meter (`time_signature_*`, with `bar_number` / `bar_start` in its
   bars; positions stay in quarter notes in every meter). So a plugin's
   tempo-synced arpeggiator / delay / LFO follows the sequencer and start/stop.
+  With tempo sections (`740-tempo-sections.md`) the `tempo` atomic holds the
+  live section's tempo, so a block takes a change at block granularity: one
+  straddling a section marker reports the tempo it began in. Blocks are not
+  split at a change.
 > All the plugin-host fields on the `Display` side are grouped into one
 > `InstrumentHost` struct (`view/display/instrument.rs`), held as
 > `Display::instruments`. The methods that

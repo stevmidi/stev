@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::models::automation::Automation;
+use crate::models::tempo_map::TempoMap;
 
 use super::super::super::Sequencer;
 use super::super::EditResult;
@@ -54,6 +55,8 @@ pub(crate) struct InsertSilenceEdit {
     /// Each track's automation as `edit()` found it, which `undo()` puts
     /// back.
     automation_before: Vec<Automation>,
+    /// Likewise the tempo map (`740-tempo-sections.md` decision 10).
+    tempo_map_before: Option<TempoMap>,
 }
 
 impl InsertSilenceEdit {
@@ -71,6 +74,7 @@ impl InsertSilenceEdit {
         let has_shift_target = split.is_some()
             || !sequencer.clips_starting_at_or_after(start).is_empty()
             || sequencer.markers().any_at_or_after(start)
+            || sequencer.tempo_map().any_at_or_after(start)
             || sequencer.any_automation_at_or_after(start);
 
         if !has_shift_target {
@@ -83,6 +87,7 @@ impl InsertSilenceEdit {
             split,
             shift_targets: None,
             automation_before: Vec::new(),
+            tempo_map_before: None,
         })
     }
 
@@ -116,12 +121,16 @@ impl InsertSilenceEdit {
         self.automation_before =
             sequencer.edit_all_automation(|automation| automation.insert_time(insert_tick, amount));
         let automation_moved = sequencer.automation_moved_from(&self.automation_before);
+        let tempo_map_before = sequencer.edit_tempo_map(|map| map.insert_time(insert_tick, amount));
+        let sections_moved = *sequencer.tempo_map() != tempo_map_before;
+        self.tempo_map_before = Some(tempo_map_before);
 
         if shifted.is_empty()
             && split_added.is_empty()
             && split_updated.is_empty()
             && !markers_moved
             && !automation_moved
+            && !sections_moved
         {
             return EditResult::NoOp;
         }
@@ -148,6 +157,9 @@ impl InsertSilenceEdit {
             .markers_mut()
             .delete_time(self.insert_tick, self.insert_tick + self.amount);
         sequencer.restore_all_automation(&self.automation_before);
+        if let Some(map) = self.tempo_map_before.clone() {
+            sequencer.set_tempo_map(map);
+        }
         sequencer.shift_clips(targets, -self.amount);
 
         let (split_updated, split_removed) = match self.split.as_mut().map(|s| s.undo(sequencer)) {
@@ -177,7 +189,7 @@ mod tests {
     use crate::models::event::Event;
 
     use crate::core::sequencer::test_support::{
-        clip_at, drain, instrument_track_0, sequencer_with, test_sequencer,
+        clip_at, drain, instrument_track_0, sections, sequencer_with, set_sections, test_sequencer,
     };
 
     use super::*;
@@ -421,5 +433,21 @@ mod tests {
         let mut sequencer = test_sequencer();
         sequencer.markers_mut().set(1, 480);
         assert!(InsertSilenceEdit::from_time_range(&sequencer, 960, 1440).is_none());
+    }
+
+    /// Tempo section markers at or after the point move on with the clips,
+    /// and one alone is enough to insert; the undo puts them back
+    /// (`740-tempo-sections.md` decision 10).
+    #[test]
+    fn tempo_sections_after_the_point_move_and_undo_puts_them_back() {
+        let mut sequencer = test_sequencer();
+        set_sections(&mut sequencer, &[(960, 400_000), (1920, 600_000)]);
+
+        let mut edit = InsertSilenceEdit::from_time_range(&sequencer, 1440, 1920).unwrap();
+        edit.edit(&mut sequencer);
+        assert_eq!(sections(&sequencer), [(960, 400_000), (2400, 600_000)]);
+
+        edit.undo(&mut sequencer);
+        assert_eq!(sections(&sequencer), [(960, 400_000), (1920, 600_000)]);
     }
 }

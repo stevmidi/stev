@@ -20,6 +20,7 @@ use crate::models::{
     clip::Clip,
     event::{Event, EventType},
     performance_lane::{Hand, KeyLength},
+    tempo_map::{TempoChange, TempoMap},
     track::{InstrumentRef, Track, TrackOutput},
 };
 
@@ -71,7 +72,7 @@ pub(super) fn sequencer_at_tempo(
     Receiver<MidiOutMessage>,
     Consumer<ClipInstrumentEvent>,
 ) {
-    let (sequencer, midi_out_rx, plugin_midi_rx) = sequencer_with_outputs(true);
+    let (mut sequencer, midi_out_rx, plugin_midi_rx) = sequencer_with_outputs(true);
     sequencer.set_tempo(tempo_us);
     sequencer
         .region_end
@@ -129,6 +130,28 @@ pub(crate) fn track_colors(sequencer: &Sequencer) -> Vec<usize> {
 }
 
 /// An empty clip spanning `[start_tick, start_tick + length)`.
+/// Puts tempo section markers `(tick, tempo_us)` on `sequencer`, its first
+/// tempo kept (`740-tempo-sections.md`).
+pub(crate) fn set_sections(sequencer: &mut Sequencer, sections: &[(i32, i32)]) {
+    let first = sequencer.tempo_map().first();
+    sequencer.set_tempo_map(TempoMap::from_saved(
+        first,
+        sections
+            .iter()
+            .map(|&(tick, tempo_us)| TempoChange { tick, tempo_us }),
+    ));
+}
+
+/// `sequencer`'s tempo section markers, as `(tick, tempo_us)`.
+pub(crate) fn sections(sequencer: &Sequencer) -> Vec<(i32, i32)> {
+    sequencer
+        .tempo_map()
+        .changes()
+        .iter()
+        .map(|change| (change.tick, change.tempo_us))
+        .collect()
+}
+
 pub(crate) fn clip_at(start_tick: i32, length: i32) -> Clip {
     let mut clip = Clip::new();
     clip.set_start_tick(start_tick);

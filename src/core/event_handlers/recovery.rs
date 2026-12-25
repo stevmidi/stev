@@ -830,7 +830,7 @@ mod tests {
     /// lock let go.
     #[test]
     fn finish_waits_for_the_thread_to_delete_the_copy() {
-        let h = harness();
+        let mut h = harness();
         let dir = scratch_dir("recovery-finish");
         let path = dir.join("copy.json");
         let lock = Some(File::create(dir.join("lock")).unwrap());
@@ -855,7 +855,7 @@ mod tests {
     /// alone (`archive/410-crash-recovery.md` decision 16).
     #[test]
     fn an_instance_without_the_lock_stays_out() {
-        let h = harness();
+        let mut h = harness();
         let mut keeper = RecoveryKeeper::new(None, Arc::new(AtomicBool::new(false)), None);
         h.sequencer.set_tempo(400_000);
         keeper.check(&h.sequencer, &h.open.saved);

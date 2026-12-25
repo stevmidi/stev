@@ -45,6 +45,7 @@ use crate::{
         knobs::{UNASSIGNED_KNOBS, knob_holding},
         markers::Markers,
         performance_lane::{KeyLength, PerformanceLane},
+        tempo_map::TempoMap,
         track::{Track, TrackOutput},
     },
 };
@@ -208,6 +209,13 @@ pub(crate) struct Sequencer {
     /// edits), mirrored to the view (`UiEvent::MarkersChanged`).
     pub(super) markers: Markers,
 
+    // --- Tempo sections ---
+    /// The tempo map (`740-tempo-sections.md`): the project tempo and the
+    /// section markers that change it. Saved with the project, changed only
+    /// by undoable edits. The `tempo` atomic is the live tempo read from it
+    /// ([`publish_tempo`](Self::publish_tempo)).
+    pub(super) tempo_map: TempoMap,
+
     // --- Agent bridge ---
     /// The view's arranger marquee, mirrored here on every change
     /// (`SequencerCommand::SetMarquee`): what the agent bridge's reads
@@ -247,6 +255,7 @@ impl Sequencer {
         track_mix: Arc<TrackMixAtomics>,
         audio_export_atomics: Arc<AudioExportAtomics>,
     ) -> Self {
+        let tempo_map = TempoMap::new(tempo.load(Ordering::Relaxed));
         Sequencer {
             midi_out_tx,
             instrument_midi_tx,
@@ -289,6 +298,7 @@ impl Sequencer {
             performance_lane_launch_quantize,
             performance_lane_hand,
             markers: Markers::default(),
+            tempo_map,
             marquee: None,
             modal_open: false,
         }
@@ -356,14 +366,77 @@ impl Sequencer {
         std::mem::take(&mut self.playback_retimed)
     }
 
-    /// Total clip count across all tracks.
-    pub(super) fn number_of_clips(&self) -> usize {
-        self.tracks.iter().map(|t| t.clips().len()).sum()
+    /// Sets the live section's tempo, in µs per quarter note: the section at
+    /// the cursor while stopped, under the playhead while running
+    /// (`740-tempo-sections.md` decision 8). With no section markers, the
+    /// project tempo. For tests: the app sets it through `SetTempoEdit`.
+    #[cfg(test)]
+    pub(crate) fn set_tempo(&mut self, value: i32) {
+        let section = self.live_section_start();
+        self.set_section_tempo(section, value);
     }
 
-    /// Sets the project tempo, in µs per quarter note.
-    pub(crate) fn set_tempo(&self, value: i32) {
-        self.tempo.store(value, Ordering::Relaxed);
+    /// Sets the tempo of the section starting at `section_start` (0 for the
+    /// first), and publishes the live tempo.
+    pub(crate) fn set_section_tempo(&mut self, section_start: i32, value: i32) {
+        self.tempo_map.set_section_tempo(section_start, value);
+        self.publish_tempo();
+    }
+
+    /// The tempo map.
+    pub(crate) fn tempo_map(&self) -> &TempoMap {
+        &self.tempo_map
+    }
+
+    /// Replaces the tempo map (a load, an edit putting one back), and
+    /// publishes the live tempo.
+    pub(crate) fn set_tempo_map(&mut self, map: TempoMap) {
+        self.tempo_map = map;
+        self.publish_tempo();
+    }
+
+    /// Runs `edit` on the tempo map (the time edits carrying it), publishes
+    /// the live tempo, and returns the map as it was, for the undo.
+    pub(crate) fn edit_tempo_map(&mut self, edit: impl FnOnce(&mut TempoMap)) -> TempoMap {
+        let before = self.tempo_map.clone();
+        edit(&mut self.tempo_map);
+        self.publish_tempo();
+        before
+    }
+
+    /// The tick the live tempo is read at: the playhead while running, the
+    /// cursor while stopped (`740-tempo-sections.md` decision 8).
+    pub(crate) fn live_tick(&self) -> i32 {
+        if self.is_running() {
+            self.playback_tick()
+        } else {
+            self.cursor_tick()
+        }
+    }
+
+    /// Where the live section starts (see [`live_tick`](Self::live_tick)).
+    pub(crate) fn live_section_start(&self) -> i32 {
+        self.tempo_map.section_start(self.live_tick())
+    }
+
+    /// The tempo at `tick`, µs per quarter note.
+    pub(crate) fn tempo_at(&self, tick: i32) -> i32 {
+        self.tempo_map.tempo_at(tick)
+    }
+
+    /// Stores the live section's tempo in the shared `tempo` atomic, which
+    /// the clock, the plugins' transport and the MIDI input read: called
+    /// after every tick played and every command, so playback takes a
+    /// section's tempo from the tick it enters it on, and the stopped click
+    /// pulses at the cursor's section.
+    /// Returns whether it changed, so the caller can repaint the BPM chip.
+    pub(crate) fn publish_tempo(&self) -> bool {
+        let tempo = self.tempo_map.tempo_at(self.live_tick());
+        let changed = self.tempo.load(Ordering::Relaxed) != tempo;
+        if changed {
+            self.tempo.store(tempo, Ordering::Relaxed);
+        }
+        changed
     }
 
     /// Sets the project's time signature. Moves nothing: notes, clips and
@@ -435,7 +508,8 @@ impl Sequencer {
     }
 
     // --- Project accessors ---
-    /// Tempo in µs per quarter note.
+    /// The live tempo in µs per quarter note: the section at the cursor while
+    /// stopped, under the playhead while running ([`publish_tempo`](Self::publish_tempo)).
     pub(crate) fn tempo_us(&self) -> i32 {
         self.tempo.load(Ordering::Relaxed)
     }
@@ -563,8 +637,7 @@ impl Sequencer {
         self.region_start.store(0, Ordering::Relaxed);
         self.region_end
             .store(config::REGION_LENGTH_DEFAULT, Ordering::Relaxed);
-        self.tempo
-            .store(config::TEMPO_US_DEFAULT, Ordering::Relaxed);
+        self.set_tempo_map(TempoMap::new(config::TEMPO_US_DEFAULT));
         self.set_meter(Meter::FOUR_FOUR);
         self.set_performance_lane_key_length(KeyLength::default());
         self.set_performance_lane_launch_quantize(true);
