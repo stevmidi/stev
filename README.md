@@ -192,8 +192,7 @@ computer.
 Stev grows toward its capture workflow, not toward a full DAW. These are not on
 the [roadmap](docs/280-roadmap.md):
 
-- tempo or meter changes along the timeline (one tempo and one meter per
-  project)
+- meter changes along the timeline (one meter per project)
 - detecting the meter from what you play: set it with the meter chip
 - audio tracks and audio recording, and so no freezing or bounce-in-place: Stev is a MIDI sequencer at heart
 - a built-in sampler or instrument: plugins cover it
