@@ -89,11 +89,11 @@ impl EventHandlers {
         }
         // An open take session handles or blocks most commands itself
         // (`take_framing.rs`).
-        if self.take_framing_command(cmd, sequencer, undo_record) {
-            return;
-        }
         // A running audio export blocks nearly everything (`audio_export.rs`).
-        if self.audio_export_command(cmd, sequencer) {
+        if self.take_framing_command(cmd, sequencer, undo_record)
+            || self.audio_export_command(cmd, sequencer)
+        {
+            self.answer_unmade_strip_change(cmd, sequencer);
             return;
         }
         match cmd {
@@ -657,13 +657,17 @@ impl EventHandlers {
                 let edit = SetMarkerEdit::at_cursor(sequencer, *number);
                 self.record_edit(sequencer, undo_record, edit);
             }
-            // The view made the change in its mirror already
-            // (`Display::change_marker`): one that makes no edit here (the
-            // mirror was behind) still sends the list back, so the two agree.
             SequencerCommand::ChangeMarker { number, change } => {
                 let edit = SetMarkerEdit::changed(sequencer, *number, change);
                 if edit.is_none() {
-                    self.emit_markers(sequencer);
+                    self.answer_unmade_strip_change(cmd, sequencer);
+                }
+                self.record_edit(sequencer, undo_record, edit);
+            }
+            SequencerCommand::ChangeTempoSection { tick, change } => {
+                let edit = SetTempoMapEdit::changed(sequencer, *tick, *change);
+                if edit.is_none() {
+                    self.answer_unmade_strip_change(cmd, sequencer);
                 }
                 self.record_edit(sequencer, undo_record, edit);
             }

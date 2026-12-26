@@ -4,10 +4,11 @@
 //! running (`740-tempo-sections.md` decision 8); with no section markers,
 //! the project tempo. A drag or a tap burst sends a step per change; the
 //! steps of one gesture merge into a single undo step
-//! (`SequencerEdit::merge`). [`SetTempoMapEdit`]: a section marker placed.
+//! (`SequencerEdit::merge`). [`SetTempoMapEdit`]: a section marker placed,
+//! moved or removed.
 
 use crate::core::time::{clamp_tempo_us, round_tempo_us};
-use crate::models::tempo_map::TempoMap;
+use crate::models::tempo_map::{SectionChange, TempoMap};
 
 use super::{EditResult, Sequencer};
 
@@ -85,7 +86,8 @@ impl SetTempoEdit {
 }
 
 /// Replaces the tempo map: a section marker placed (`S`,
-/// `740-tempo-sections.md` decision 2). The whole map before and after, as
+/// `740-tempo-sections.md` decision 2), or moved or removed in the marker
+/// strip (decisions 3 and 9). The whole map before and after, as
 /// `SetMarkerEdit` keeps the markers.
 pub(crate) struct SetTempoMapEdit {
     /// The map before.
@@ -103,11 +105,24 @@ impl SetTempoMapEdit {
         let tick = sequencer
             .meter()
             .bar_line_at_or_before(sequencer.cursor_tick());
+        Self::changing(sequencer, |map| {
+            map.add_change(tick);
+        })
+    }
+
+    /// `change` to the section marker at `tick`, from the marker strip: a
+    /// drag's drop or a `Delete`. `None` when that changes nothing (dropped
+    /// where it was, no marker there, no room for the move).
+    pub(crate) fn changed(sequencer: &Sequencer, tick: i32, change: SectionChange) -> Option<Self> {
+        Self::changing(sequencer, |map| map.change(tick, change))
+    }
+
+    /// The edit `apply` makes to the map, `None` when it makes none.
+    fn changing(sequencer: &Sequencer, apply: impl FnOnce(&mut TempoMap)) -> Option<Self> {
         let before = sequencer.tempo_map().clone();
         let mut after = before.clone();
-        after
-            .add_change(tick)
-            .then_some(SetTempoMapEdit { before, after })
+        apply(&mut after);
+        (before != after).then_some(SetTempoMapEdit { before, after })
     }
 
     /// Puts the new map in.
@@ -136,6 +151,7 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use crate::core::time::Meter;
+    use crate::models::tempo_map::SectionChange;
 
     use super::{SetTempoEdit, SetTempoMapEdit, TempoGesture};
 
@@ -374,5 +390,28 @@ mod tests {
             SetTempoMapEdit::at_cursor(&sequencer).is_none(),
             "bar 1 is the first section's"
         );
+    }
+
+    /// The strip's drag and `Delete` are one undo step each; a removed
+    /// section plays at the tempo before it (decision 9).
+    #[test]
+    fn a_section_moved_or_removed_undoes_back() {
+        let mut sequencer = with_a_section();
+        let start = sections(&sequencer);
+        for (change, after) in [
+            (SectionChange::Move(6 * BAR), vec![(6 * BAR, 600_000)]),
+            (SectionChange::Remove, vec![]),
+        ] {
+            let mut record: Record<SequencerEdit> = Record::new();
+            let edit = SetTempoMapEdit::changed(&sequencer, 4 * BAR, change).unwrap();
+            record.edit(&mut sequencer, edit.into());
+            assert_eq!(sections(&sequencer), after);
+            assert_eq!(sequencer.tempo_at(5 * BAR), 500_000);
+            record.undo(&mut sequencer);
+            assert_eq!(sections(&sequencer), start);
+        }
+        let same = SectionChange::Move(4 * BAR);
+        assert!(SetTempoMapEdit::changed(&sequencer, 4 * BAR, same).is_none());
+        assert!(SetTempoMapEdit::changed(&sequencer, BAR, SectionChange::Remove).is_none());
     }
 }

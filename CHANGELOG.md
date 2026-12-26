@@ -40,6 +40,9 @@ Breaking entries are marked **Breaking** and say what to do about them.
   clips after it keep theirs. One undo takes the take and its section back.
   Once a take is whole bars at the same tempo as the section before it, the
   next stopped take folds its section into that one.
+- Tempo sections can be edited in the marker strip: click a BPM flag to select
+  it, drag it to another bar, or press `Delete` to join its section to the one
+  before. `←`/`→` step through the BPM flags and the numbered markers alike.
 - `⌘J` in the clip view crops the clip to its window: the notes outside it go,
   and the clip sounds as it did. Undo brings them back.
 

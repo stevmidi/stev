@@ -11,6 +11,15 @@ use egui::{Pos2, Rect};
 
 pub(crate) use crate::core::view_state::Pane;
 
+/// One flag of the arranger's marker strip, by what it marks.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum StripFlag {
+    /// The numbered marker (`600-markers.md`).
+    Marker(u8),
+    /// The tempo section marker at this tick (`740-tempo-sections.md`).
+    Section(i32),
+}
+
 /// Which view-local surface has the keyboard, on top of the pane focus
 /// (`ViewState`): the focused pane itself, the arranger's track-header
 /// column, the clip view's wheel lane, or the browser panel. One owner, so
@@ -36,12 +45,12 @@ pub(super) enum KeyFocus {
     /// the panel shows knobs, clip open or not (`archive/400-parameter-knobs.md`
     /// decision 14).
     KnobPanel(usize),
-    /// The arranger's marker strip, with the selected marker by number (a
-    /// press on its flag or on the strip's `MARKERS` label), so `Delete`
-    /// removes it, `⌘R` names it and `←`/`→` select its neighbours
-    /// (`600-markers.md` decision 7). Only effective in `Arranger` while
-    /// that marker is set.
-    Markers(u8),
+    /// The arranger's marker strip, with the selected flag (a press on it or
+    /// on the strip's `MARKERS` label), so `Delete` removes its marker, `⌘R`
+    /// names a numbered one and `←`/`→` select its neighbours
+    /// (`600-markers.md` decision 7, `740-tempo-sections.md` decision 3).
+    /// Only effective in `Arranger` while that marker is there.
+    Markers(StripFlag),
     /// The arranger's automation lane (a press in it), so `Delete` removes
     /// the moves in its marked stretch rather than clips. Only effective in
     /// `Arranger` while the lane shows (`730-track-automation.md` decision

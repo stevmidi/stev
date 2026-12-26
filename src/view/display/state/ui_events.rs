@@ -37,7 +37,7 @@ impl Display {
                         .push_back(ProjectDialog::Notice { title, message });
                 }
                 UiEvent::MarkersChanged { markers } => self.follow_markers(markers),
-                UiEvent::TempoMapChanged { map } => self.tempo_map = map,
+                UiEvent::TempoMapChanged { map } => self.follow_sections(map),
                 // The lane is the selected row, so no track is: the change
                 // collapses the marquee like any other track change
                 // (`sync_time_selection_to_cursor`).

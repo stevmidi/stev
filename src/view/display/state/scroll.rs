@@ -143,7 +143,7 @@ impl Display {
     }
 
     /// The far end of a held drag's preview in the arranger — the clip band
-    /// ghost's end, a marker flag's tick — or `None` with none held: counted
+    /// ghost's end, a marker's or section marker's flag — or `None` with none held: counted
     /// in the scroll clamp, so a drag that auto-scrolls right never meets it
     /// short of where it can land (`720-drag-autoscroll.md` decision 9).
     /// The live drags (a clip edge, the loop band) already count through the

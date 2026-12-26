@@ -19,6 +19,7 @@ use crate::models::clip::ClipEdge;
 
 use super::input::{AutomationMark, EdgeArming};
 use super::overview::OverviewDrag;
+use super::pane::StripFlag;
 use super::pointer_state::{
     ClipMoveDrag, ClipResizeDrag, KeyZoomDrag, MarkerDrag, MarqueeAnchor, MidiDrag, NoteMouseDrag,
     NotePart, PluginDrag, RegionDrag, RegionHandle, TrackButton, TrackMixDrag, TrackMixParam,
@@ -198,9 +199,11 @@ pub(super) struct GestureState {
     /// Hover-only counterpart of `region_drag`: which part of the loop band
     /// is under the pointer with no button held, for the cursor icon.
     pub(super) region_hover: Option<RegionHandle>,
-    /// A press on a marker's flag, held: a drag that moves it once past the
-    /// drag latch, else a click that recalls it on release. `Some` from the
-    /// press to the release or `Esc` — `600-markers.md` decisions 6 and 8.
+    /// A press on a marker's or a section marker's flag, held: a drag that
+    /// moves it once past the drag latch, else a click, which recalls a
+    /// numbered marker on release. `Some` from the press to the release or
+    /// `Esc` — `600-markers.md` decisions 6 and 8, `740-tempo-sections.md`
+    /// decision 3.
     pub(super) marker_drag: Option<MarkerDrag>,
     /// In-progress drag on the arranger's overview strip: scrolls and zooms
     /// the view, never the cursor. `Some` from the press to the release —
@@ -270,7 +273,8 @@ impl GestureState {
     /// Whether a pointer drag that lands on the grid is live, the drags
     /// `⌘` takes off the grid (`710-grid-density-and-snap.md` decisions 11
     /// and 13): the marquees, a wheel-lane or automation span, a note, clip, window-edge,
-    /// loop-band or marker drag. Not the velocity drag, which `⌘` starts
+    /// loop-band or numbered-marker drag. Not a section marker's, which
+    /// lands on bar lines whatever the snap, nor the velocity drag, which `⌘` starts
     /// and which snaps nothing, nor a `⌘`-click on a mix bar or the
     /// keyboard's clip move (`⌘←`/`→`), which steps by the grid.
     pub(super) fn snapping_drag(&self) -> bool {
@@ -282,7 +286,9 @@ impl GestureState {
             || self.clip_resize_drag.is_some()
             || self.window_edge_drag.is_some()
             || self.region_drag.is_some()
-            || self.marker_drag.is_some()
+            || self
+                .marker_drag
+                .is_some_and(|drag| matches!(drag.flag, StripFlag::Marker(_)))
             || self.clip_move_drag.is_some_and(|drag| !drag.via_keyboard)
     }
 }

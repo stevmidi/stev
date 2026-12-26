@@ -41,6 +41,7 @@ use crate::{
         knobs::{ParamId, PluginParam},
         markers::MarkerChange,
         performance_lane::{KeyLength, KeybedSize},
+        tempo_map::SectionChange,
         track::TrackOutput,
     },
 };
@@ -994,6 +995,15 @@ pub(crate) enum InputEvent {
         number: u8,
         /// What to do to it.
         change: MarkerChange,
+    },
+    /// The marker strip changed the tempo section marker at `tick`: a drag's
+    /// drop, or `Delete` with it selected (`740-tempo-sections.md` decisions
+    /// 3 and 9).
+    ChangeTempoSection {
+        /// Where the section starts.
+        tick: i32,
+        /// What to do to its marker.
+        change: SectionChange,
     },
     /// An armed knob's assignment: knob `knob` of `track_idx` drives the
     /// plugin parameter the user turned in the plugin's editor, or none

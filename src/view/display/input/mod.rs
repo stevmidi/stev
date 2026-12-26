@@ -290,7 +290,7 @@ impl Display {
         }
 
         // The arranger's marker strip: a flag selects its marker and is
-        // held for a drag, or a click that recalls it on release; the
+        // held for a drag, or a click that recalls a numbered one on release; the
         // `MARKERS` label gives the strip the keyboard; a press anywhere
         // else in it plays from there, as the ruler above does
         // (`600-markers.md` decisions 6–8).
@@ -669,8 +669,8 @@ impl Display {
                         Some(knob) => self.handle_knob_panel_key(knob, &event),
                         None => false,
                     },
-                    KeyFocus::Markers(_) => match self.selected_marker() {
-                        Some(number) => self.handle_marker_strip_key(number, &event),
+                    KeyFocus::Markers(_) => match self.selected_flag() {
+                        Some(flag) => self.handle_marker_strip_key(flag, &event),
                         None => false,
                     },
                     KeyFocus::AutomationLane if self.key_owner() == KeyFocus::AutomationLane => {
@@ -1244,15 +1244,18 @@ impl Display {
                     self.handle_browser_click(x, y, true);
                 } else if self.pane_at(x, y) == Some(Pane::Clip) {
                     self.in_pane(Pane::Clip, |display| display.handle_double_click(x, y));
-                } else if let Some(number) =
-                    self.in_pane(Pane::Arranger, |display| display.marker_flag_at(x, y))
+                } else if let Some(flag) =
+                    self.in_pane(Pane::Arranger, |display| display.strip_flag_at(x, y))
                 {
                     // Its first press already selected the marker and gave
                     // the strip the keyboard; its release recalled it. The
                     // second press's hold is dropped, so its release doesn't
                     // recall again (a second jump while playing).
                     self.gesture.marker_drag = None;
-                    self.open_marker_rename(number);
+                    // A section marker has no name.
+                    if let StripFlag::Marker(number) = flag {
+                        self.open_marker_rename(number);
+                    }
                 } else if let Some(track_idx) =
                     self.in_pane(Pane::Arranger, |display| display.track_name_at(x, y))
                 {

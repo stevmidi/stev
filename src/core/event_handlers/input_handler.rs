@@ -327,6 +327,12 @@ impl EventHandlers {
                     change: change.clone(),
                 });
             }
+            InputEvent::ChangeTempoSection { tick, change } => {
+                self.send_sequencer(SequencerCommand::ChangeTempoSection {
+                    tick: *tick,
+                    change: *change,
+                });
+            }
             InputEvent::RenameTrack { track_idx, name } => {
                 self.send_sequencer(SequencerCommand::RenameTrack {
                     track_idx: *track_idx,

@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::browser::BrowserPlugin;
 use super::clip_shape::ClipShape;
+use super::pane::StripFlag;
 use crate::{
     core::input_event::{InputEvent, TimeSelectionRect},
     core::time::{min_clip_length_ticks, snap_to_grid},
@@ -309,11 +310,12 @@ pub(super) enum RegionHandle {
 /// `finish_marker_drag`, `600-markers.md` decision 8. A preview: the strip
 /// draws the marker at [`target`](Self::target) while the button is held,
 /// and the release commits it as one undo step. Released without passing
-/// the drag latch, it is a click: the marker's recall.
+/// the drag latch, it is a click: a numbered marker's recall, a section
+/// marker's selection alone (`740-tempo-sections.md` decision 3).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct MarkerDrag {
-    /// The marker's number.
-    pub(super) number: u8,
+    /// The flag held.
+    pub(super) flag: StripFlag,
     /// The press point, for the drag latch.
     pub(super) origin: (f32, f32),
     /// The marker's tick at the press.
@@ -324,18 +326,29 @@ pub(super) struct MarkerDrag {
     /// Latched once the pointer has left the press point by
     /// `DRAG_THRESHOLD_PX`.
     pub(super) dragging: bool,
+    /// The first and last ticks the drag can take it to: from 0 for a
+    /// numbered marker, a section marker's bar lines between its neighbours
+    /// (`TempoMap::move_room`).
+    room: (i32, i32),
     /// Where the marker would land now: `from` until the drag latches.
     pub(super) target: i32,
 }
 
 impl MarkerDrag {
-    /// A press at `origin` (pointer tick `press_tick`, unsnapped) on marker
-    /// `number`, at tick `from`.
-    pub(super) fn new(number: u8, origin: (f32, f32), from: i32, press_tick: i32) -> Self {
+    /// A press at `origin` (pointer tick `press_tick`, unsnapped) on
+    /// `flag`, at tick `from`, to be dragged within `room`.
+    pub(super) fn new(
+        flag: StripFlag,
+        origin: (f32, f32),
+        from: i32,
+        press_tick: i32,
+        room: (i32, i32),
+    ) -> Self {
         Self {
-            number,
+            flag,
             origin,
             from,
+            room,
             grab_offset: press_tick - from,
             dragging: false,
             target: from,
@@ -344,11 +357,12 @@ impl MarkerDrag {
 
     /// Follows a pointer at unsnapped tick `pointer_tick`: once
     /// `past_threshold` has latched the drag, the target is the marker's
-    /// grabbed place snapped to `grid` and held to `>= 0`.
+    /// grabbed place snapped to `grid` and held to the room.
     pub(super) fn extend(&mut self, pointer_tick: i32, grid: i32, past_threshold: bool) {
         self.dragging |= past_threshold;
         if self.dragging {
-            self.target = snap_to_grid(pointer_tick - self.grab_offset, grid).max(0);
+            self.target =
+                snap_to_grid(pointer_tick - self.grab_offset, grid).clamp(self.room.0, self.room.1);
         }
     }
 
@@ -986,7 +1000,7 @@ mod tests {
     /// A marker press that never passes the latch is a click: no drop.
     #[test]
     fn a_marker_press_without_a_drag_drops_nothing() {
-        let mut drag = MarkerDrag::new(2, (0.0, 0.0), 1920, 1925);
+        let mut drag = MarkerDrag::new(StripFlag::Marker(2), (0.0, 0.0), 1920, 1925, (0, i32::MAX));
         drag.extend(4000, 240, false);
         assert_eq!(drag.target, 1920);
         assert_eq!(drag.drop_tick(), None);
@@ -996,7 +1010,7 @@ mod tests {
     /// grabbed, snapped to the grid and held at 0.
     #[test]
     fn a_marker_drag_snaps_keeps_its_grab_and_stops_at_zero() {
-        let mut drag = MarkerDrag::new(2, (0.0, 0.0), 1920, 2000);
+        let mut drag = MarkerDrag::new(StripFlag::Marker(2), (0.0, 0.0), 1920, 2000, (0, i32::MAX));
         drag.extend(2000 + 970, 480, true);
         assert_eq!(drag.drop_tick(), Some(2880));
         // Latched: a move back inside the threshold still drags.
@@ -1004,5 +1018,27 @@ mod tests {
         assert_eq!(drag.drop_tick(), Some(0));
         drag.extend(2000, 480, false);
         assert_eq!(drag.drop_tick(), None, "back where it started");
+    }
+
+    /// A section flag steps from bar line to bar line and stops at the ends
+    /// of its room (`740-tempo-sections.md` decision 3).
+    #[test]
+    fn a_section_drag_stays_in_its_room() {
+        let from = 4 * BAR;
+        let mut drag = MarkerDrag::new(
+            StripFlag::Section(from),
+            (0.0, 0.0),
+            from,
+            from + 100,
+            (2 * BAR, 7 * BAR),
+        );
+        drag.extend(from + 100 + BAR / 3, BAR, true);
+        assert_eq!(drag.drop_tick(), None, "nearer its own bar");
+        drag.extend(from + 2 * BAR, BAR, true);
+        assert_eq!(drag.drop_tick(), Some(6 * BAR));
+        drag.extend(20 * BAR, BAR, true);
+        assert_eq!(drag.drop_tick(), Some(7 * BAR));
+        drag.extend(0, BAR, true);
+        assert_eq!(drag.drop_tick(), Some(2 * BAR));
     }
 }

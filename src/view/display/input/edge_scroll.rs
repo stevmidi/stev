@@ -75,7 +75,7 @@ enum ScrollingDrag {
     ClipEdge,
     /// The arranger's loop band, an edge or the body.
     LoopBand,
-    /// A marker's flag.
+    /// A flag of the marker strip, a numbered marker's or a section's.
     Marker,
     /// A piano-roll note move.
     NoteMove,

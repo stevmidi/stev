@@ -194,11 +194,13 @@ mod tests {
 
     use crate::core::event_handlers::test_harness::{Harness, add_clip, harness, run_command};
     use crate::core::project::ProjectAction;
-    use crate::core::sequencer::SequencerCommand;
-    use crate::core::sequencer::test_support::stub_instrument;
+    use crate::core::sequencer::test_support::{set_sections, stub_instrument};
+    use crate::core::sequencer::{SequencerCommand, UndoStep};
     use crate::core::time::Meter;
     use crate::core::view_state::{Pane, ViewState};
-    use crate::models::{clip::ClipEdge, event::EventType};
+    use crate::models::{
+        clip::ClipEdge, event::EventType, markers::MarkerChange, tempo_map::SectionChange,
+    };
     use crate::view::display::UiEvent;
 
     const BAR: i32 = Meter::FOUR_FOUR.bar_ticks();
@@ -244,6 +246,52 @@ mod tests {
     /// Every UI event sent so far, drained.
     fn ui_events(h: &Harness) -> Vec<UiEvent> {
         h.ui_events.try_iter().collect()
+    }
+
+    /// A strip change an open take session blocks is answered with things
+    /// as they are, so the view's mirror doesn't keep it.
+    #[test]
+    fn a_blocked_strip_change_is_answered_too() {
+        let mut h = harness();
+        let mut record: Record<UndoStep> = Record::new();
+        h.sequencer.markers_mut().set(1, BAR);
+        set_sections(&mut h.sequencer, &[(4 * BAR, 600_000)]);
+        played_into_a_lead_clip(&mut h);
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::Commit { frame: None },
+        );
+        assert!(h.sequencer.is_framing_take());
+        ui_events(&h);
+        for cmd in [
+            SequencerCommand::ChangeMarker {
+                number: 1,
+                change: MarkerChange::Remove,
+            },
+            SequencerCommand::ChangeTempoSection {
+                tick: 4 * BAR,
+                change: SectionChange::Remove,
+            },
+        ] {
+            run_command(&mut h, &mut record, cmd);
+        }
+        assert_eq!(record.len(), 0);
+        let (mut markers, mut maps) = (0, 0);
+        for event in ui_events(&h) {
+            match event {
+                UiEvent::MarkersChanged { markers: sent } => {
+                    assert_eq!(sent.placed(), [(1, BAR)]);
+                    markers += 1;
+                }
+                UiEvent::TempoMapChanged { map } => {
+                    assert_eq!(&map, h.sequencer.tempo_map());
+                    maps += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((markers, maps), (1, 1));
     }
 
     /// The stopped `/` from the arranger opens the session: the clip view

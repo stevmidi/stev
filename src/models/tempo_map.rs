@@ -10,7 +10,19 @@
 //! edits). Everything else is in ticks, so a change moves nothing: it says
 //! how fast playback goes through the ticks after it (decision 4).
 
-use crate::core::time::ticks_to_nanos;
+use crate::core::time::{Meter, ticks_to_nanos};
+
+/// A change to one section marker from the marker strip
+/// (`740-tempo-sections.md` decisions 3 and 9), applied by
+/// [`TempoMap::change`]: what the strip's drag and `Delete` send, each one
+/// undo step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SectionChange {
+    /// Move it to this tick (a drag), its tempo kept.
+    Move(i32),
+    /// Remove it: its section becomes part of the one before.
+    Remove,
+}
 
 /// One section marker: from `tick` on, the tempo is `tempo_us`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -98,8 +110,8 @@ impl TempoMap {
     }
 
     /// Whether a section marker sits at `tick`.
-    fn has_change_at(&self, tick: i32) -> bool {
-        self.changes.iter().any(|change| change.tick == tick)
+    pub(crate) fn has_change_at(&self, tick: i32) -> bool {
+        self.position(tick).is_some()
     }
 
     /// Sets the tempo of the section starting at `section_start` (0 for the
@@ -133,6 +145,65 @@ impl TempoMap {
     /// becomes part of the one before.
     pub(crate) fn remove_change(&mut self, tick: i32) {
         self.changes.retain(|change| change.tick != tick);
+    }
+
+    /// Applies `change` to the section marker at `tick`. Nothing when none is
+    /// there, nor for a move that would reach the marker before it, the one
+    /// after it or tick 0: a drag never takes one past another
+    /// ([`move_room`](Self::move_room)).
+    pub(crate) fn change(&mut self, tick: i32, change: SectionChange) {
+        let Some(at) = self.position(tick) else {
+            return;
+        };
+        match change {
+            SectionChange::Move(to) => {
+                let (before, after) = self.neighbours(at);
+                if to > before && after.is_none_or(|after| to < after) {
+                    self.changes[at].tick = to;
+                }
+            }
+            SectionChange::Remove => self.remove_change(tick),
+        }
+    }
+
+    /// The first and last bar lines the section marker at `tick` can be
+    /// dragged to: a bar line after the section marker before it (or bar 1)
+    /// and before the next one (decision 3), without end in the last
+    /// section. Just `tick` when no bar line lies between them. `None` when
+    /// none is there.
+    pub(crate) fn move_room(&self, tick: i32, meter: Meter) -> Option<(i32, i32)> {
+        let (before, after) = self.neighbours(self.position(tick)?);
+        let first = meter.next_bar_boundary_after(before);
+        let last = after.map_or(i32::MAX, |after| meter.bar_line_at_or_before(after - 1));
+        Some(if first <= last {
+            (first, last)
+        } else {
+            (tick, tick)
+        })
+    }
+
+    /// The section marker to select once the one at `tick` is removed: the
+    /// one before it, else the one after, as for the numbered markers
+    /// (`Markers::selected_after_removing`). `None` when it is the only one.
+    pub(crate) fn selected_after_removing(&self, tick: i32) -> Option<i32> {
+        let at = self.position(tick)?;
+        self.changes
+            .get(at.checked_sub(1).unwrap_or(1))
+            .map(|change| change.tick)
+    }
+
+    /// The place in `changes` of the section marker at `tick`.
+    pub(crate) fn position(&self, tick: i32) -> Option<usize> {
+        self.changes.iter().position(|change| change.tick == tick)
+    }
+
+    /// The ticks of the section markers before (tick 0, the first section's
+    /// start, with none) and after the one at place `at`.
+    fn neighbours(&self, at: usize) -> (i32, Option<i32>) {
+        let before = at
+            .checked_sub(1)
+            .map_or(0, |before| self.changes[before].tick);
+        (before, self.changes.get(at + 1).map(|change| change.tick))
     }
 
     /// Wall-clock nanoseconds from tick `from` to tick `to` (`from <= to`,
@@ -286,6 +357,66 @@ mod tests {
         map.remove_change(4 * BAR);
         assert_eq!(ticks(&map), [2 * BAR, 8 * BAR]);
         assert_eq!(map.tempo_at(4 * BAR), T120, "part of the one before");
+    }
+
+    /// A drag keeps the marker's tempo and never takes it onto or past
+    /// another one, or bar 1 (decision 3).
+    #[test]
+    fn a_move_stays_between_its_neighbours() {
+        let three = [(4 * BAR, T60), (8 * BAR, 750_000), (12 * BAR, T60)];
+        let mut moved = map(&three);
+        moved.change(8 * BAR, SectionChange::Move(6 * BAR));
+        assert_eq!(
+            moved,
+            map(&[(4 * BAR, T60), (6 * BAR, 750_000), (12 * BAR, T60)])
+        );
+        for to in [4 * BAR, 3 * BAR, 12 * BAR, 20 * BAR] {
+            let mut held = map(&three);
+            held.change(8 * BAR, SectionChange::Move(to));
+            assert_eq!(held, map(&three), "to {to}");
+        }
+        let mut first = map(&three);
+        first.change(4 * BAR, SectionChange::Move(0));
+        first.change(5 * BAR, SectionChange::Move(6 * BAR));
+        first.change(5 * BAR, SectionChange::Remove);
+        assert_eq!(first, map(&three), "bar 1, and no marker there");
+        first.change(4 * BAR, SectionChange::Remove);
+        assert_eq!(first.tempo_at(4 * BAR), T120, "part of the one before");
+    }
+
+    #[test]
+    fn the_room_to_move_is_the_bar_lines_between_the_neighbours() {
+        let meter = Meter::FOUR_FOUR;
+        let map = map(&[(4 * BAR, T60), (8 * BAR + 100, T60), (9 * BAR, T60)]);
+        assert_eq!(map.move_room(4 * BAR, meter), Some((BAR, 8 * BAR)));
+        // Off the bar lines since a meter change, with none between its
+        // neighbours but the one before it.
+        assert_eq!(
+            map.move_room(8 * BAR + 100, meter),
+            Some((5 * BAR, 8 * BAR))
+        );
+        assert_eq!(map.move_room(9 * BAR, meter), Some((9 * BAR, i32::MAX)));
+        assert_eq!(map.move_room(BAR, meter), None);
+        let tight = TempoMap::from_saved(
+            T120,
+            [BAR, BAR + 100, BAR + 200].map(|tick| TempoChange {
+                tick,
+                tempo_us: T60,
+            }),
+        );
+        assert_eq!(
+            tight.move_room(BAR + 100, meter),
+            Some((BAR + 100, BAR + 100)),
+            "no bar line between"
+        );
+    }
+
+    #[test]
+    fn removing_selects_the_one_before_else_after() {
+        let map = map(&[(4 * BAR, T60), (8 * BAR, T60)]);
+        assert_eq!(map.selected_after_removing(8 * BAR), Some(4 * BAR));
+        assert_eq!(map.selected_after_removing(4 * BAR), Some(8 * BAR));
+        assert_eq!(map.selected_after_removing(BAR), None);
     }
 
     #[test]

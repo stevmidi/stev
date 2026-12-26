@@ -111,7 +111,7 @@ use self::knob_panel::KnobPanel;
 use self::output_menu::OutputMenuHit;
 use self::overview::{OVERVIEW_H, OverviewMap, overview_h};
 use self::pane::{
-    KeyFocus, Pane, PaneRects, PanelSize, clip_event_tick_at, clip_pane_frame_value,
+    KeyFocus, Pane, PaneRects, PanelSize, StripFlag, clip_event_tick_at, clip_pane_frame_value,
     clip_span_in_arrangement, pane_rects,
 };
 use self::project_dialog::{DialogButton, ProjectDialog};
@@ -348,8 +348,11 @@ pub(crate) struct Display {
     /// The tempo map, mirrored from the sequencer (`UiEvent::TempoMapChanged`),
     /// for the section flags in the marker strip (`740-tempo-sections.md`).
     tempo_map: TempoMap,
+    /// Each section marker's label width on its flag (`93.00`), in the
+    /// map's order: `marker_label_w`'s twin.
+    section_label_w: Vec<f32>,
     /// Each marker's label width on its flag (`2 Chorus`), by number less
-    /// one, measured as the strip is drawn (`measure_marker_flags`) and read
+    /// one, measured as the strip is drawn (`measure_strip_flags`) and read
     /// by its hit test, which has no fonts at hand.
     marker_label_w: [f32; MAX_MARKER as usize],
     /// The open marker rename field, if any (`600-markers.md` decision 7).
@@ -358,16 +361,20 @@ pub(crate) struct Display {
     /// on top: the flags' stacking where they overlap, kept after the strip
     /// gives the keyboard back (`sync_marker_stack`). View state, not saved.
     marker_stack: Vec<u8>,
-    /// The markers the strip's `Delete` removed while it has had the
+    /// The flags the strip's `Delete` removed while it has had the
     /// keyboard, kept through undo and redo: the only ones an undo bringing
     /// one back selects
-    /// (`follow_selection`), so a new one from `⌘n` leaves the selection.
+    /// (`follow_marker_selection`, `follow_section_selection`), so a new one
+    /// from `⌘n` or `S` leaves the selection.
     /// Cleared once the strip loses the keyboard.
-    markers_deleted: Vec<u8>,
+    flags_deleted: Vec<StripFlag>,
     /// The strip's changes (`change_marker`) the sequencer hasn't answered
     /// yet: its lists for them are older than the mirror, which holds them
     /// already (`answer_kind`).
     markers_in_flight: usize,
+    /// `markers_in_flight`'s twin for the strip's section changes
+    /// (`change_section`) and the tempo maps that answer them.
+    sections_in_flight: usize,
 
     // --- Modal overlay state ---
     /// The modal overlay that is up, if any — the one switch every "does an
@@ -591,11 +598,13 @@ impl Display {
             tracks: TrackLane::defaults(),
             markers: Markers::default(),
             tempo_map: TempoMap::new(TEMPO_US_DEFAULT),
+            section_label_w: Vec::new(),
             marker_label_w: [0.0; MAX_MARKER as usize],
             marker_rename: None,
             marker_stack: Vec::new(),
-            markers_deleted: Vec::new(),
+            flags_deleted: Vec::new(),
             markers_in_flight: 0,
+            sections_in_flight: 0,
             gesture: GestureState::default(),
             input_poller: InputPoller::new(),
             keymap,
@@ -776,9 +785,8 @@ impl Display {
             {
                 KeyFocus::Pane
             }
-            KeyFocus::Markers(number)
-                if self.view_state() != ViewState::Arranger
-                    || self.markers.get(number).is_none() =>
+            KeyFocus::Markers(flag)
+                if self.view_state() != ViewState::Arranger || !self.has_flag(flag) =>
             {
                 KeyFocus::Pane
             }
@@ -795,11 +803,11 @@ impl Display {
         }
     }
 
-    /// The selected marker, while the marker strip has the keyboard: the one
-    /// last pressed or stepped to, still set.
-    fn selected_marker(&self) -> Option<u8> {
+    /// The selected flag, while the marker strip has the keyboard: the one
+    /// last pressed or stepped to, still there.
+    fn selected_flag(&self) -> Option<StripFlag> {
         match self.key_owner() {
-            KeyFocus::Markers(number) => Some(number),
+            KeyFocus::Markers(flag) => Some(flag),
             _ => None,
         }
     }

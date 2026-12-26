@@ -18,6 +18,7 @@ use crate::models::clip::{Clip, ClipEdge, NoteDrag};
 use crate::models::knobs::{ParamId, PluginParam};
 use crate::models::markers::MarkerChange;
 use crate::models::performance_lane::{KeyLength, KeybedSize};
+use crate::models::tempo_map::SectionChange;
 use crate::models::track::TrackOutput;
 
 /// Everything the `"sequencer"` thread can be asked to do, other than the
@@ -790,6 +791,15 @@ pub(crate) enum SequencerCommand {
     /// cursor, at the tempo in effect there (`SetTempoMapEdit`, undoable;
     /// `740-tempo-sections.md` decision 2). Nothing where one already is.
     AddTempoSection,
+    /// The marker strip: a drag's drop or a `Delete` on the tempo section
+    /// marker at `tick` (`SetTempoMapEdit`, undoable; `740-tempo-sections.md`
+    /// decisions 3 and 9). Nothing when it changes nothing.
+    ChangeTempoSection {
+        /// Where the section starts.
+        tick: i32,
+        /// What to do to its marker.
+        change: SectionChange,
+    },
     /// The marker strip: a drag's drop, a rename or a `Delete` on marker
     /// `number` (`SetMarkerEdit`, undoable; `600-markers.md` decisions 7
     /// and 8). Nothing when it changes nothing.

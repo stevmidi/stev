@@ -29,10 +29,31 @@ impl EventHandlers {
             return;
         }
         *shown = sequencer.tempo_map().clone();
+        self.emit_tempo_map(sequencer);
+    }
+
+    /// Sends `Display` the tempo map as it now is.
+    fn emit_tempo_map(&self, sequencer: &Sequencer) {
         self.ui_event_tx
-            .send(UiEvent::TempoMapChanged { map: shown.clone() })
+            .send(UiEvent::TempoMapChanged {
+                map: sequencer.tempo_map().clone(),
+            })
             .ok();
         self.request_repaint();
+    }
+
+    /// Answers a marker strip change (`cmd`) that made no edit: the mirror
+    /// was behind, or a take session or an audio export holds the edits. The
+    /// view made the change in its mirror already (`Display::change_marker`,
+    /// `Display::change_section`) and counts on one answer to each, so it
+    /// gets the markers or the tempo map as they are and the two agree.
+    /// Nothing for any other command.
+    pub(super) fn answer_unmade_strip_change(&self, cmd: &SequencerCommand, sequencer: &Sequencer) {
+        match cmd {
+            SequencerCommand::ChangeMarker { .. } => self.emit_markers(sequencer),
+            SequencerCommand::ChangeTempoSection { .. } => self.emit_tempo_map(sequencer),
+            _ => {}
+        }
     }
 
     /// `1`–`9`, or a click on a flag: recalls marker `number`
@@ -80,10 +101,12 @@ mod tests {
     use crate::core::event_handlers::test_harness::{
         Harness, harness, muted_metronome, run_command, statuses, transport, transport_with_events,
     };
+    use crate::core::sequencer::test_support::set_sections;
     use crate::core::sequencer::{SequencerCommand, UndoStep};
     use crate::core::time::Meter;
     use crate::core::transport::{Transport, TransportCommand};
     use crate::models::markers::MarkerChange;
+    use crate::models::tempo_map::SectionChange;
     use crate::view::display::UiEvent;
 
     /// Runs `RecallMarker { number }` through the handlers.
@@ -226,6 +249,41 @@ mod tests {
                 })
                 .collect();
             assert_eq!(sent.last(), Some(&h.sequencer.markers().placed()));
+        }
+    }
+
+    /// A section change the view made in its mirror gets exactly one map
+    /// back: from `sync_tempo_map` when it edits, else at once.
+    #[test]
+    fn a_section_change_gets_one_map_back() {
+        let mut h = harness();
+        let mut record: Record<UndoStep> = Record::new();
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        set_sections(&mut h.sequencer, &[(4 * bar, 600_000)]);
+        let mut shown = h.sequencer.tempo_map().clone();
+        for (change, steps) in [
+            (SectionChange::Move(4 * bar), 0),
+            (SectionChange::Move(6 * bar), 1),
+        ] {
+            run_command(
+                &mut h,
+                &mut record,
+                SequencerCommand::ChangeTempoSection {
+                    tick: 4 * bar,
+                    change,
+                },
+            );
+            h.handlers.sync_tempo_map(&h.sequencer, &mut shown);
+            assert_eq!(record.len(), steps);
+            let sent: Vec<_> = h
+                .ui_events
+                .try_iter()
+                .filter_map(|event| match event {
+                    UiEvent::TempoMapChanged { map } => Some(map),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(sent, [h.sequencer.tempo_map().clone()]);
         }
     }
 

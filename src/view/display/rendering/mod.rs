@@ -1131,9 +1131,7 @@ impl Display {
             return;
         }
 
-        // The section flags under the numbered ones, which are drawn filled.
-        self.draw_section_flags(painter, rect);
-        self.draw_marker_flags(painter, rect);
+        self.draw_strip_flags(painter, rect);
         // Over the flags: the triangles stand on the same floor.
         self.draw_time_selection(painter, rect);
         self.draw_overview(painter, rect);
@@ -1815,7 +1813,7 @@ impl eframe::App for Display {
             Some(RegionHandle::Body) => ctx.set_cursor_icon(CursorIcon::Grab),
             None => {}
         }
-        // A marker's flag dragged past the latch (`600-markers.md` decision
+        // A flag of the marker strip dragged past the latch (`600-markers.md` decision
         // 8): the closed hand. A click on it never flashes it.
         if self.gesture.marker_drag.is_some_and(|drag| drag.dragging) {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
@@ -1896,7 +1894,7 @@ impl eframe::App for Display {
 
                 let rect = self.render.canvas_rect;
                 self.sync_marker_stack();
-                self.measure_marker_flags(painter);
+                self.measure_strip_flags(painter);
                 self.draw_header(painter, rect);
                 let panes = self.pane_rects();
                 for pane in [Pane::Arranger, Pane::Clip] {

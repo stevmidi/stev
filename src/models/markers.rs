@@ -152,35 +152,16 @@ impl Markers {
         }
     }
 
-    /// The marker before marker `number` in tick order (`before`), or the
-    /// one after it: what `←`/`→` select in the strip. `None` at either end,
-    /// or when `number` isn't set.
-    pub(crate) fn neighbour(&self, number: u8, before: bool) -> Option<u8> {
-        let at = self
-            .list
-            .iter()
-            .position(|marker| marker.number == number)?;
-        let at = if before { at.checked_sub(1)? } else { at + 1 };
-        self.list.get(at).map(|marker| marker.number)
-    }
-
     /// The marker to select once marker `number` is removed: the one before
     /// it, else the one after it, so `Delete` presses chain leftward
     /// (`600-markers.md` decision 7). `None` when it is the only one.
     pub(crate) fn selected_after_removing(&self, number: u8) -> Option<u8> {
-        self.neighbour(number, true)
-            .or_else(|| self.neighbour(number, false))
-    }
-
-    /// The last marker at or before `tick`, else the first: the one a click
-    /// on the strip's `MARKERS` label selects (the cursor's tick). `None`
-    /// when there are none.
-    pub(crate) fn at_or_before(&self, tick: i32) -> Option<u8> {
-        self.list
+        let at = self
+            .list
             .iter()
-            .rev()
-            .find(|marker| marker.tick <= tick)
-            .or_else(|| self.list.first())
+            .position(|marker| marker.number == number)?;
+        self.list
+            .get(at.checked_sub(1).unwrap_or(1))
             .map(|marker| marker.number)
     }
 
@@ -366,16 +347,6 @@ mod tests {
     }
 
     #[test]
-    fn neighbours_go_by_tick_not_number() {
-        let markers = Markers::from_placed(&[(3, 0), (1, 960), (2, 1920)]);
-        assert_eq!(markers.neighbour(1, true), Some(3));
-        assert_eq!(markers.neighbour(1, false), Some(2));
-        assert_eq!(markers.neighbour(3, true), None);
-        assert_eq!(markers.neighbour(2, false), None);
-        assert_eq!(markers.neighbour(9, false), None);
-    }
-
-    #[test]
     fn removing_selects_the_one_before_else_after() {
         let markers = Markers::from_placed(&[(3, 0), (1, 960), (2, 1920)]);
         assert_eq!(markers.selected_after_removing(1), Some(3));
@@ -383,15 +354,6 @@ mod tests {
         let only = Markers::from_placed(&[(4, 0)]);
         assert_eq!(only.selected_after_removing(4), None);
         assert_eq!(Markers::default().selected_after_removing(1), None);
-    }
-
-    #[test]
-    fn at_or_before_falls_back_to_the_first() {
-        let markers = Markers::from_placed(&[(3, 960), (1, 1920)]);
-        assert_eq!(markers.at_or_before(1920), Some(1));
-        assert_eq!(markers.at_or_before(1500), Some(3));
-        assert_eq!(markers.at_or_before(0), Some(3));
-        assert_eq!(Markers::default().at_or_before(0), None);
     }
 
     #[test]
