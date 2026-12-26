@@ -204,9 +204,9 @@ pub(crate) fn tool_list() -> Value {
         {
             "name": "get_project",
             "description": "The whole project at a glance, without notes: for requests \
-                about something outside the marquee. The tempo, per tempo section when it \
-                changes along the timeline, each track (number, name, output, \
-                muted, soloed) and each clip (id, track, range, note count, muted, swing, \
+                about something outside the marquee. Gives the tempo (one per tempo \
+                section when it changes along the timeline). Then each track (number, name, \
+                output, muted, soloed) and each clip (id, track, range, note count, muted, swing, \
                 pitch range as a hint at its role).",
             "inputSchema": { "type": "object", "properties": {} },
         },

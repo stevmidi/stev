@@ -58,7 +58,7 @@ Nine tools in three groups. Each description below is close to the text the serv
 **`get_context`** — What the user is pointing at. Call it first, on every request: the user may have moved the marquee since your last call.
 
 - In: nothing.
-- Out: the tempo (BPM; with tempo sections, `740-tempo-sections.md`, the live section's, named: `Tempo 93.00 BPM (tempo section 9 → 17, the cursor's)`, the playhead's while playing), meter, bar length in beats, playing or stopped, the cursor, the loop region (and whether looping is on). Then the marquee, if it spans time: its range (`9 → 17`, end exclusive; with tempo sections, the tempos it covers: `, tempo 120.00 BPM, 93.00 from 9`, as `get_timeline` and `get_notes` say after theirs), and per marqueed track its name, whether it has notes in the range, the clips it touches (id, range, swing) and the next clip after the marquee (`next clip at 25`, or `empty after`). Then the selected track and the lead clip. Without a marquee: `No marquee; reads default to the loop region 1 → 9.`
+- Out: the tempo (BPM; with tempo sections, `740-tempo-sections.md`, the live section's, named: `Tempo 93.00 BPM (tempo section 9 → 17, the cursor's)`, the playhead's while playing), meter, bar length in beats, playing or stopped, the cursor, the loop region (and whether looping is on). Then the marquee, if it spans time: its range (`9 → 17`, end exclusive; with tempo sections, the tempos it covers: `, tempo 120.00 BPM, 93.00 from 9`, as `get_timeline` and `get_notes` say after theirs), and per marqueed track its name, whether it has notes in the range, the clips it touches (id, range, swing) and the next clip after the marquee (`next clip at 25`, or `empty after`). Then the selected track and the lead clip. Without a marquee: `No marquee; reads default to the loop region 1 → 9.` (with tempo sections, its tempos before the full stop, as after the marquee's range)
 - Size: about 150 tokens.
 
 **`get_project`** — The whole project at a glance, without notes: for requests about something outside the marquee ("the chorus on track 3").
@@ -146,6 +146,8 @@ the music before writing any.
 
 Units. Lengths are in beats (quarter notes, whatever the meter), as decimals.
 Positions are bar+beats: "17+2" is bar 17, two beats in; bars count from 1.
+A project can change tempo along the timeline, in tempo sections; beats and
+bars count on across them, only faster or slower.
 Notes are rows "pitch start length velocity", one per line, start in beats
 from the start of the clip or range, pitch as a name with C4 = MIDI 60 (sharps
 only), e.g. "A2 0 1.5 96". Sharps are only how Stev writes pitches, not
