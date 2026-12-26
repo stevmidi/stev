@@ -237,6 +237,13 @@ impl Display {
             MirrorAnswer::Stale => return,
             MirrorAnswer::Own => {}
             MirrorAnswer::Other => {
+                if self
+                    .gesture
+                    .marker_drag
+                    .is_some_and(|drag| section_drag_is_stale(drag.flag, &self.tempo_map, &map))
+                {
+                    self.gesture.marker_drag = None;
+                }
                 if let KeyFocus::Markers(selected) = self.key_focus {
                     let next = follow_section_selection(
                         selected,
@@ -487,8 +494,10 @@ fn follow_marker_selection(
 }
 
 /// [`follow_marker_selection`] for the section markers, which are known by
-/// their tick alone: as many as before are the same ones, moved (an undo of
-/// a drag, a time edit), so the selection keeps its place among them.
+/// their tick alone: while one is still on the selected tick it stays
+/// selected, so the highlight never jumps. With that one gone, as many as
+/// before are the same ones, moved (an undo of a drag, a time edit), and the
+/// selection keeps its place among them.
 fn follow_section_selection(
     selected: StripFlag,
     old: &TempoMap,
@@ -507,6 +516,9 @@ fn follow_section_selection(
     let StripFlag::Section(tick) = selected else {
         return Some(selected);
     };
+    if new.has_change_at(tick) {
+        return Some(selected);
+    }
     if new.changes().len() == old.changes().len()
         && let Some(at) = old.position(tick)
     {
@@ -515,12 +527,20 @@ fn follow_section_selection(
             .get(at)
             .map(|change| StripFlag::Section(change.tick));
     }
-    if new.has_change_at(tick) {
-        return Some(selected);
-    }
     old.selected_after_removing(tick)
         .filter(|&tick| new.has_change_at(tick))
         .map(StripFlag::Section)
+}
+
+/// Whether a held drag of `flag` no longer fits once the tempo map goes from
+/// `old` to `new`: a section marker's drag knows it by its tick and has its
+/// room from the press, so any section marker placed, moved or gone (an
+/// undo with the button down) ends it, or the drop could move another one.
+/// A tempo change alone doesn't, nor does a numbered marker's drag mind.
+fn section_drag_is_stale(flag: StripFlag, old: &TempoMap, new: &TempoMap) -> bool {
+    let ticks =
+        |map: &TempoMap| -> Vec<i32> { map.changes().iter().map(|change| change.tick).collect() };
+    matches!(flag, StripFlag::Section(_)) && ticks(old) != ticks(new)
 }
 
 #[cfg(test)]
@@ -530,7 +550,8 @@ mod tests {
     use super::StripFlag::{Marker, Section};
     use super::{
         MarkerStripKey, MirrorAnswer, answer_kind, flag_at_or_before, flag_neighbour,
-        follow_marker_selection, follow_section_selection, marker_strip_key, strip_order,
+        follow_marker_selection, follow_section_selection, marker_strip_key, section_drag_is_stale,
+        strip_order,
     };
     use crate::core::input_event::KeyModifiers;
     use crate::core::keymap::Action;
@@ -744,11 +765,35 @@ mod tests {
             follow_section_selection(Section(7680), &old, &new, &[]),
             Some(Section(11_520))
         );
-        // One moved onto the tick the selected one had.
+        // One moved onto the tick another had.
         assert_eq!(
             follow_section_selection(Section(3840), &old, &sections(&[7680, 9600]), &[]),
             Some(Section(7680))
         );
+    }
+
+    /// Regression (code review 2026-12-26): undoing a stopped take that
+    /// folded one section and placed another leaves as many as before, and
+    /// the selection jumped to the unfolded one, so `Delete` removed it.
+    #[test]
+    fn a_section_marker_still_there_stays_selected() {
+        let (taken, undone) = (sections(&[7680, 11_520]), sections(&[3840, 7680]));
+        assert_eq!(
+            follow_section_selection(Section(7680), &taken, &undone, &[]),
+            Some(Section(7680))
+        );
+    }
+
+    /// Regression (code review 2026-12-26): an undo with a section flag held
+    /// put another section on its tick, and the drop moved that one.
+    #[test]
+    fn section_markers_changing_end_a_held_section_drag() {
+        let (old, new) = (sections(&[1920, 3840]), sections(&[3840, 7680]));
+        assert!(section_drag_is_stale(Section(3840), &old, &new));
+        assert!(!section_drag_is_stale(Marker(1), &old, &new));
+        let mut retimed = old.clone();
+        retimed.set_section_tempo(1920, 400_000);
+        assert!(!section_drag_is_stale(Section(3840), &old, &retimed));
     }
 
     /// Undo and redo of a `Delete` carry the selection, as for the numbered
