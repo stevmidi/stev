@@ -824,8 +824,9 @@ fn set_tempo(sequencer: &Sequencer, args: &Value) -> Result<AgentAnswer, String>
     let clamped = clamp_bpm_hundredths(hundredths);
     let tempo_us = bpm_hundredths_to_tempo_us(clamped);
     let shown = format_bpm(tempo_us);
-    let of_section =
-        live_section_text(sequencer).map_or(String::new(), |section| format!(" of the {section},"));
+    let of_section = live_section_text(sequencer)
+        .map(|section| format!(" of {section},"))
+        .unwrap_or_default();
     let Some(edit) = SetTempoEdit::new(sequencer, tempo_us, None) else {
         return Ok(AgentAnswer::Reply(AgentReply::ok(format!(
             "The tempo{of_section} is already {shown} BPM; nothing changed."
@@ -1251,7 +1252,7 @@ mod tests {
         };
         assert_eq!(
             write.reply,
-            "Tempo of the tempo section 5 → 9, the cursor's, set to 120.00 BPM, as one undo step."
+            "Tempo of section 5 → 9, the cursor's, set to 120.00 BPM, as one undo step."
         );
         let mut record = Record::new();
         record.edit(&mut sequencer, write.edit);

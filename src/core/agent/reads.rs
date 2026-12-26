@@ -254,12 +254,14 @@ pub(super) fn range_text(start: i32, end: i32, meter: Meter) -> String {
 /// A tempo section as the reads name it, by where it runs: `9 → 17`, or
 /// `17 → end` for the last one (`740-tempo-sections.md`).
 fn section_range(start: i32, end: Option<i32>, meter: Meter) -> String {
-    let end = end.map_or("end".to_owned(), |end| format_position(end, meter));
-    format!("{} → {end}", format_position(start, meter))
+    match end {
+        Some(end) => range_text(start, end, meter),
+        None => format!("{} → end", format_position(start, meter)),
+    }
 }
 
 /// The live tempo section, which the tempo in `get_context` and `set_tempo`
-/// are about: `tempo section 9 → 17, the cursor's` (the playhead's while
+/// are about: `section 9 → 17, the cursor's` (the playhead's while
 /// playing). `None` in a project of one section.
 pub(super) fn live_section_text(sequencer: &Sequencer) -> Option<String> {
     let map = sequencer.tempo_map();
@@ -268,7 +270,7 @@ pub(super) fn live_section_text(sequencer: &Sequencer) -> Option<String> {
     }
     let start = sequencer.live_section_start();
     Some(format!(
-        "tempo section {}, the {}'s",
+        "section {}, the {}'s",
         section_range(start, map.section_end(start), sequencer.meter()),
         if sequencer.is_running() {
             "playhead"
@@ -286,8 +288,8 @@ fn range_tempos(sequencer: &Sequencer, from: i32, to: i32) -> String {
     if map.changes().is_empty() {
         return String::new();
     }
-    let mut text = format!(", tempo {} BPM", format_bpm(map.tempo_at(from)));
     let mut previous = map.tempo_at(from);
+    let mut text = format!(", tempo {} BPM", format_bpm(previous));
     for (offset, tempo_us) in map.tempos_heard(from, to) {
         if tempo_us != previous {
             text.push_str(&format!(
@@ -307,13 +309,12 @@ fn tempo_lines(sequencer: &Sequencer) -> Vec<String> {
     if map.changes().is_empty() {
         return vec![format!("Tempo {} BPM.", format_bpm(map.first()))];
     }
-    let starts = iter::once(0).chain(map.changes().iter().map(|change| change.tick));
     iter::once("Tempo sections:".to_owned())
-        .chain(starts.map(|start| {
+        .chain(map.tempos_heard(0, i32::MAX).map(|(start, tempo_us)| {
             format!(
                 "  {}, {} BPM",
                 section_range(start, map.section_end(start), sequencer.meter()),
-                format_bpm(map.tempo_at(start))
+                format_bpm(tempo_us)
             )
         }))
         .collect()
@@ -338,8 +339,9 @@ fn marquee_tracks(marquee: TimeSelectionRect, sequencer: &Sequencer) -> RangeInc
     marquee.track_start.min(last)..=marquee.track_end.min(last)
 }
 
-/// `get_context`: tempo (the live section's), meter, transport, cursor, loop region, then the
-/// marquee and what it covers, then the selected track and the lead clip.
+/// `get_context`: tempo (the live section's), meter, transport, cursor, loop
+/// region, then the marquee and what it covers, then the selected track and
+/// the lead clip.
 pub(super) fn get_context(sequencer: &Sequencer) -> String {
     let meter = sequencer.meter();
     let tracks = sequencer.tracks();
@@ -347,7 +349,9 @@ pub(super) fn get_context(sequencer: &Sequencer) -> String {
     let mut lines = vec![format!(
         "Tempo {} BPM{}, {meter}, a bar is {} beats. {}. Cursor at {}.",
         format_bpm(sequencer.tempo_at(sequencer.live_section_start())),
-        live_section_text(sequencer).map_or(String::new(), |section| format!(" ({section})")),
+        live_section_text(sequencer)
+            .map(|section| format!(" (tempo {section})"))
+            .unwrap_or_default(),
         format_beats(meter.bar_ticks()),
         if sequencer.is_running() {
             "Playing"
