@@ -147,8 +147,11 @@ impl Sequencer {
     /// away what the user sets by ear. Every later clip is nearest whole bars
     /// from the detected start. Neither goes past the next clip or the next
     /// section marker: floored to the bars that fit there, or the bare gap
-    /// when not even one bar does. `section_map` is the map the take
-    /// leaves, when it isn't the one there is.
+    /// when not even one bar does before the next clip. A section marker less
+    /// than a bar away (a captured performance's can be off the bar lines,
+    /// `740` decision 15) is no end: the take is a later clip, rounded, and
+    /// plays on across it. `section_map` is the map the take leaves, when it
+    /// isn't the one there is.
     ///
     /// When the room cuts it to whole bars, the start moves up by the fewest
     /// whole bars that bring the last note-off into the window, so the notes
@@ -161,12 +164,14 @@ impl Sequencer {
         let start = clip.region().start();
         let raw = clip.region_length();
         let map = section_map.unwrap_or(self.tempo_map());
-        let rounded = if self.is_section_empty(map, clip.start_tick()) {
+        let section_end = map.section_end(clip.start_tick());
+        let cramped = section_end.is_some_and(|end| end - clip.start_tick() < bar);
+        let section_end = section_end.filter(|_| !cramped);
+        let rounded = if !cramped && self.is_section_empty(map, clip.start_tick()) {
             raw
         } else {
             time::snap_to_grid(raw, bar).max(bar)
         };
-        let section_end = map.section_end(clip.start_tick());
         let fitted = self.fit_length_to_room(clip.start_tick(), rounded, section_end);
         if fitted == rounded {
             return (start, start + fitted);
@@ -1016,6 +1021,29 @@ mod tests {
 
         let (_, clip, _) = seq.build_stopped_capture_clip(None).unwrap();
         assert_eq!(clip.region_length(), bar, "floored to the bar before it");
+    }
+
+    /// Regression (code review 2026-12-26): a captured performance's marker
+    /// a beat into the take's bar cut the take to that beat. Less than a bar
+    /// away it is no end, whether the take shares its section or not.
+    #[test]
+    fn a_section_marker_under_a_bar_away_does_not_cut_a_take() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        for other in [bar * 4, 0] {
+            let mut seq = make_seq();
+            seq.tracks_mut()[1].add_clip(&clip_at(other, bar * 2));
+            set_sections(
+                &mut seq,
+                &[(bar * 4, 500_000), (bar * 4 + bar / 4, 600_000)],
+            );
+            fill_capture_roughly(&mut seq, bar * 5 / 2);
+            seq.cursor_tick.store(bar * 4, Ordering::Relaxed);
+
+            let (_, clip, map) = seq.build_stopped_capture_clip(None).unwrap();
+            assert!(map.is_none(), "no section placed");
+            assert!(clip.region_length() >= bar * 2, "the whole take");
+            assert_eq!(clip.region_length() % bar, 0, "in whole bars");
+        }
     }
 
     /// A stopped take after the other clips starts a section of its own on

@@ -497,7 +497,9 @@ fn follow_marker_selection(
 /// their tick alone: while one is still on the selected tick it stays
 /// selected, so the highlight never jumps. With that one gone, as many as
 /// before are the same ones, moved (an undo of a drag, a time edit), and the
-/// selection keeps its place among them.
+/// selection keeps its place among them. When markers only went, a neighbour
+/// is selected; when some went and others moved (an undo of a captured
+/// performance), nothing says which one it was, and nothing is.
 fn follow_section_selection(
     selected: StripFlag,
     old: &TempoMap,
@@ -527,8 +529,12 @@ fn follow_section_selection(
             .get(at)
             .map(|change| StripFlag::Section(change.tick));
     }
+    let only_removed = new
+        .changes()
+        .iter()
+        .all(|change| old.has_change_at(change.tick));
     old.selected_after_removing(tick)
-        .filter(|&tick| new.has_change_at(tick))
+        .filter(|&tick| only_removed && new.has_change_at(tick))
         .map(StripFlag::Section)
 }
 
@@ -781,6 +787,24 @@ mod tests {
         assert_eq!(
             follow_section_selection(Section(7680), &taken, &undone, &[]),
             Some(Section(7680))
+        );
+    }
+
+    /// Regression (code review 2026-12-26): undoing a captured performance
+    /// takes its markers away and moves the later ones back, and the
+    /// selection jumped to an earlier one, so `Delete` removed it.
+    #[test]
+    fn a_section_marker_lost_among_moved_ones_leaves_none_selected() {
+        let captured = sections(&[3840, 7680, 9600, 15_360]);
+        let undone = sections(&[3840, 7680, 11_520]);
+        assert_eq!(
+            follow_section_selection(Section(15_360), &captured, &undone, &[]),
+            None
+        );
+        let undone = sections(&[3840, 11_520]);
+        assert_eq!(
+            follow_section_selection(Section(9600), &captured, &undone, &[]),
+            None
         );
     }
 

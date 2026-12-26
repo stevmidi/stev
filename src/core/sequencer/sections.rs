@@ -73,19 +73,22 @@ impl Sequencer {
     /// Places nothing when the take is already the only clip of its section,
     /// nor when it can't have a section of its own: another clip on any
     /// track plays between its bar line and `start` (one running on past the
-    /// marker would play across two tempos once the take is fitted), or the
-    /// next one starts in the same bar.
+    /// marker would play across two tempos once the take is fitted), a
+    /// section marker does (a captured performance's can be off the bar
+    /// lines, decision 15), or less than a bar would be left before the next
+    /// clip's bar or the next section marker.
     fn place_take_section(&self, map: &mut TempoMap, start: i32) {
         if self.is_section_empty(map, start) {
             return;
         }
         let meter = self.meter();
         let bar = meter.bar_line_at_or_before(start).max(0);
-        let shared = self
-            .tracks()
-            .iter()
-            .flat_map(|track| track.clips())
-            .any(|clip| clip.start_tick() <= start && clip.end_tick() > bar);
+        let shared = map.section_start(start) > bar
+            || self
+                .tracks()
+                .iter()
+                .flat_map(|track| track.clips())
+                .any(|clip| clip.start_tick() <= start && clip.end_tick() > bar);
         if shared {
             return;
         }
@@ -95,7 +98,8 @@ impl Sequencer {
             .filter(|&other| other > start)
             .min()
             .map(|next| meter.bar_line_at_or_before(next));
-        if restore.is_some_and(|restore| restore <= bar) {
+        let end = restore.or(map.section_end(start));
+        if end.is_some_and(|end| end - start < meter.bar_ticks()) {
             return;
         }
         if let Some(restore) = restore {
@@ -212,6 +216,22 @@ mod tests {
         assert_eq!(sequencer.take_section_map(4 * BAR), None);
         assert_eq!(sequencer.take_section_map(6 * BAR + 50), None);
         assert!(sequencer.take_section_map(7 * BAR).is_some());
+    }
+
+    /// Regression (code review 2026-12-26): a section marker off the bar
+    /// lines, between the take's bar line and the take, got a flag on that
+    /// bar line which left the take in the section it was in. One less than
+    /// a bar after the take leaves no room for a section either.
+    #[test]
+    fn a_stopped_take_by_a_marker_off_the_bar_lines_starts_no_section() {
+        let mut sequencer = test_sequencer();
+        sequencer.tracks_mut()[0].add_clip(&clip_at(0, BAR));
+        sequencer.tracks_mut()[0].add_clip(&clip_at(8 * BAR, BAR));
+        set_sections(&mut sequencer, &[(4 * BAR + BAR / 4, 600_000)]);
+        assert_eq!(sequencer.take_section_map(4 * BAR + BAR / 2), None);
+        assert_eq!(sequencer.take_section_map(4 * BAR), None);
+        assert!(sequencer.take_section_map(5 * BAR).is_some());
+        assert!(sequencer.take_section_map(3 * BAR).is_some());
     }
 
     /// A run of whole-bar takes at one tempo ends up as one section, but

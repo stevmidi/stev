@@ -100,11 +100,15 @@ impl SetTempoMapEdit {
     /// `S`: a section marker on the bar line at or before the arranger
     /// cursor, at the tempo already in effect there, so nothing sounds
     /// different (decision 2). `None` on bar 1, which the first section
-    /// owns, and where one already is: no undo step for it.
+    /// owns, and where one already is, there or between the bar line and the
+    /// cursor (a captured performance's can be, decision 15: one before it
+    /// wouldn't touch the cursor's section): no undo step for it.
     pub(crate) fn at_cursor(sequencer: &Sequencer) -> Option<Self> {
-        let tick = sequencer
-            .meter()
-            .bar_line_at_or_before(sequencer.cursor_tick());
+        let cursor = sequencer.cursor_tick();
+        let tick = sequencer.meter().bar_line_at_or_before(cursor);
+        if sequencer.tempo_map().section_start(cursor) > tick {
+            return None;
+        }
         Self::changing(sequencer, |map| {
             map.add_change(tick);
         })
@@ -389,6 +393,25 @@ mod tests {
         assert!(
             SetTempoMapEdit::at_cursor(&sequencer).is_none(),
             "bar 1 is the first section's"
+        );
+    }
+
+    /// Regression (code review 2026-12-26): with a marker off the bar lines
+    /// before the cursor in its bar, `S` placed a second one before it.
+    #[test]
+    fn s_after_a_marker_in_the_cursors_bar_does_nothing() {
+        let mut sequencer = with_a_section();
+        set_sections(&mut sequencer, &[(6 * BAR + 960, 600_000)]);
+        sequencer
+            .cursor_tick
+            .store(6 * BAR + 1920, Ordering::Relaxed);
+        assert!(SetTempoMapEdit::at_cursor(&sequencer).is_none());
+        sequencer
+            .cursor_tick
+            .store(6 * BAR + 100, Ordering::Relaxed);
+        assert!(
+            SetTempoMapEdit::at_cursor(&sequencer).is_some(),
+            "before it, S starts the cursor's section"
         );
     }
 
