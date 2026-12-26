@@ -34,7 +34,8 @@ use super::paste::PasteClipsEdit;
 ///   length, so a copy ending in silence keeps it. The marquee stays.
 /// - **A performance capture** ([`capturing`](Self::capturing), `/` on the
 ///   lane) is Paste Time with the lane run's render in place of the session
-///   clipboard (`archive/520-performance-capture.md` decision 1).
+///   clipboard (`archive/520-performance-capture.md` decision 1), and brings
+///   the tempos the run was heard at.
 ///
 /// Each is the composition of the two edits that already do each
 /// half — same worked-example reuse shape as `InsertSilenceEdit`/
@@ -55,8 +56,10 @@ use super::paste::PasteClipsEdit;
 /// tempo section markers move the same way, and Duplicate Time also copies
 /// those inside the span, so the copy keeps its tempo changes
 /// (`740-tempo-sections.md` decision 10); Paste Time copies none, as its
-/// clipboard holds clips alone. Nor is automation copied: the copy holds the
-/// value in force before it and waits to be ridden
+/// clipboard holds clips alone. A performance capture places one wherever the
+/// tempo it was heard at changes, and gives a clip that follows in the same
+/// section its own back (decision 15). Nor is automation copied: the copy
+/// holds the value in force before it and waits to be ridden
 /// (`730-track-automation.md` decision 20).
 ///
 /// The loop region is *moved* (not resized) if it starts at or after
@@ -87,13 +90,22 @@ pub(crate) struct DuplicateTimeEdit {
     /// first `edit()` so redo replays the same decision; the region is not
     /// resized, only moved. See `Sequencer::shift_region`.
     region_shifted: Option<bool>,
-    /// Duplicate Time's span start: the section markers in `[source,
-    /// anchor)` are copied to the anchor on. `None` for Paste Time.
-    source: Option<i32>,
-    /// The tempo map before the span's section markers were copied, which
-    /// `undo()` puts back before `insert` undoes its own part. `None` when
-    /// none was.
+    /// The tempos the copy brings.
+    tempos: CopiedTempos,
+    /// The tempo map before `tempos` were placed, which `undo()` puts back
+    /// before `insert` undoes its own part. `None` when that changed nothing.
     tempo_map_before: Option<TempoMap>,
+}
+
+/// The tempos a [`DuplicateTimeEdit`]'s copy brings with it.
+enum CopiedTempos {
+    /// None: it plays at the tempo where it lands (Paste Time).
+    None,
+    /// The section markers from this tick, the duplicated span's start, to
+    /// the anchor (`TempoMap::copy_span`).
+    Span(i32),
+    /// Those a performance run was heard at (`TempoMap::fill_room`).
+    Heard(Vec<(i32, i32)>),
 }
 
 impl DuplicateTimeEdit {
@@ -115,7 +127,7 @@ impl DuplicateTimeEdit {
             .unwrap_or_default();
 
         Some(Self {
-            source: Some(start),
+            tempos: CopiedTempos::Span(start),
             ..Self::inserting(
                 sequencer,
                 end,
@@ -142,7 +154,10 @@ impl DuplicateTimeEdit {
     /// session clipboard is untouched and the marquee stays. `None` when the
     /// render places nothing.
     pub(crate) fn capturing(sequencer: &Sequencer, render: &ClipClipboard) -> Option<Self> {
-        Self::paste_time(sequencer, render, None)
+        Some(Self {
+            tempos: CopiedTempos::Heard(render.tempos().to_vec()),
+            ..Self::paste_time(sequencer, render, None)?
+        })
     }
 
     /// Paste Time's edit for `clipboard`: pasted at the cursor, aimed at
@@ -183,7 +198,7 @@ impl DuplicateTimeEdit {
             insert,
             paste,
             region_shifted: None,
-            source: None,
+            tempos: CopiedTempos::None,
             tempo_map_before: None,
         }
     }
@@ -214,11 +229,23 @@ impl DuplicateTimeEdit {
         if let EditResult::ClipsPasted { pasted: p, .. } = self.paste.edit(sequencer) {
             pasted = p;
         }
-        if let Some(source) = self.source {
-            let anchor = self.anchor;
+        let (anchor, width) = (self.anchor, self.width);
+        self.tempo_map_before = match &self.tempos {
+            CopiedTempos::None => None,
             // The span's markers are where they were: the gap opened at its end.
-            self.tempo_map_before = sequencer.edit_tempo_map(|map| map.copy_span(source, anchor));
-        }
+            CopiedTempos::Span(source) => {
+                sequencer.edit_tempo_map(|map| map.copy_span(*source, anchor))
+            }
+            CopiedTempos::Heard(heard) => {
+                // Only a clip that would otherwise change speed needs its
+                // tempo back: one before the next section marker.
+                let end = anchor + width;
+                let give_back = sequencer
+                    .clips_in_section(sequencer.tempo_map(), end)
+                    .any(|(_, clip)| clip.start_tick() >= end);
+                sequencer.edit_tempo_map(|map| map.fill_room(anchor, width, heard, give_back))
+            }
+        };
 
         if shifted.is_empty()
             && split_updated.is_empty()

@@ -157,10 +157,12 @@ impl EventHandlers {
     /// run so far, ending now or where playback stopped (or the one kept
     /// when the lane was last left, `PerformanceLane::leave`), rendered from the
     /// arrangement as it is now and inserted at the arranger cursor, as
-    /// Paste Time inserts, one undo step. Nothing is selected and the
-    /// clipboard is untouched. The footer names what landed and where, or
-    /// says there was nothing to keep: the run is empty (or playback moved
-    /// since, a ruler click or `Space`, and ended it), or it played no clips.
+    /// Paste Time inserts, at the tempos it was heard at
+    /// (`740-tempo-sections.md` decision 15), one undo step. Nothing is
+    /// selected and the clipboard is untouched. The footer names what landed
+    /// and where, or says there was nothing to keep: the run is empty (or
+    /// playback moved since, a ruler click or `Space`, and ended it), or it
+    /// played no clips.
     pub(super) fn capture_performance_workflow(
         &self,
         sequencer: &mut Sequencer,
@@ -199,7 +201,9 @@ mod tests {
     use crate::core::event_handlers::test_harness::{
         Harness, harness, muted_metronome, run_command, statuses, transport,
     };
-    use crate::core::sequencer::test_support::{clip_at, clip_notes, clip_with_marker_notes, rect};
+    use crate::core::sequencer::test_support::{
+        clip_at, clip_notes, clip_with_marker_notes, rect, sections, set_sections,
+    };
     use crate::core::sequencer::{SequencerCommand, UndoStep};
     use crate::core::time::Meter;
     use crate::core::transport::{Transport, TransportCommand};
@@ -351,6 +355,72 @@ mod tests {
         assert!(h.sequencer.marquee().is_none());
         assert!(h.sequencer.clip_clipboard().is_none());
         assert_eq!(h.sequencer.cursor_tick(), 7680, "the cursor stays");
+    }
+
+    #[test]
+    fn a_run_across_tempo_sections_keeps_the_tempos_it_was_heard_at() {
+        let (mut h, _transport, mut record) = played(7680);
+        let first = h.sequencer.tempo_map().first();
+        // Bar 2, where the run starts, at another tempo; the cursor's bar 3
+        // at a third.
+        let before = [(3840, 400_000), (7680, 600_000)];
+        set_sections(&mut h.sequencer, &before);
+        slash(&mut h, &mut record);
+
+        let after = [
+            (3840, 400_000),
+            // The first stretch, at bar 2's tempo already in effect here,
+            // then the jump to bar 1, a beat in: not on a bar line.
+            (8640, first),
+            (8840, 600_000),
+        ];
+        assert_eq!(sections(&h.sequencer), after);
+
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(sections(&h.sequencer), before, "one undo step");
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        assert_eq!(sections(&h.sequencer), after);
+    }
+
+    #[test]
+    fn a_run_inside_one_section_keeps_its_tempo_in_another() {
+        // The sections after inserting the run at 11520, in a section at
+        // another tempo, with a clip at `later` and a section marker at 19200.
+        let captured = |later: Option<i32>| {
+            let (mut h, _transport, mut record) = played(11520);
+            let first = h.sequencer.tempo_map().first();
+            set_sections(&mut h.sequencer, &[(7680, 600_000), (19200, 700_000)]);
+            if let Some(start) = later {
+                h.sequencer.tracks_mut()[2].add_clip(&clip_at(start, 3840));
+            }
+            slash(&mut h, &mut record);
+            (sections(&h.sequencer), first)
+        };
+        let next = (19200 + 1160, 700_000);
+
+        let (found, first) = captured(None);
+        assert_eq!(
+            found,
+            [(7680, 600_000), (11520, first), next],
+            "nothing follows: the run's tempo carries on"
+        );
+        assert_eq!(
+            captured(Some(19200)).0,
+            found,
+            "a clip in the next section has its own tempo already"
+        );
+        let given_back = [
+            (7680, 600_000),
+            (11520, first),
+            (11520 + 1160, 600_000),
+            next,
+        ];
+        assert_eq!(captured(Some(15360)).0, given_back, "a clip follows");
+        assert_eq!(
+            captured(Some(9600)).0,
+            given_back,
+            "the second half of a clip the insert split follows"
+        );
     }
 
     #[test]

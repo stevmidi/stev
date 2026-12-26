@@ -10,6 +10,8 @@
 //! edits). Everything else is in ticks, so a change moves nothing: it says
 //! how fast playback goes through the ticks after it (decision 4).
 
+use std::iter;
+
 use crate::core::time::{Meter, ticks_to_nanos};
 
 /// A change to one section marker from the marker strip
@@ -290,6 +292,43 @@ impl TempoMap {
             .collect();
         *self = TempoMap::from_saved(self.first, self.changes.iter().copied().chain(copies));
     }
+
+    /// The tempos heard playing `[start, end)`: the one at `start`, then each
+    /// section marker's inside, as `(ticks from start, tempo)`.
+    pub(crate) fn tempos_heard(&self, start: i32, end: i32) -> impl Iterator<Item = (i32, i32)> {
+        iter::once((0, self.tempo_at(start))).chain(
+            self.changes
+                .iter()
+                .filter(move |change| change.tick > start && change.tick < end)
+                .map(move |change| (change.tick - start, change.tempo_us)),
+        )
+    }
+
+    /// A performance capture's tempos: the room of `len` ticks at `at` plays
+    /// at `heard` (`(ticks from at, tempo)`, in order from 0), with a section
+    /// marker only where the tempo changes, on a bar line or not (decision
+    /// 15). With `give_back` what follows the room keeps its tempo, else the
+    /// last one heard carries on to the next section marker. A room at tick 0,
+    /// which holds no marker, sets the first tempo. Call after the room was
+    /// inserted, so no marker is inside it.
+    pub(crate) fn fill_room(&mut self, at: i32, len: i32, heard: &[(i32, i32)], give_back: bool) {
+        let after = give_back.then(|| (len, self.tempo_at(at + len)));
+        let mut tempo = self.tempo_at(at);
+        let mut placed = Vec::new();
+        for &(offset, tempo_us) in heard.iter().chain(&after) {
+            if tempo_us == tempo {
+                continue;
+            }
+            tempo = tempo_us;
+            let tick = at + offset;
+            if tick <= 0 {
+                self.first = tempo_us;
+            } else {
+                placed.push(TempoChange { tick, tempo_us });
+            }
+        }
+        *self = TempoMap::from_saved(self.first, self.changes.iter().copied().chain(placed));
+    }
 }
 
 #[cfg(test)]
@@ -508,5 +547,66 @@ mod tests {
         assert_eq!(ticks(&map), [BAR, 2 * BAR, 3 * BAR]);
         assert_eq!(map.tempo_at(2 * BAR), T120);
         assert_eq!(map.tempo_at(4 * BAR), T60, "what follows as it was");
+    }
+
+    #[test]
+    fn the_tempos_heard_start_with_the_one_in_effect() {
+        let map = map(&[(4 * BAR, T60), (8 * BAR, 750_000)]);
+        let heard = |start, end| map.tempos_heard(start, end).collect::<Vec<_>>();
+        assert_eq!(heard(BAR, 4 * BAR), [(0, T120)], "the end is not heard");
+        assert_eq!(heard(4 * BAR, 5 * BAR), [(0, T60)]);
+        assert_eq!(
+            heard(3 * BAR, 9 * BAR),
+            [(0, T120), (BAR, T60), (5 * BAR, 750_000)]
+        );
+    }
+
+    #[test]
+    fn a_filled_room_changes_tempo_only_where_heard_and_gives_it_back() {
+        let mut map = map(&[]);
+        map.fill_room(
+            4 * BAR,
+            2 * BAR,
+            &[(0, T120), (PPQN, T60), (2 * PPQN, T60), (BAR, 750_000)],
+            true,
+        );
+        assert_eq!(ticks(&map), [4 * BAR + PPQN, 5 * BAR, 6 * BAR]);
+        assert_eq!(map.tempo_at(5 * BAR), 750_000);
+        assert_eq!(map.tempo_at(6 * BAR), T120, "what follows as it was");
+    }
+
+    #[test]
+    fn a_filled_room_not_given_back_plays_on_to_the_next_marker() {
+        let mut map = map(&[(8 * BAR, 750_000)]);
+        map.fill_room(4 * BAR, 2 * BAR, &[(0, T60)], false);
+        assert_eq!(ticks(&map), [4 * BAR, 8 * BAR]);
+        assert_eq!(map.tempo_at(7 * BAR), T60);
+        assert_eq!(map.tempo_at(8 * BAR), 750_000);
+    }
+
+    #[test]
+    fn a_filled_room_at_the_tempo_there_places_nothing() {
+        let mut map = map(&[(8 * BAR, T60)]);
+        let before = map.clone();
+        map.fill_room(4 * BAR, 2 * BAR, &[(0, T120)], true);
+        assert_eq!(map, before);
+    }
+
+    #[test]
+    fn a_room_filled_at_a_section_marker_leaves_the_moved_marker() {
+        let mut map = map(&[(4 * BAR, T60)]);
+        map.insert_time(4 * BAR, BAR);
+        map.fill_room(4 * BAR, BAR, &[(0, 750_000)], true);
+        assert_eq!(ticks(&map), [4 * BAR, 5 * BAR]);
+        assert_eq!(map.tempo_at(5 * BAR), T60);
+    }
+
+    #[test]
+    fn a_room_filled_at_bar_one_sets_the_first_tempo() {
+        let mut map = map(&[]);
+        map.fill_room(0, BAR, &[(0, T60)], true);
+        assert_eq!(map.first(), T60);
+        assert_eq!(ticks(&map), [BAR]);
+        assert_eq!(map.tempo_at(BAR), T120, "what follows as it was");
     }
 }

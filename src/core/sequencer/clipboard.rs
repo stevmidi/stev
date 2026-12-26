@@ -50,9 +50,18 @@ pub(crate) struct ClipClipboard {
     /// and the Duplicate edits' throwaway clipboards — those keep every
     /// piece on its absolute source track, whatever is selected.
     track_anchor: Option<usize>,
+    /// The tempos a performance run was heard at, as `(ticks from its start,
+    /// tempo)` from 0 on (`740-tempo-sections.md` decision 15). Empty for
+    /// every copy, which holds clips alone.
+    tempos: Vec<(i32, i32)>,
 }
 
 impl ClipClipboard {
+    /// The tempos the run was heard at; empty for a copy.
+    pub(crate) fn tempos(&self) -> &[(i32, i32)] {
+        &self.tempos
+    }
+
     /// The copied pieces.
     pub(crate) fn clips(&self) -> &[ClipboardClip] {
         &self.clips
@@ -189,6 +198,7 @@ impl Sequencer {
             clips,
             span: end - start,
             track_anchor: None,
+            tempos: Vec::new(),
         })
     }
 
@@ -220,11 +230,18 @@ impl Sequencer {
     /// laid end to end from 0 in the run's time, with no track anchor, so
     /// each piece lands on the track it came from. Its span is the run's
     /// length, so an insert of it takes the whole run, a last stretch over
-    /// silence included. `None` when the run played no clips. A throwaway
-    /// clipboard: the session's is left alone.
+    /// silence included, and it carries the tempos the run was heard at,
+    /// silence too (`740-tempo-sections.md` decision 15). `None` when the run
+    /// played no clips. A throwaway clipboard: the session's is left alone.
     pub(crate) fn render_performance(&self, take: &Take) -> Option<ClipClipboard> {
         let mut clips = Vec::new();
+        let mut tempos = Vec::new();
         for segment in &take.segments {
+            tempos.extend(
+                self.tempo_map()
+                    .tempos_heard(segment.from, segment.from + segment.len)
+                    .map(|(offset, tempo_us)| (segment.at + offset, tempo_us)),
+            );
             let Some(copy) = self.clipboard_snapshot(segment.from, segment.from + segment.len)
             else {
                 continue;
@@ -240,6 +257,7 @@ impl Sequencer {
             clips,
             span: take.length,
             track_anchor: None,
+            tempos,
         })
     }
 
