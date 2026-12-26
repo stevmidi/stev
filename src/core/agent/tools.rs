@@ -17,6 +17,8 @@ the music before writing any.
 
 Units. Lengths are in beats (quarter notes, whatever the meter), as decimals.
 Positions are bar+beats: \"17+2\" is bar 17, two beats in; bars count from 1.
+A project can change tempo along the timeline, in tempo sections; beats and
+bars count on across them, only faster or slower.
 Notes are rows \"pitch start length velocity\", one per line, start in beats
 from the start of the clip or range, pitch as a name with C4 = MIDI 60 (sharps
 only), e.g. \"A2 0 1.5 96\". Sharps are only how Stev writes pitches, not
@@ -192,8 +194,9 @@ pub(crate) fn tool_list() -> Value {
         {
             "name": "get_context",
             "description": "What the user is pointing at. Call it first, on every request: \
-                the user may have moved the marquee since your last call. Gives the tempo, \
-                meter, bar length in beats, playing or stopped, the cursor, the loop region, \
+                the user may have moved the marquee since your last call. Gives the tempo (in \
+                a project with tempo sections, that of the section at the cursor, or at the \
+                playhead while playing, and the marquee's own), meter, bar length in beats, playing or stopped, the cursor, the loop region, \
                 then the marquee (the selection the user means by \"this\") with, per \
                 marqueed track, whether it has notes there, the clips it touches (id, range, \
                 swing) and the next clip after it, then the selected track and lead clip.",
@@ -202,7 +205,8 @@ pub(crate) fn tool_list() -> Value {
         {
             "name": "get_project",
             "description": "The whole project at a glance, without notes: for requests \
-                about something outside the marquee. Each track (number, name, output, \
+                about something outside the marquee. The tempo, per tempo section when it \
+                changes along the timeline, each track (number, name, output, \
                 muted, soloed) and each clip (id, track, range, note count, muted, swing, \
                 pitch range as a hint at its role).",
             "inputSchema": { "type": "object", "properties": {} },
@@ -290,7 +294,9 @@ pub(crate) fn tool_list() -> Value {
         },
         {
             "name": "set_tempo",
-            "description": "Set the project tempo in BPM. One undo step.",
+            "description": "Set the tempo in BPM. In a project with tempo sections it sets only the \
+                section at the cursor, or at the playhead while playing, which get_context \
+                names; you can't pick another or add one. One undo step.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

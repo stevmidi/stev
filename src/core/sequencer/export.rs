@@ -31,9 +31,9 @@ impl Sequencer {
     /// The lead clip as a `.mid` ([`write_smf`]): the whole clip, whatever
     /// part of it the marquee or the note selection covers, as it plays
     /// ([`Clip::exported_events`](crate::models::clip::Clip::exported_events)),
-    /// at the project tempo and meter. Refused when `marquee` (the arranger's, `None`
-    /// from the clip view) spans more than one clip on its tracks — the
-    /// export never silently picks one of them.
+    /// at its tempo section's tempo and the project's meter. Refused when
+    /// `marquee` (the arranger's, `None` from the clip view) spans more than
+    /// one clip on its tracks — the export never silently picks one of them.
     pub(crate) fn export_lead_clip(
         &self,
         marquee: Option<TimeSelectionRect>,

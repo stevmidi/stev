@@ -46,6 +46,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - A performance captured from the performance lane with `/` keeps the tempos it
   was heard at, wherever it is inserted: BPM flags are placed where the tempo
   changes, and clips that follow keep theirs.
+- An AI agent connected over MCP sees each tempo section's tempo, and is told
+  which section it changed when it sets one.
 - `⌘J` in the clip view crops the clip to its window: the notes outside it go,
   and the clip sounds as it did. Undo brings them back.
 

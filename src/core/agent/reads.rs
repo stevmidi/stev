@@ -5,6 +5,7 @@
 //! report: clip windows, muted notes and muted clips applied
 //! ([`Clip::played_events`]); track mute and solo are named where they apply.
 
+use std::iter;
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
@@ -250,6 +251,74 @@ pub(super) fn range_text(start: i32, end: i32, meter: Meter) -> String {
     )
 }
 
+/// A tempo section as the reads name it, by where it runs: `9 → 17`, or
+/// `17 → end` for the last one (`740-tempo-sections.md`).
+fn section_range(start: i32, end: Option<i32>, meter: Meter) -> String {
+    let end = end.map_or("end".to_owned(), |end| format_position(end, meter));
+    format!("{} → {end}", format_position(start, meter))
+}
+
+/// The live tempo section, which the tempo in `get_context` and `set_tempo`
+/// are about: `tempo section 9 → 17, the cursor's` (the playhead's while
+/// playing). `None` in a project of one section.
+pub(super) fn live_section_text(sequencer: &Sequencer) -> Option<String> {
+    let map = sequencer.tempo_map();
+    if map.changes().is_empty() {
+        return None;
+    }
+    let start = sequencer.live_section_start();
+    Some(format!(
+        "tempo section {}, the {}'s",
+        section_range(start, map.section_end(start), sequencer.meter()),
+        if sequencer.is_running() {
+            "playhead"
+        } else {
+            "cursor"
+        }
+    ))
+}
+
+/// The tempos `[from, to)` plays at, to follow its range:
+/// `, tempo 120.00 BPM, 93.00 from 9`. Empty in a project of one section,
+/// whose tempo `get_context` gives.
+fn range_tempos(sequencer: &Sequencer, from: i32, to: i32) -> String {
+    let map = sequencer.tempo_map();
+    if map.changes().is_empty() {
+        return String::new();
+    }
+    let mut text = format!(", tempo {} BPM", format_bpm(map.tempo_at(from)));
+    let mut previous = map.tempo_at(from);
+    for (offset, tempo_us) in map.tempos_heard(from, to) {
+        if tempo_us != previous {
+            text.push_str(&format!(
+                ", {} from {}",
+                format_bpm(tempo_us),
+                format_position(from + offset, sequencer.meter())
+            ));
+        }
+        previous = tempo_us;
+    }
+    text
+}
+
+/// `get_project`'s tempo: one line, or one per tempo section.
+fn tempo_lines(sequencer: &Sequencer) -> Vec<String> {
+    let map = sequencer.tempo_map();
+    if map.changes().is_empty() {
+        return vec![format!("Tempo {} BPM.", format_bpm(map.first()))];
+    }
+    let starts = iter::once(0).chain(map.changes().iter().map(|change| change.tick));
+    iter::once("Tempo sections:".to_owned())
+        .chain(starts.map(|start| {
+            format!(
+                "  {}, {} BPM",
+                section_range(start, map.section_end(start), sequencer.meter()),
+                format_bpm(map.tempo_at(start))
+            )
+        }))
+        .collect()
+}
+
 /// The loop region, when it spans time.
 pub(super) fn loop_region(sequencer: &Sequencer) -> Option<(i32, i32)> {
     let (start, end) = (sequencer.region_start(), sequencer.region_end());
@@ -269,15 +338,16 @@ fn marquee_tracks(marquee: TimeSelectionRect, sequencer: &Sequencer) -> RangeInc
     marquee.track_start.min(last)..=marquee.track_end.min(last)
 }
 
-/// `get_context`: tempo, meter, transport, cursor, loop region, then the
+/// `get_context`: tempo (the live section's), meter, transport, cursor, loop region, then the
 /// marquee and what it covers, then the selected track and the lead clip.
 pub(super) fn get_context(sequencer: &Sequencer) -> String {
     let meter = sequencer.meter();
     let tracks = sequencer.tracks();
     let audible = sequencer.track_audibility();
     let mut lines = vec![format!(
-        "Tempo {} BPM, {meter}, a bar is {} beats. {}. Cursor at {}.",
-        format_bpm(sequencer.tempo_us()),
+        "Tempo {} BPM{}, {meter}, a bar is {} beats. {}. Cursor at {}.",
+        format_bpm(sequencer.tempo_at(sequencer.live_section_start())),
+        live_section_text(sequencer).map_or(String::new(), |section| format!(" ({section})")),
         format_beats(meter.bar_ticks()),
         if sequencer.is_running() {
             "Playing"
@@ -303,8 +373,9 @@ pub(super) fn get_context(sequencer: &Sequencer) -> String {
     match (marquee(sequencer), region) {
         (Some(marquee), _) => {
             lines.push(format!(
-                "Marquee {}:",
-                range_text(marquee.start, marquee.end, meter)
+                "Marquee {}{}:",
+                range_text(marquee.start, marquee.end, meter),
+                range_tempos(sequencer, marquee.start, marquee.end)
             ));
             for idx in marquee_tracks(marquee, sequencer) {
                 let track = &tracks[idx];
@@ -337,8 +408,9 @@ pub(super) fn get_context(sequencer: &Sequencer) -> String {
             }
         }
         (None, Some((start, end))) => lines.push(format!(
-            "No marquee; reads default to the loop region {}.",
-            range_text(start, end, meter)
+            "No marquee; reads default to the loop region {}{}.",
+            range_text(start, end, meter),
+            range_tempos(sequencer, start, end)
         )),
         (None, None) => lines.push(NO_RANGE.to_owned()),
     }
@@ -356,13 +428,15 @@ pub(super) fn get_context(sequencer: &Sequencer) -> String {
     lines.join("\n")
 }
 
-/// `get_project`: the name, one line per track, one per clip.
+/// `get_project`: the name, the tempo (each section's), one line per track,
+/// one per clip.
 pub(super) fn get_project(sequencer: &Sequencer, project_name: Option<&str>) -> String {
     let meter = sequencer.meter();
     let mut lines = vec![match project_name {
         Some(name) => format!("Project {}.", quoted(name)),
         None => "Project untitled (not saved yet).".to_owned(),
     }];
+    lines.extend(tempo_lines(sequencer));
     lines.push("Tracks:".to_owned());
     for (idx, track) in sequencer.tracks().iter().enumerate() {
         let output = match track.output() {
@@ -435,7 +509,11 @@ pub(super) fn get_timeline(sequencer: &Sequencer, args: &Value) -> Result<String
         })
         .filter(|(_, notes)| notes.iter().any(|note| note.overlaps(from, to)))
         .collect();
-    let mut lines = vec![format!("{}, {meter}.", range_text(from, to, meter))];
+    let mut lines = vec![format!(
+        "{}, {meter}{}.",
+        range_text(from, to, meter),
+        range_tempos(sequencer, from, to)
+    )];
     if !muted.is_empty() {
         let names: Vec<String> = muted
             .iter()
@@ -577,9 +655,10 @@ pub(super) fn get_notes(sequencer: &Sequencer, args: &Value) -> Result<String, S
     };
 
     let mut lines = vec![format!(
-        "{} ({} beats), starts in beats from {}.",
+        "{} ({} beats){}, starts in beats from {}.",
         range_text(from, to, meter),
         format_beats(to - from),
+        range_tempos(sequencer, from, to),
         format_position(from, meter)
     )];
     for idx in requested {
@@ -810,7 +889,7 @@ pub(super) fn track_index(sequencer: &Sequencer, item: &Value) -> Result<usize, 
 mod tests {
     use serde_json::json;
 
-    use crate::core::sequencer::test_support::{clip_at, rect, test_sequencer};
+    use crate::core::sequencer::test_support::{clip_at, rect, set_sections, test_sequencer};
     use crate::models::clip::Clip;
     use crate::models::event::Event;
 
@@ -1087,6 +1166,71 @@ mod tests {
         );
     }
 
+    /// Bars 1–4 at 120, 5–8 at 100, from 9 at 60 (`740-tempo-sections.md`).
+    fn with_sections() -> Sequencer {
+        let mut sequencer = sequencer(Vec::new());
+        sequencer.set_section_tempo(0, 500_000);
+        set_sections(&mut sequencer, &[(4 * BAR, 600_000), (8 * BAR, 1_000_000)]);
+        sequencer
+    }
+
+    #[test]
+    fn the_project_lists_each_tempo_section() {
+        let text = get_project(&with_sections(), None);
+        assert!(
+            text.contains(
+                "Tempo sections:\n  1 → 5, 120.00 BPM\n  5 → 9, 100.00 BPM\n  \
+                 9 → end, 60.00 BPM\nTracks:"
+            ),
+            "{text}"
+        );
+        let mut one = sequencer(Vec::new());
+        one.set_section_tempo(0, 500_000);
+        let text = get_project(&one, None);
+        assert!(text.contains("\nTempo 120.00 BPM.\nTracks:"), "{text}");
+    }
+
+    #[test]
+    fn the_context_names_the_cursors_section_and_the_marquees_tempos() {
+        let mut sequencer = with_sections();
+        sequencer.set_cursor_tick(5 * BAR);
+        sequencer.set_marquee(Some(rect(2 * BAR, 6 * BAR, 0, 0)));
+        let text = get_context(&sequencer);
+        assert!(
+            text.starts_with("Tempo 100.00 BPM (tempo section 5 → 9, the cursor's), 4/4,"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Marquee 3 → 7, tempo 120.00 BPM, 100.00 from 5:"),
+            "{text}"
+        );
+
+        sequencer.set_marquee(None);
+        sequencer.set_global_region(8 * BAR, 9 * BAR);
+        let text = get_context(&sequencer);
+        assert!(
+            text.contains("the loop region 9 → 10, tempo 60.00 BPM."),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_range_reads_say_the_tempos_they_cover() {
+        let sequencer = with_sections();
+        let args = json!({ "from": 4, "to": 10 });
+        let tempos = "tempo 120.00 BPM, 100.00 from 5, 60.00 from 9";
+        let text = get_timeline(&sequencer, &args).unwrap();
+        assert_eq!(
+            text.lines().next(),
+            Some(format!("4 → 10, 4/4, {tempos}.").as_str())
+        );
+        let text = get_notes(&sequencer, &args).unwrap();
+        assert_eq!(
+            text.lines().next(),
+            Some(format!("4 → 10 (24 beats), {tempos}, starts in beats from 4.").as_str())
+        );
+    }
+
     /// With the performance lane selected there is no selected track to
     /// report.
     #[test]
@@ -1150,7 +1294,11 @@ mod tests {
         let mut sequencer = sequencer(vec![(0, clip(0, BAR, &[(40, 0, 960), (52, 960, 960)]))]);
         sequencer.set_track_soloed(1, true);
         let text = get_project(&sequencer, Some("riff"));
-        assert!(text.starts_with("Project \"riff\".\nTracks:\n  track 1 \"bass\": MIDI Out ch 1"));
+        assert!(text.starts_with("Project \"riff\".\nTempo "), "{text}");
+        assert!(
+            text.contains("\nTracks:\n  track 1 \"bass\": MIDI Out ch 1"),
+            "{text}"
+        );
         assert!(
             text.contains("track 2 \"keys\": MIDI Out ch 2, soloed"),
             "{text}"

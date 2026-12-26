@@ -1,6 +1,6 @@
 # Tempo sections
 
-**Status: agreed 2026-12-25; phase 1 built 2026-12-25, phase 2 built 2026-12-26, phase 3 started (decision 15 built 2026-12-26). Issue: #68.** A project can change tempo along the timeline. `S` places a section marker on the bar at the arranger cursor; from there on the music plays at that marker's tempo, until the next section marker. A section is the stretch from one marker to the next (the first one from bar 1, at the project tempo), and nothing about it is stored beyond the markers. The point is capture: **a section's only clip is its tempo reference, exactly as a project's only clip is today** (`220`), so a noodle played stopped at its own speed can be captured, shaped and fitted with Enter inside the project, in a section of its own, instead of in a new project. Reverses `280`'s *Not planned* line on tempo changes along the timeline; the meter stays one per project.
+**Status: agreed 2026-12-25; phase 1 built 2026-12-25, phases 2 and 3 built 2026-12-26. Issue: #68.** A project can change tempo along the timeline. `S` places a section marker on the bar at the arranger cursor; from there on the music plays at that marker's tempo, until the next section marker. A section is the stretch from one marker to the next (the first one from bar 1, at the project tempo), and nothing about it is stored beyond the markers. The point is capture: **a section's only clip is its tempo reference, exactly as a project's only clip is today** (`220`), so a noodle played stopped at its own speed can be captured, shaped and fitted with Enter inside the project, in a section of its own, instead of in a new project. Reverses `280`'s *Not planned* line on tempo changes along the timeline; the meter stays one per project.
 
 ## Background
 
@@ -63,7 +63,7 @@ What the design leans on:
 - **The performance lane**: a jump into another section lands in that section's tempo; launch quantize (`610`) waits for the beat of the section it leaves. Rendering a run (`/` on the armed lane) brings the tempos it was heard at (decision 15).
 - **A running `/` across a change** works on ticks as today; pinned with a test rather than designed for.
 - **Automation** is in ticks and is untouched by a tempo change or a fit, as today.
-- **The MCP server** reports each section's tempo in its reads; writing section markers waits for a later phase.
+- **The MCP server** reports the tempos in its reads (`360`): every section in `get_project`, the live one named in `get_context`, those a range covers in its marquee line, `get_timeline` and `get_notes`. In a project of one section the ranges say nothing. `set_tempo` sets the live section, as the chip does (decision 8), and its reply names it; placing section markers, or picking a section to set, is left for when a use shows up.
 
 ## What it does not do
 
@@ -82,4 +82,4 @@ What the design leans on:
 
 1. **Sections you can place and fit** (built 2026-12-25, with decision 13). The tempo map and its persistence (format 4), playback, the clock, the metronome and the plugin transport across a change, `S`, the section flags in the strip with their BPM, the per-section only-clip rules (stopped `/`, loop, `[`/`]`, Enter, `⌥=`/`⌥-`), the chip and `T` per section, the time edits, templates.
 2. **Editing them in the strip** (built 2026-12-26). Dragging and deleting section markers from the focused strip.
-3. **The rest.** Export details, the performance lane across sections (decision 15, built 2026-12-26), the MCP reads.
+3. **The rest** (built 2026-12-26). The performance lane across sections (decision 15) and the MCP reads; the exports had followed the map since phase 1.

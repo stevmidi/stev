@@ -58,13 +58,13 @@ Nine tools in three groups. Each description below is close to the text the serv
 **`get_context`** — What the user is pointing at. Call it first, on every request: the user may have moved the marquee since your last call.
 
 - In: nothing.
-- Out: the tempo (BPM), meter, bar length in beats, playing or stopped, the cursor, the loop region (and whether looping is on). Then the marquee, if it spans time: its range (`9 → 17`, end exclusive), and per marqueed track its name, whether it has notes in the range, the clips it touches (id, range, swing) and the next clip after the marquee (`next clip at 25`, or `empty after`). Then the selected track and the lead clip. Without a marquee: `No marquee; reads default to the loop region 1 → 9.`
+- Out: the tempo (BPM; with tempo sections, `740-tempo-sections.md`, the live section's, named: `Tempo 93.00 BPM (tempo section 9 → 17, the cursor's)`, the playhead's while playing), meter, bar length in beats, playing or stopped, the cursor, the loop region (and whether looping is on). Then the marquee, if it spans time: its range (`9 → 17`, end exclusive; with tempo sections, the tempos it covers: `, tempo 120.00 BPM, 93.00 from 9`, as `get_timeline` and `get_notes` say after theirs), and per marqueed track its name, whether it has notes in the range, the clips it touches (id, range, swing) and the next clip after the marquee (`next clip at 25`, or `empty after`). Then the selected track and the lead clip. Without a marquee: `No marquee; reads default to the loop region 1 → 9.`
 - Size: about 150 tokens.
 
 **`get_project`** — The whole project at a glance, without notes: for requests about something outside the marquee ("the chorus on track 3").
 
 - In: nothing.
-- Out: the project name, then one line per track: index, name, output (`MIDI Out ch 3` or the plugin's name), muted, soloed. Then one line per clip: id, track, range, note count, muted, swing (`swing 62`, left out when straight), and a pitch range (`C2–G3`) as a hint at its role.
+- Out: the project name, the tempo (`Tempo 120.00 BPM.`, or one line per tempo section under `Tempo sections:`, `5 → 9, 100.00 BPM`, the last `9 → end`), then one line per track: index, name, output (`MIDI Out ch 3` or the plugin's name), muted, soloed. Then one line per clip: id, track, range, note count, muted, swing (`swing 62`, left out when straight), and a pitch range (`C2–G3`) as a hint at its role.
 - Size: about 400 tokens for 4 tracks and 20 clips.
 
 **`get_timeline`** — What actually sounds, bar by bar: clip windows, mutes, solo and loops applied, so harmony can be read without rebuilding the arrangement from clips. Use it before writing anything meant to fit with the other tracks.
@@ -114,10 +114,10 @@ Nine tools in three groups. Each description below is close to the text the serv
 - Out: the cleanup report.
 - Edit: a `clip_events_edit!` edit (`050`) that swaps the event list; the selection is cleared if it pointed at removed notes.
 
-**`set_tempo`** — Set the project tempo. One undo step (`SetTempoEdit`).
+**`set_tempo`** — Set the tempo: the live tempo section's (the cursor's, the playhead's while playing), as the BPM chip does. Picking a section or placing one waits (`740`). One undo step (`SetTempoEdit`).
 
 - In: `bpm` (clamped to the app's range, rounded to a hundredth).
-- Out: the tempo set.
+- Out: the tempo set, and which section's when there are several.
 
 Left out on purpose, for now: deleting clips (⌘Z covers an agent's own mistakes, and the user can delete), moving clips, muting tracks, changing the meter, touching plugins or their parameters, starting the transport, and narrowing `replace_clip_notes` to the clip panel's note selection ("tidy these notes"; whole-clip replace covers it until use shows otherwise). Each is a small tool if it's missed, but every write tool is one more way to surprise the user.
 

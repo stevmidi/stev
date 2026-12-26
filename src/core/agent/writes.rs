@@ -25,8 +25,8 @@ use crate::models::clip::{Clip, nearest_grid_tick, nearest_swung_grid_tick};
 use crate::models::event::Event;
 
 use super::reads::{
-    NOTES_MAX_BARS, clip_summary, clips_in, loop_region, position_arg, range_text, short_id,
-    track_index, track_title,
+    NOTES_MAX_BARS, clip_summary, clips_in, live_section_text, loop_region, position_arg,
+    range_text, short_id, track_index, track_title,
 };
 use super::units::{NoteRow, bars_text, counted, format_beats, parse_beats, parse_rows};
 use super::{AgentAnswer, AgentReply, AgentWrite};
@@ -808,8 +808,10 @@ fn replace_clip_notes(
     })
 }
 
-/// `set_tempo`: the project tempo, clamped to the app's range. Just an
-/// answer, nothing to record, when it is that tempo already.
+/// `set_tempo`: the live tempo section's tempo (the project's, with one
+/// section), as the BPM chip sets it (`740-tempo-sections.md` decision 8),
+/// clamped to the app's range. Just an answer, nothing to record, when it is
+/// that tempo already. The reply names the section when there are several.
 fn set_tempo(sequencer: &Sequencer, args: &Value) -> Result<AgentAnswer, String> {
     let bpm = match args.get("bpm") {
         Some(Value::Number(number)) => number.as_f64(),
@@ -822,12 +824,14 @@ fn set_tempo(sequencer: &Sequencer, args: &Value) -> Result<AgentAnswer, String>
     let clamped = clamp_bpm_hundredths(hundredths);
     let tempo_us = bpm_hundredths_to_tempo_us(clamped);
     let shown = format_bpm(tempo_us);
+    let of_section =
+        live_section_text(sequencer).map_or(String::new(), |section| format!(" of the {section},"));
     let Some(edit) = SetTempoEdit::new(sequencer, tempo_us, None) else {
         return Ok(AgentAnswer::Reply(AgentReply::ok(format!(
-            "The tempo is already {shown} BPM; nothing changed."
+            "The tempo{of_section} is already {shown} BPM; nothing changed."
         ))));
     };
-    let mut reply = format!("Tempo set to {shown} BPM, as one undo step.");
+    let mut reply = format!("Tempo{of_section} set to {shown} BPM, as one undo step.");
     if clamped != hundredths {
         reply.push_str(&format!(
             " Stev's tempos run {TEMPO_BPM_MIN}–{TEMPO_BPM_MAX} BPM, so {bpm} was clamped."
@@ -846,7 +850,7 @@ mod tests {
     use serde_json::json;
     use undo::Record;
 
-    use crate::core::sequencer::test_support::{clip_at, test_sequencer};
+    use crate::core::sequencer::test_support::{clip_at, sections, set_sections, test_sequencer};
     use crate::models::event::EventType;
 
     use super::*;
@@ -1234,6 +1238,27 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(error, "Unknown clip deadbeef; call get_context again.");
+    }
+
+    #[test]
+    fn set_tempo_names_the_section_it_sets() {
+        let mut sequencer = test_sequencer();
+        set_sections(&mut sequencer, &[(4 * 3840, 600_000), (8 * 3840, 500_000)]);
+        sequencer.set_cursor_tick(5 * 3840);
+        let args = json!({ "bpm": 120 });
+        let Ok(AgentAnswer::Write(write)) = set_tempo(&sequencer, &args) else {
+            panic!("a new tempo is an edit");
+        };
+        assert_eq!(
+            write.reply,
+            "Tempo of the tempo section 5 → 9, the cursor's, set to 120.00 BPM, as one undo step."
+        );
+        let mut record = Record::new();
+        record.edit(&mut sequencer, write.edit);
+        assert_eq!(
+            sections(&sequencer),
+            [(4 * 3840, 500_000), (8 * 3840, 500_000)]
+        );
     }
 
     #[test]
