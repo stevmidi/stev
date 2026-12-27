@@ -360,9 +360,9 @@ impl EventHandlers {
             SequencerCommand::QuantizeEvents { span } => {
                 // With only a time selection, and no note in it, there is
                 // nothing to quantize: never the whole clip instead.
-                if let (Some((start, end)), Some(clip)) = (*span, sequencer.selected_clip())
-                    && clip.selected_event_ids().is_empty()
-                    && !clip.has_note_starting_in(start, end)
+                if span.is_some()
+                    && let Some(clip) = sequencer.selected_clip()
+                    && clip.quantize_targets(*span).is_empty()
                 {
                     self.send_status_ui_event("No notes in the time selection".to_owned());
                     return;

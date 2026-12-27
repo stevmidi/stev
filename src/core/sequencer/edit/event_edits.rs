@@ -977,15 +977,14 @@ clip_events_edit!(
     mutate(self, clip) = clip.toggle_muted_for_selected_events()
 );
 
-/// The clip view's `Q`: the selected notes; with none selected, the notes
-/// starting in the piano roll's time selection; without one either, the whole
-/// clip window (`070-quantization.md`). Hand-rolled for the span, which the
+/// The clip view's `Q`: the selected notes, else the piano roll's time
+/// selection, else the whole clip window (`Clip::quantize_targets`,
+/// `070-quantization.md`). Hand-rolled for the span, which the
 /// macro's fields can't express. The selection is kept.
 pub(crate) struct QuantizeEventsEdit {
     /// The target clip, its selection, and the snapshot.
     state: ClipEventsEditState,
-    /// The time selection `[start, end)` in event ticks, `None` when notes
-    /// are selected: they win.
+    /// The time selection `[start, end)` in event ticks, if any.
     span: Option<(i32, i32)>,
 }
 
@@ -993,19 +992,14 @@ impl QuantizeEventsEdit {
     /// `None` when no clip is selected.
     pub(crate) fn from_sequencer(sequencer: &Sequencer, span: Option<(i32, i32)>) -> Option<Self> {
         let state = ClipEventsEditState::from_selected_clip(sequencer)?;
-        let span = span.filter(|_| state.selected_event_ids.is_empty());
         Some(Self { state, span })
     }
 
     /// Quantizes, reporting the selection unchanged.
     pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        let span = self.span;
         let selection = self.state.selected_event_ids.clone();
         self.state.edit_with(sequencer, |clip| {
-            match span {
-                Some((start, end)) => clip.quantize_span(start, end),
-                None => clip.quantize(),
-            }
+            clip.quantize(self.span);
             selection
         })
     }

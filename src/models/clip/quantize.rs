@@ -21,11 +21,11 @@ use crate::models::event::EventType;
 use super::Clip;
 
 impl Clip {
-    /// Quantize toward a 16th grid: the selected `NoteOn`s, or every `NoteOn`
-    /// inside the region window `[region.start, region.end)` when nothing is
-    /// selected. Material outside the window is never a candidate — it
-    /// doesn't play, so it must not sway the vote. Bound to `Q` in the clip
-    /// view (`QuantizeEventsEdit`).
+    /// Quantize toward a 16th grid the notes [`quantize_targets`] picks for
+    /// the time selection `span`. Bound to `Q` in the clip view
+    /// (`QuantizeEventsEdit`).
+    ///
+    /// [`quantize_targets`]: Self::quantize_targets
     ///
     /// Behaviour:
     /// - The grid (straight 16ths vs triplet 16ths) is chosen **once per call**
@@ -38,11 +38,22 @@ impl Clip {
     /// - Pull strength ramps smoothly from 0 inside `QUANTIZE_TOLERANCE_TICKS`
     ///   up to `QUANTIZE_LERP_FACTOR` at half a grid step, so tiny input
     ///   differences do not produce large output jumps.
-    pub(crate) fn quantize(&mut self) {
-        if self.event_selection.is_empty() {
-            self.quantize_window();
-        } else {
-            self.quantize_candidates(self.note_on_indices(self.event_selection.ids()));
+    pub(crate) fn quantize(&mut self, span: Option<(i32, i32)>) {
+        self.quantize_candidates(self.quantize_targets(span));
+    }
+
+    /// Indices of the `NoteOn`s [`quantize`](Self::quantize) moves: the
+    /// selected ones; with nothing selected, those starting in the time
+    /// selection `span`, any pitch, hidden ones too; without one either,
+    /// those inside the region window. Material outside the window doesn't
+    /// play, so it must not sway the vote unless it was picked out.
+    pub(crate) fn quantize_targets(&self, span: Option<(i32, i32)>) -> Vec<usize> {
+        if !self.event_selection.is_empty() {
+            return self.note_on_indices(self.event_selection.ids());
+        }
+        match span {
+            Some((start, end)) => self.note_ons_starting_in(start, end),
+            None => self.note_ons_in_window(),
         }
     }
 
@@ -50,31 +61,23 @@ impl Clip {
     /// window, whatever is selected. Bound to `Q` in the arranger
     /// (`QuantizeClipEdit`).
     pub(crate) fn quantize_window(&mut self) {
-        self.quantize_span(self.region.start(), self.region.end());
+        self.quantize_candidates(self.note_ons_in_window());
     }
 
-    /// [`quantize`](Self::quantize) over every `NoteOn` starting in
-    /// `[start, end)`, whatever its pitch and whatever is selected, hidden
-    /// notes too: `Q` over the piano roll's time selection.
-    pub(crate) fn quantize_span(&mut self, start: i32, end: i32) {
-        self.quantize_candidates(self.note_ons_starting_in(start, end).collect());
-    }
-
-    /// Whether a note starts in `[start, end)`.
-    pub(crate) fn has_note_starting_in(&self, start: i32, end: i32) -> bool {
-        self.note_ons_starting_in(start, end).next().is_some()
+    /// Indices of the `NoteOn`s inside the region window.
+    fn note_ons_in_window(&self) -> Vec<usize> {
+        self.note_ons_starting_in(self.region.start(), self.region.end())
     }
 
     /// Indices of the `NoteOn`s in `[start, end)`.
-    fn note_ons_starting_in(&self, start: i32, end: i32) -> impl Iterator<Item = usize> + '_ {
-        self.events
-            .iter()
-            .enumerate()
-            .filter(move |(_, event)| {
+    fn note_ons_starting_in(&self, start: i32, end: i32) -> Vec<usize> {
+        (0..self.events.len())
+            .filter(|&idx| {
+                let event = &self.events[idx];
                 event.event_type() == Some(EventType::NoteOn)
                     && (start..end).contains(&event.tick())
             })
-            .map(|(idx, _)| idx)
+            .collect()
     }
 
     /// The vote and the pull of [`quantize`](Self::quantize), over the
@@ -289,7 +292,7 @@ mod tests {
             .unwrap()
             .tick();
 
-        clip.quantize();
+        clip.quantize(None);
 
         let after_tick = clip
             .events()
@@ -313,7 +316,7 @@ mod tests {
         clip.add_event(on(100, 60));
         clip.add_event(off(200, 60));
 
-        clip.quantize();
+        clip.quantize(None);
 
         let after_tick = clip
             .events()
@@ -342,7 +345,7 @@ mod tests {
         clip.add_event(on(500, 62));
         clip.add_event(off(550, 62));
 
-        clip.quantize();
+        clip.quantize(None);
 
         // Note originally at 100: pulled toward straight 0, never toward triplet 160.
         let note_60_tick = clip
@@ -367,7 +370,7 @@ mod tests {
         clip.add_event(on(31, 60)); // 31 ticks past straight grid (0)
         clip.add_event(off(60, 60));
 
-        clip.quantize();
+        clip.quantize(None);
 
         let after_tick = clip
             .events()
@@ -389,7 +392,7 @@ mod tests {
         clip.add_event(on(960, 60));
         clip.add_event(off(1200, 60));
 
-        clip.quantize();
+        clip.quantize(None);
 
         let after_tick = clip
             .events()
@@ -427,7 +430,7 @@ mod tests {
             .id();
         clip.select_event(Some(second_id));
 
-        clip.quantize();
+        clip.quantize(None);
 
         assert_eq!(note_on_ticks(&clip), vec![100, bar + 129]);
     }
@@ -443,7 +446,7 @@ mod tests {
         clip.add_event(on(bar + 100, 62));
         clip.add_event(off(bar + 200, 62));
 
-        clip.quantize();
+        clip.quantize(None);
 
         assert_eq!(note_on_ticks(&clip), vec![129, bar + 100]);
     }
@@ -468,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn quantize_span_takes_every_note_starting_in_it() {
+    fn quantize_with_a_time_selection_takes_every_note_starting_in_it() {
         // Two pitches start in the span; the note starting on its end and
         // the one held into it from before stay put.
         let bar = Meter::FOUR_FOUR.bar_ticks();
@@ -482,14 +485,13 @@ mod tests {
         clip.add_event(on(bar * 2 + 100, 62));
         clip.add_event(off(bar * 2 + 200, 62));
 
-        clip.quantize_span(bar, bar * 2 + 100);
+        clip.quantize(Some((bar, bar * 2 + 100)));
 
         assert_eq!(
             note_on_ticks(&clip),
             vec![100, bar + 129, bar + 129, bar * 2 + 100]
         );
-        assert!(clip.has_note_starting_in(100, 101));
-        assert!(!clip.has_note_starting_in(101, bar));
+        assert!(clip.quantize_targets(Some((101, bar))).is_empty());
     }
 
     // --- detect_and_store_swing ---
@@ -551,7 +553,7 @@ mod tests {
         clip.set_swing_pct(67);
         clip.add_event(on(312, 62));
         clip.add_event(on(1272, 62)); // beat 1 (960) + 312
-        clip.quantize();
+        clip.quantize(None);
         let ticks: Vec<i32> = clip
             .events()
             .iter()
