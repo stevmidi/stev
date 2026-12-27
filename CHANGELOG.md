@@ -50,6 +50,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
   which section it changed when it sets one.
 - `⌘J` in the clip view crops the clip to its window: the notes outside it go,
   and the clip sounds as it did. Undo brings them back.
+- `Q` in the arranger quantizes the clip at the cursor, so a take just captured
+  can be quantized without going to the clip view first.
 
 ### Changed
 

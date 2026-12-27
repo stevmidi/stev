@@ -8,7 +8,8 @@
 //! where the post-edit selection or target-id set doesn't fit the macro. All
 //! return `EditResult::EventsModified` (see [`EditResult`]). `InsertCaptureEdit`
 //! is the one that adds notes from outside the clip: a take inserted by `/`.
-//! `QuantizeEventsEdit` is the one that also acts with nothing selected.
+//! `QuantizeEventsEdit` also acts with nothing selected, and
+//! `QuantizeClipEdit` whatever is.
 //! `InsertNotesEdit` (a double-click or `⌘+V`) and `DragNotesEdit` are
 //! the piano roll's note edits (`clip/note_edits.rs`). `ReplaceClipNotesEdit`
 //! is the agent bridge's, on a clip named by id. `ClearControllerSpanEdit` is the
@@ -984,6 +985,15 @@ clip_events_edit!(
     constructor = from_selected_clip;
     post_selection = keep;
     mutate(self, clip) = clip.quantize()
+);
+
+// `Q` in the arranger: the whole clip window, whatever is selected in the
+// clip (an undo there can leave notes selected), the selection kept.
+clip_events_edit!(
+    QuantizeClipEdit;
+    constructor = from_selected_clip;
+    post_selection = keep;
+    mutate(self, clip) = clip.quantize_window()
 );
 
 #[cfg(test)]

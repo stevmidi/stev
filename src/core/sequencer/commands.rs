@@ -307,9 +307,16 @@ pub(crate) enum SequencerCommand {
     MuteSelectedEvents,
     /// Quantize the selected events, or the whole clip window with none
     /// selected (`QuantizeEventsEdit`, undoable — see
-    /// `070-quantization.md`). Bound to `Q` in `Clip`; the Arranger has no
-    /// quantize.
+    /// `070-quantization.md`). Bound to `Q` in `Clip`.
     QuantizeEvents,
+    /// Quantize every note in the lead clip's window, whatever is selected in
+    /// it (`QuantizeClipEdit`, undoable). Refused with a footer line when
+    /// there is no lead clip, or when a marquee with a tick range holds
+    /// anything but that clip. Bound to `Q` in the Arranger.
+    QuantizeClip {
+        /// The marquee selection, if any.
+        time_bounds: Option<TimeSelectionRect>,
+    },
     /// Crop the lead clip to its window (`CropClipEdit`, undoable), nothing
     /// recorded when the window hides nothing. Bound to `⌘J` in `Clip`; the
     /// Arranger's `⌘J` is [`MergeClips`](Self::MergeClips).

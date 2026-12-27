@@ -108,6 +108,8 @@ pub(crate) enum Action {
     DeleteSelection,
     /// Mute the marquee's range (arranger).
     MuteRange,
+    /// Quantize every note in the clip at the cursor (arranger).
+    QuantizeClip,
     /// Split clips at the cursor (arranger).
     Split,
     /// Merge the marquee's clips into one per track (arranger).
@@ -773,6 +775,14 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         ARRANGER,
         Scope::Arranger,
         &[Chord::plain(Key::M)],
+    ),
+    row(
+        Action::QuantizeClip,
+        "arranger.quantize",
+        "Quantize the clip at the cursor",
+        ARRANGER,
+        Scope::Arranger,
+        &[Chord::plain(Key::Q)],
     ),
     row(
         Action::Split,
@@ -1661,7 +1671,10 @@ mod tests {
         );
         assert_eq!(keymap.resolve(a, Pane::Clip), Some(Action::SelectAllNotes));
         let q = Chord::plain(Key::Q);
-        assert_eq!(keymap.resolve(q, Pane::Arranger), None);
+        assert_eq!(
+            keymap.resolve(q, Pane::Arranger),
+            Some(Action::QuantizeClip)
+        );
         assert_eq!(keymap.resolve(q, Pane::Clip), Some(Action::Quantize));
     }
 

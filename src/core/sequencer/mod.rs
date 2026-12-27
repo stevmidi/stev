@@ -79,9 +79,9 @@ pub(crate) use edit::{
     DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, EditResult,
     InsertCaptureEdit, InsertNotesEdit, InsertSilenceEdit, LandRideEdit, MoveClipEdit,
     MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit, NudgeNotesEdit, PassRefusal, PassStep,
-    PasteClipsEdit, PasteLead, QuantizeEventsEdit, RemoveTrackEdit, RenameTrackEdit,
-    ReplaceClipNotesEdit, ResizeClipEdit, RetimeClipEdit, RetimeRefusal, SequencerEdit,
-    SetKnobParamEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit, SetTempoMapEdit,
+    PasteClipsEdit, PasteLead, QuantizeClipEdit, QuantizeEventsEdit, RemoveTrackEdit,
+    RenameTrackEdit, ReplaceClipNotesEdit, ResizeClipEdit, RetimeClipEdit, RetimeRefusal,
+    SequencerEdit, SetKnobParamEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit, SetTempoMapEdit,
     SetTrackOutputEdit, SplitClipsEdit, StepOutput, TempoGesture, TransposeClipsEdit, UndoStep,
     ViewSnapshot, top_step,
 };

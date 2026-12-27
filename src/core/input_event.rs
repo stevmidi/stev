@@ -420,6 +420,13 @@ pub(crate) enum InputEvent {
         /// Signed: `±1` or `±12`.
         semitones: i32,
     },
+    /// `Q` in the Arranger: quantize the clip at the cursor, the marquee
+    /// riding along so a press over other clips is refused. Forwarded whole
+    /// to `SequencerCommand::QuantizeClip` (`070-quantization.md`).
+    QuantizeClip {
+        /// The marquee selection, if any.
+        time_bounds: Option<TimeSelectionRect>,
+    },
     /// Ableton/Bitwig-style "Insert Silence": insert `end - start` ticks of
     /// empty time at `start`, across all tracks. Marquee-only like every
     /// other `...InSelection` event — here because the operand is meaningless

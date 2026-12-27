@@ -56,7 +56,7 @@ pub(crate) use clip_edits::{
 pub(crate) use event_edits::{
     ClearControllerSpanEdit, CropClipEdit, DeleteSelectedEventsEdit, DragEventsVelocityEdit,
     DragNotesEdit, InsertCaptureEdit, InsertNotesEdit, MuteSelectedEventsEdit, NudgeNotesEdit,
-    QuantizeEventsEdit, ReplaceClipNotesEdit,
+    QuantizeClipEdit, QuantizeEventsEdit, ReplaceClipNotesEdit,
 };
 pub(crate) use marker_edit::SetMarkerEdit;
 pub(crate) use meter_edit::SetMeterEdit;
@@ -782,6 +782,7 @@ sequencer_edit_dispatch!(
     DragEventsVelocity(DragEventsVelocityEdit),
     MuteSelectedEvents(MuteSelectedEventsEdit),
     QuantizeEvents(QuantizeEventsEdit),
+    QuantizeClip(QuantizeClipEdit),
     CropClip(CropClipEdit),
     ClearControllerSpan(ClearControllerSpanEdit),
     InsertCapture(InsertCaptureEdit),
@@ -832,6 +833,7 @@ impl SequencerEdit {
             | SequencerEdit::DragEventsVelocity(_)
             | SequencerEdit::MuteSelectedEvents(_)
             | SequencerEdit::QuantizeEvents(_)
+            | SequencerEdit::QuantizeClip(_)
             | SequencerEdit::CropClip(_)
             | SequencerEdit::ClearControllerSpan(_)
             | SequencerEdit::InsertCapture(_)

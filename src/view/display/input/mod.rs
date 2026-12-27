@@ -1690,7 +1690,7 @@ impl Display {
                     end: rect.end,
                 })
             }
-            // Marquee-only, like `Q` below: the old selected-clip fallback
+            // Marquee-only, like `M` below: the old selected-clip fallback
             // (delete a clip just by clicking it) is gone, so with no time
             // selection the press is consumed and nothing is sent.
             InputEvent::Action(Action::DeleteSelection) => {
@@ -1764,6 +1764,15 @@ impl Display {
             InputEvent::Action(Action::MuteRange) => {
                 self.send_for_time_selection(|rect| InputEvent::MuteClipsInSelection { rect })
             }
+            // Quantize the clip at the cursor. The marquee rides along so a
+            // press over other clips is refused, never resolved to one of
+            // them. The clip view's `Q` is `Quantize`, in `input_handler.rs`.
+            InputEvent::Action(Action::QuantizeClip) => self
+                .input_event_tx
+                .send(InputEvent::QuantizeClip {
+                    time_bounds: self.gesture.time_selection,
+                })
+                .is_ok(),
             // Ableton/Bitwig-style "Insert Silence": same resolved-operand
             // shape as Delete/⌘E above, but with no single-clip fallback —
             // insert only makes sense with a real duration to move things

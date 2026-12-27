@@ -365,6 +365,10 @@ impl EventHandlers {
                 );
             }
 
+            SequencerCommand::QuantizeClip { time_bounds } => {
+                self.quantize_clip_workflow(sequencer, undo_record, *time_bounds);
+            }
+
             SequencerCommand::CropClip => {
                 self.record_edit(
                     sequencer,
@@ -2080,6 +2084,98 @@ mod tests {
         assert_eq!(pitch(&h), 60);
         run_command(&mut h, &mut record, SequencerCommand::Redo);
         assert_eq!(pitch(&h), 61);
+    }
+
+    /// `Q` in the arranger quantizes the whole lead clip as one undo step,
+    /// also with notes left selected in it, which stay selected; a marquee
+    /// over just that clip changes nothing about it.
+    #[test]
+    fn arranger_quantize_takes_the_whole_lead_clip() {
+        let (mut h, clip_id, note_id) = harness_with_clip();
+        let mut count = 0;
+        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
+            clip.add_event(Event::new(1060, 0, vec![0x90, 64, 100]));
+            clip.add_event(Event::new(1200, 0, vec![0x80, 64, 0]));
+            clip.sort_events_by_tick();
+            clip.restore_event_selection(&[note_id]);
+            count = clip.events().len();
+        });
+        let events = |h: &Harness| -> Vec<i32> {
+            let clip = h.sequencer.clip_on(0, clip_id).unwrap();
+            assert_eq!(clip.events().len(), count);
+            assert_eq!(clip.selected_event_ids(), [note_id]);
+            clip.events().iter().map(Event::tick).collect()
+        };
+        let before = events(&h);
+        let mut record = Record::new();
+        statuses(&h);
+
+        for time_bounds in [None, Some(rect(0, 1920, 0, 0))] {
+            run_command(
+                &mut h,
+                &mut record,
+                SequencerCommand::QuantizeClip { time_bounds },
+            );
+            assert_ne!(events(&h), before);
+            assert_eq!(statuses(&h), ["Quantized the clip at the cursor"]);
+            assert_eq!(record.len(), 1);
+            run_command(&mut h, &mut record, SequencerCommand::Undo);
+            assert_eq!(events(&h), before);
+            statuses(&h);
+        }
+    }
+
+    /// With no clip at the cursor, or a marquee holding another clip or not
+    /// holding this one, the press says why and records nothing.
+    #[test]
+    fn arranger_quantize_refuses_what_is_not_the_lead_clip() {
+        let (mut h, _, _) = harness_with_clip();
+        add_clip(&mut h.sequencer, 3840);
+        let quantize = |time_bounds| SequencerCommand::QuantizeClip { time_bounds };
+        let mut record = Record::new();
+        statuses(&h);
+
+        run_command(&mut h, &mut record, quantize(Some(rect(0, 5760, 0, 0))));
+        run_command(&mut h, &mut record, quantize(Some(rect(1920, 3840, 0, 0))));
+        h.sequencer.set_cursor_tick(1920);
+        h.handlers
+            .sync_clip_selection_to_cursor_workflow(&mut h.sequencer);
+        run_command(&mut h, &mut record, quantize(None));
+
+        assert!(record.is_empty());
+        assert_eq!(
+            statuses(&h),
+            [
+                "The marquee covers more than the clip at the cursor",
+                "The marquee isn't over the clip at the cursor",
+                "No clip at the cursor to quantize",
+            ]
+        );
+    }
+
+    /// The reason for the arranger's `Q`: a take just captured is the lead
+    /// clip, so the press right after the `/` quantizes it.
+    #[test]
+    fn arranger_quantize_takes_a_take_just_captured() {
+        let mut h = harness();
+        let mut record = Record::new();
+        h.sequencer.handle_midi_input(&[0x90, 60, 100], 0);
+        h.sequencer.handle_midi_input(&[0x80, 60, 0], 400);
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::Commit { frame: None },
+        );
+        assert_eq!(record.len(), 1);
+        statuses(&h);
+
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::QuantizeClip { time_bounds: None },
+        );
+        assert_eq!(record.len(), 2);
+        assert_eq!(statuses(&h), ["Quantized the clip at the cursor"]);
     }
 
     /// Stretching a sounding note keeps it sounding to its new end — no

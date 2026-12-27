@@ -117,7 +117,8 @@ impl EventHandlers {
             InputEvent::Action(Action::MuteNotes) => self.handle_mute(),
 
             // Quantize, clip view only: the selected notes, or the whole clip
-            // window with none selected — see `070-quantization.md`.
+            // window with none selected — see `070-quantization.md`. The
+            // arranger's `Q` is `QuantizeClip`, above in `Display`.
             InputEvent::Action(Action::Quantize) => {
                 self.send_sequencer(SequencerCommand::QuantizeEvents);
             }
@@ -518,6 +519,11 @@ impl EventHandlers {
                 self.send_sequencer(SequencerCommand::TransposeClips {
                     rect: *rect,
                     semitones: *semitones,
+                });
+            }
+            InputEvent::QuantizeClip { time_bounds } => {
+                self.send_sequencer(SequencerCommand::QuantizeClip {
+                    time_bounds: *time_bounds,
                 });
             }
             InputEvent::InsertSilenceInSelection { start, end } => {

@@ -39,16 +39,23 @@ impl Clip {
     ///   up to `QUANTIZE_LERP_FACTOR` at half a grid step, so tiny input
     ///   differences do not produce large output jumps.
     pub(crate) fn quantize(&mut self) {
-        let candidate_indices: Vec<usize> = if self.event_selection.is_empty() {
-            (0..self.events.len())
-                .filter(|&idx| {
-                    let event = &self.events[idx];
-                    event.event_type() == Some(EventType::NoteOn) && self.is_in_window(event.tick())
-                })
-                .collect()
+        if self.event_selection.is_empty() {
+            self.quantize_window();
         } else {
-            self.note_on_indices(self.event_selection.ids())
-        };
+            self.quantize_candidates(self.note_on_indices(self.event_selection.ids()));
+        }
+    }
+
+    /// [`quantize`](Self::quantize) over every `NoteOn` inside the region
+    /// window, whatever is selected. Bound to `Q` in the arranger
+    /// (`QuantizeClipEdit`).
+    pub(crate) fn quantize_window(&mut self) {
+        let candidate_indices = (0..self.events.len())
+            .filter(|&idx| {
+                let event = &self.events[idx];
+                event.event_type() == Some(EventType::NoteOn) && self.is_in_window(event.tick())
+            })
+            .collect();
         self.quantize_candidates(candidate_indices);
     }
 

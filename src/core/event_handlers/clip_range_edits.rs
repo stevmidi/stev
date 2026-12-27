@@ -16,7 +16,9 @@ use undo::Record;
 
 use crate::core::agent::span_label;
 use crate::core::input_event::{CLIP_CLIPBOARD_SENTINEL, TimeSelectionRect};
-use crate::core::sequencer::{DeleteInRangeEdit, PasteLead, TransposeClipsEdit, UndoStep};
+use crate::core::sequencer::{
+    DeleteInRangeEdit, PasteLead, QuantizeClipEdit, TransposeClipsEdit, UndoStep,
+};
 
 use super::*;
 
@@ -273,6 +275,41 @@ impl EventHandlers {
 
         self.send_clips_updated_ui_event(updated);
         self.send_clips_removed_ui_event(removed);
+    }
+
+    /// `Q` in the arranger (`SequencerCommand::QuantizeClip`): quantizes the
+    /// whole lead clip, a take just captured included. The marquee, the only
+    /// selection the arranger shows, must hold that clip and no other, or the
+    /// press would seem to take in everything highlighted. The footer says
+    /// what was quantized, or why nothing was (`070-quantization.md`).
+    pub(super) fn quantize_clip_workflow(
+        &self,
+        sequencer: &mut Sequencer,
+        undo_record: &mut Record<UndoStep>,
+        marquee: Option<TimeSelectionRect>,
+    ) {
+        let Some(lead) = sequencer.selected_clip_id() else {
+            self.send_status_ui_event("No clip at the cursor to quantize".to_owned());
+            return;
+        };
+        if let Some(rect) = marquee.filter(TimeSelectionRect::has_tick_range) {
+            let covered: Vec<Uuid> = sequencer.clip_ids_in(rect).map(|(_, id)| id).collect();
+            let refusal = if covered.iter().any(|&id| id != lead) {
+                Some("The marquee covers more than the clip at the cursor")
+            } else if covered.is_empty() {
+                Some("The marquee isn't over the clip at the cursor")
+            } else {
+                None
+            };
+            if let Some(refusal) = refusal {
+                self.send_status_ui_event(refusal.to_owned());
+                return;
+            }
+        }
+        let edit = QuantizeClipEdit::from_sequencer(sequencer);
+        if self.record_edit(sequencer, undo_record, edit) {
+            self.send_status_ui_event("Quantized the clip at the cursor".to_owned());
+        }
     }
 
     /// `⌥↑`/`⌥↓` over a marquee (`SequencerCommand::TransposeClips`): moves
