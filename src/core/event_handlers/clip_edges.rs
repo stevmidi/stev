@@ -10,11 +10,20 @@
 use undo::Record;
 
 use crate::core::sequencer::{
-    EdgeTarget, ResizeClipEdit, RetimeClipEdit, RetimeRefusal, SequencerEdit, UndoStep,
+    EdgeTarget, ResizeClipEdit, RetimeClipEdit, RetimeRefusal, SequencerEdit, UndoStep, top_step,
 };
 use crate::models::clip::{ClipBounds, ClipEdge, EventSpaceRetime};
 
 use super::*;
+
+/// `edit` as the next step of its drag, when the newest undo step is an
+/// earlier one ([`ResizeClipEdit::continuing`]).
+fn next_drag_step(undo_record: &Record<UndoStep>, edit: ResizeClipEdit) -> ResizeClipEdit {
+    match top_step(undo_record).map(UndoStep::sequencer_edit) {
+        Some(SequencerEdit::ResizeClip(previous)) => edit.continuing(previous),
+        _ => edit,
+    }
+}
 
 impl EventHandlers {
     /// One step of the arranger edge drag: trims the selected clip's `edge`
@@ -31,7 +40,8 @@ impl EventHandlers {
         tied: &[(usize, Uuid)],
     ) {
         if !tied.is_empty() {
-            let edit = ResizeClipEdit::for_tied_edges(sequencer, tied, edge, target_tick, drag_id);
+            let edit = ResizeClipEdit::for_tied_edges(sequencer, tied, edge, target_tick, drag_id)
+                .map(|edit| next_drag_step(undo_record, edit));
             self.record_edit(sequencer, undo_record, edit);
             return;
         }
@@ -154,8 +164,9 @@ impl EventHandlers {
         after: Option<ClipBounds>,
         drag_id: Option<u64>,
     ) {
-        let edit =
-            after.and_then(|after| ResizeClipEdit::for_clip(sequencer, clip_id, after, drag_id));
+        let edit = after
+            .and_then(|after| ResizeClipEdit::for_clip(sequencer, clip_id, after, drag_id))
+            .map(|edit| next_drag_step(undo_record, edit));
         self.record_edit(sequencer, undo_record, edit);
     }
 
@@ -166,7 +177,7 @@ impl EventHandlers {
     /// playhead for an edge edit, at the playhead moved with the notes for a
     /// retime of the only clip (`Sequencer::retime_clip_events`). The loop
     /// follows the clip when it lay exactly on it before the edit (`was`, its
-    /// span then), and a section's only clip always has it: its end can be
+    /// span then, `None` when a drag began with the loop elsewhere), and a section's only clip always has it: its end can be
     /// judged against the wrap while shaping it, before Enter sets the tempo
     /// (`740-tempo-sections.md` decisions 5 and 13). A loop switched off
     /// stays off, and a playhead left past the new loop end runs on. It is
@@ -177,10 +188,10 @@ impl EventHandlers {
         &self,
         sequencer: &mut Sequencer,
         clip: ClipMetadata,
-        was: (i32, i32),
+        was: Option<(i32, i32)>,
         retime: Option<EventSpaceRetime>,
     ) {
-        let looped = (sequencer.region_start(), sequencer.region_end()) == was;
+        let looped = was == Some((sequencer.region_start(), sequencer.region_end()));
         let span = sequencer
             .clip_on(clip.track_idx, clip.clip_id)
             .filter(|clip| looped || sequencer.is_alone_in_its_section(clip))
@@ -193,6 +204,13 @@ impl EventHandlers {
             self.send_transport(TransportCommand::SetRegion {
                 start: Some(start),
                 end: Some(end),
+            });
+        } else if retime.is_some() && sequencer.is_running() {
+            // A retime may have moved the playhead with the notes: the loop
+            // stays, and the clock is realigned onto it all the same (`150`).
+            self.send_transport(TransportCommand::SetRegion {
+                start: None,
+                end: None,
             });
         }
         let clip_id = clip.clip_id;
@@ -513,6 +531,65 @@ mod tests {
         h.region.1.store(bar * 4, Ordering::Relaxed);
         run(&mut h, &mut record, band_drag(ClipEdge::End, 1200));
         assert_eq!(loop_moves(&h), (vec![], false));
+    }
+
+    /// Regression (code review 2026-12-27): a drag passing over the loop's
+    /// bounds caught it, and neither the rest of the drag nor its undo left
+    /// the loop where it was.
+    #[test]
+    fn a_drag_over_the_loops_bounds_leaves_the_loop() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut h = playing_a_looped_clip();
+        add_clip(&mut h.sequencer, bar * 8);
+        h.region.1.store(1200, Ordering::Relaxed);
+        let mut record = Record::new();
+
+        for target_tick in [1500, 1200, 1100] {
+            run(
+                &mut h,
+                &mut record,
+                SequencerCommand::ResizeSelectedClipRegionEnd {
+                    target_tick,
+                    drag_id: 1,
+                    tied: Vec::new(),
+                },
+            );
+        }
+        assert_eq!(record.len(), 1, "one drag");
+        assert_eq!(window_length(&h), 1100);
+        run(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(loop_moves(&h), (vec![], false));
+        assert_eq!(h.region.1.load(Ordering::Relaxed), 1200);
+    }
+
+    /// Regression (code review 2026-12-27): undoing Enter while playing moves
+    /// the playhead with the notes; with the loop moved off the clip nothing
+    /// realigned the clock onto it.
+    #[test]
+    fn undoing_enter_while_playing_realigns_the_clock_with_the_loop_elsewhere() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut h = playing_a_looped_clip();
+        add_clip(&mut h.sequencer, bar * 8);
+        let mut record = Record::new();
+        run(&mut h, &mut record, band_drag(ClipEdge::End, 1700));
+        run(&mut h, &mut record, SequencerCommand::FitTempo);
+        assert_eq!(record.len(), 2, "fitted");
+        h.region.1.store(bar * 4, Ordering::Relaxed);
+        h.transport_commands.try_iter().for_each(drop);
+
+        run(&mut h, &mut record, SequencerCommand::Undo);
+
+        let sent: Vec<_> = h.transport_commands.try_iter().collect();
+        assert!(
+            matches!(
+                sent[..],
+                [TransportCommand::SetRegion {
+                    start: None,
+                    end: None
+                }]
+            ),
+            "one realign and nothing else"
+        );
     }
 
     /// While the project has one clip the loop follows a band drag wherever

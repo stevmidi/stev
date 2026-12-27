@@ -2,7 +2,7 @@
 
 **Status: complete (merged 2026-09-26).** The modal `PendingClip` view is gone: the stopped `/` commits a clip as an ordinary undoable edit; into a lead clip it opens a take session that inserts on Enter (`archive/290-framing-a-take.md`, 2026-10-13). `040-phrase-detection.md` holds the detection rules the stopped `/` uses. Adjusting the detected phrase ("Known gap") is solved by `archive/290`. Left open on purpose: the threads this spec scoped out (the metronome, fractional-bar loops, the Enter-while-playing phase glitch). The build history — the changes made to reach this spec, the phased plan, the gap-rule experiment and how the design was found — is in `archive/220-capture-without-pending-view-history.md`.
 
-**Tempo sections** (`740-tempo-sections.md`): everything this doc says of the project's only clip holds for the only clip in a tempo section, a project without section markers being one section: the stopped `/`'s exact window, the loop that follows it, exact `[`/`]`, Enter's fit and `⌥=`/`⌥-` all act on the clip's section and its tempo alone. A stopped take that would share its section starts one of its own (`740` decision 13), so it is always handled as a first clip unless another clip starts in its bar.
+**Tempo sections** (`740-tempo-sections.md`): everything this doc says of the project's only clip holds for the only clip in a tempo section, a project without section markers being one section: the stopped `/`'s exact window, the loop that follows it, exact `[`/`]`, Enter's fit and `⌥=`/`⌥-` all act on the clip's section and its tempo alone. A stopped take in a section with other clips is a later clip, looped all the same; Enter gives it a section of its own once it is trimmed off whole bars (`740` decision 13).
 
 ## Goal
 
@@ -88,14 +88,14 @@ Nothing is done to the transport (principle 2): the playhead, the loop region an
 | Edit | Clips in project | Stopped | Playing |
 |---|---|---|---|
 | stopped `/` | none yet | first clip, exact detected window; tempo untouched; loop over it, looping on | n/a |
-| stopped `/` | one or more | nearest whole bars, floored to the room, the end kept (auto-fit dropped; see Decisions) | n/a |
+| stopped `/` | one or more | nearest whole bars, floored to the room, the end kept (auto-fit dropped; see Decisions); loop over it, looping on | n/a |
 | `[` clip view | any | start to the clip cursor; end stays | the new window from the playhead at once |
 | `]` clip view | one | exact at the clip cursor; the loop follows | same; the loop follows, the playhead isn't moved |
-| `]` clip view | more than one | up to the bar line at or after the cursor | same; nothing moved (a playhead left past the end runs on) |
-| `[`/`]` arranger | any | trim at the arranger cursor; with one clip the loop follows | same; the playhead isn't moved |
+| `]` clip view | more than one | exact at the clip cursor; a loop exactly on the clip follows | same; the playhead isn't moved (one left past the end runs on) |
+| `[`/`]` arranger | any | trim at the arranger cursor; the loop follows with one clip, or when exactly on it | same; the playhead isn't moved |
 | edge drag | any | trim on the grid; one undo step per drag | same |
 | Enter | one | fit the tempo to the clip, once; the loop follows | same; the playhead moves with the notes, so the pass plays on in phase |
-| Enter | more than one | nothing | nothing |
+| Enter | more than one | a clip not whole bars long gets a tempo section of its own at the fitted tempo (`740` decision 13); the loop goes with it | same; the playhead moves with the notes |
 | ⌘Z on Enter | one | old length, tempo and note timing back | same; in phase |
 
 The stopped `/` into a lead clip opens a take session (`archive/290`), not an edit; its Enter is one undoable `InsertCaptureEdit` at the clip cursor, playing or stopped; nothing is sent to the transport.
@@ -113,7 +113,7 @@ Settled with the user (2026-09-26):
 - **The metronome is out of scope.** If it needs a change, it gets a separate fix.
 - **One bar of end headroom.** **Narrowest grid in the piano roll**; more grid options are future work. Snap-end-to-content is dropped.
 - **The start detection stays the scored rule.** F4's gap rule was checked on 15 real takes and did worse (6 of 15 started 3.6–9.6 beats late); the takes are pinned as `fixtures/captures/` (`the_detection_picks_every_fixture_start`). Details in the archive.
-- **The loop follows a clip's edges only while the project has one clip**, so the first clip's end can be judged against the wrap before Enter. With more clips the loop never follows.
+- **The loop follows a clip's edges** while the project has one clip, or (since 2026-12-27) when it lies exactly on the clip as the edit begins, so a take's end can be judged against the wrap before Enter. Anywhere else it stays.
 - **The clip view never zooms or scrolls on the user's behalf.** It frames the clip's whole reach when the clip is opened and holds that framing through edge edits; a tempo fit maps it onto the retimed notes, so they stay where they were on screen. The arranger is unchanged. What, if anything, the app should adjust automatically is decided later from use.
 - **Enter works while playing, in phase.** The playhead is retimed with the notes (2026-10-24; first it kept its tick and the pass played out of phase until the next wrap).
 - **Edits never move the transport**, except a loop on the edited clip and Enter's in-phase playhead. Any transport behaviour during edits is added only when the user asks for it.

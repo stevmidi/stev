@@ -419,8 +419,9 @@ pub(crate) enum EditResult {
     /// [`ClipResized`](Self::ClipResized) without a retime.
     ClipsResized {
         /// The clips at their new bounds, each with its arrangement span
-        /// before (`ClipResized`'s `was`).
-        clips: Vec<(ClipMetadata, (i32, i32))>,
+        /// before (`ClipResized`'s `was`) when the loop lay on it as the
+        /// gesture began.
+        clips: Vec<(ClipMetadata, Option<(i32, i32)>)>,
         /// The marquee after the edit when it follows the dragged edge
         /// (forward direction only: an undo's comes from the step's view).
         marquee: Option<TimeSelectionRect>,

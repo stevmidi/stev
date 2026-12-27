@@ -26,6 +26,28 @@ struct ClipResize {
     before: ClipBounds,
     /// Bounds after the (latest merged) edit, applied by `edit()`.
     after: ClipBounds,
+    /// Whether the loop lay exactly on the clip when the gesture began, and
+    /// so follows it: one a drag only passes over stays where it is.
+    looped: bool,
+}
+
+impl ClipResize {
+    /// The move of `clip_id` on `track_idx` from `before` to `after`.
+    fn new(
+        sequencer: &Sequencer,
+        track_idx: usize,
+        clip_id: Uuid,
+        before: ClipBounds,
+        after: ClipBounds,
+    ) -> Self {
+        ClipResize {
+            track_idx,
+            clip_id,
+            before,
+            after,
+            looped: (sequencer.region_start(), sequencer.region_end()) == before.span(),
+        }
+    }
 }
 
 /// Moves one clip, or several clips together, from their `before` to their
@@ -67,12 +89,13 @@ impl ResizeClipEdit {
         }
 
         Some(Self {
-            clips: vec![ClipResize {
-                track_idx: sequencer.selected_track_index()?,
+            clips: vec![ClipResize::new(
+                sequencer,
+                sequencer.selected_track_index()?,
                 clip_id,
                 before,
                 after,
-            }],
+            )],
             drag_id,
             marquee: None,
         })
@@ -92,12 +115,9 @@ impl ResizeClipEdit {
             .into_iter()
             .filter_map(|(track_idx, clip_id, after)| {
                 let before = sequencer.clip_on(track_idx, clip_id)?.bounds();
-                Some(ClipResize {
-                    track_idx,
-                    clip_id,
-                    before,
-                    after,
-                })
+                Some(ClipResize::new(
+                    sequencer, track_idx, clip_id, before, after,
+                ))
             })
             .collect();
         let marquee = clips
@@ -108,6 +128,18 @@ impl ResizeClipEdit {
             drag_id: Some(drag_id),
             marquee,
         })
+    }
+
+    /// This edit as the next step of the drag `previous` is a step of: whether
+    /// the loop follows was settled at its first. Itself for any other
+    /// `previous`.
+    pub(crate) fn continuing(mut self, previous: &Self) -> Self {
+        if self.same_gesture(previous) {
+            for (clip, earlier) in self.clips.iter_mut().zip(&previous.clips) {
+                clip.looped = earlier.looped;
+            }
+        }
+        self
     }
 
     /// Two steps merge iff they come from the same mouse drag on the same
@@ -164,7 +196,7 @@ impl ResizeClipEdit {
                     (clip.after, clip.before)
                 };
                 let moved = sequencer.set_clip_bounds(clip.track_idx, clip.clip_id, to)?;
-                Some((moved, from.span()))
+                Some((moved, clip.looped.then(|| from.span())))
             })
             .collect();
         if clips.is_empty() {

@@ -261,7 +261,7 @@ impl EventHandlers {
                 self.emit_markers(sequencer);
             }
             EditResult::ClipResized { clip, was, retime } => {
-                self.clip_resized_workflow(sequencer, clip, was, retime);
+                self.clip_resized_workflow(sequencer, clip, Some(was), retime);
             }
             EditResult::ClipsResized { clips, marquee } => {
                 for (clip, was) in clips {
