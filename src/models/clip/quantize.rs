@@ -409,6 +409,20 @@ mod tests {
         assert_eq!(after_tick, 31);
     }
 
+    /// On the grid, inside the tolerance, and just past it where the pull
+    /// still rounds to nothing (31, worked out above): no note would move.
+    #[test]
+    fn would_quantize_only_when_a_note_would_move() {
+        for (tick, moves) in [(0, false), (10, false), (31, false), (100, true)] {
+            let mut clip = clip_with_region(0, 1920);
+            clip.add_event(on(tick, 60));
+            clip.add_event(off(tick + 50, 60));
+            let notes = clip.quantize_targets(None);
+            assert_eq!(clip.would_quantize(&notes), moves, "note at {tick}");
+        }
+        assert!(!clip_with_region(0, 1920).would_quantize(&[]));
+    }
+
     #[test]
     fn quantize_anchors_grid_to_clip_origin_not_region_start() {
         // Region starts at 200 (off-beat). A note exactly on beat 1 (tick 960)
