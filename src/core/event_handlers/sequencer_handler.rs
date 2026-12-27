@@ -777,7 +777,7 @@ impl EventHandlers {
             }
 
             SequencerCommand::FitTempo => {
-                self.fit_first_clip_tempo_workflow(sequencer, undo_record);
+                self.fit_tempo_workflow(sequencer, undo_record);
             }
         }
     }

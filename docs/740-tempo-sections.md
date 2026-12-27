@@ -27,7 +27,7 @@ What the design leans on:
 5. **A section's only clip is its tempo reference.** Everything `220` says of the project's only clip holds for the only clip in a section:
    - a stopped `/` into an empty section keeps the take's exact window, no whole-bar rounding, the loop goes over it and looping turns on;
    - while it is the section's only clip, the loop follows its edges, and `[`/`]` are exact;
-   - **Enter fits that section's tempo** to it (`RetimeClipEdit::fit_sole_clip` → per section), with the octave correction and the 20–300 BPM refusal as today; other sections keep theirs;
+   - **Enter fits that section's tempo** to it (`RetimeClipEdit::fit_tempo`), with the octave correction and the 20–300 BPM refusal as today; other sections keep theirs;
    - `⌥=`/`⌥-` on it move that section's tempo with it, keeping its sound.
 
    Once a second clip is in the section, the ordinary rules apply there, as in a project today, and Enter gives a clip shaped there a section of its own (decision 13). The loop rule applies to every section with one clip, a one-clip intro of a finished song included (accepted 2026-12-25: such a clip is mostly trimmed right after its first take anyway). The clip doesn't set the tempo by itself: Enter does, as today.

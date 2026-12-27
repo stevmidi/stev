@@ -6,6 +6,7 @@
 //! markers the project is one section, so these are the old rules exactly.
 
 use crate::models::clip::Clip;
+use crate::models::tempo_map::TempoMap;
 
 use super::Sequencer;
 
@@ -18,8 +19,8 @@ pub(crate) struct OwnSection {
     /// The bar line it ends on, when another clip follows in the section it
     /// is taken from.
     pub(crate) next: Option<i32>,
-    /// The section markers to place for it, in tick order.
-    pub(crate) markers: Vec<i32>,
+    /// The tempo map with its markers placed, every tempo as it was.
+    pub(crate) map: TempoMap,
 }
 
 impl Sequencer {
@@ -51,7 +52,7 @@ impl Sequencer {
     }
 
     /// The section markers that give `clip`, which shares its section, one of
-    /// its own, for Enter to fit (`740-tempo-sections.md` decision 13): one
+    /// its own, placed on a copy of the tempo map, for Enter to fit (`740-tempo-sections.md` decision 13): one
     /// on the bar line at or before its start (none on bar 1, nor where the
     /// section starts there already), and one on the bar line at or before
     /// the next clip to start in the section, on any track, which keeps the
@@ -83,15 +84,15 @@ impl Sequencer {
             .filter(|&other| other > start)
             .min()
             .map(|next| meter.bar_line_at_or_before(next));
-        let markers = [Some(bar), next]
-            .into_iter()
-            .flatten()
-            .filter(|&tick| tick > 0 && !self.tempo_map().has_change_at(tick))
-            .collect();
+        let mut map = self.tempo_map().clone();
+        map.add_change(bar);
+        if let Some(next) = next {
+            map.add_change(next);
+        }
         Some(OwnSection {
             start: bar,
             next,
-            markers,
+            map,
         })
     }
 
@@ -130,13 +131,14 @@ mod tests {
         assert!(!sequencer.is_section_empty(4 * BAR));
     }
 
-    /// The markers a clip of a bar at `start` on track 0 would get.
+    /// The section markers there would be with one for a clip of a bar at
+    /// `start` on track 0.
     fn markers_for(sequencer: &mut Sequencer, start: i32) -> Option<Vec<i32>> {
         let clip = clip_at(start, BAR);
         assert!(sequencer.tracks_mut()[0].add_clip(&clip));
         let own = sequencer.own_section(&clip);
         sequencer.tracks_mut()[0].remove_clip_by_id(clip.id());
-        own.map(|own| own.markers)
+        own.map(|own| own.map.changes().iter().map(|change| change.tick).collect())
     }
 
     /// A clip after every other one gets one marker on its bar; between
@@ -156,7 +158,10 @@ mod tests {
         );
         assert_eq!(markers_for(&mut sequencer, 10 * BAR + 200), None);
         set_sections(&mut sequencer, &[(4 * BAR, 600_000)]);
-        assert_eq!(markers_for(&mut sequencer, 4 * BAR), Some(vec![10 * BAR]));
+        assert_eq!(
+            markers_for(&mut sequencer, 4 * BAR),
+            Some(vec![4 * BAR, 10 * BAR])
+        );
     }
 
     /// A clip on another track that runs over the bar line shares it: a

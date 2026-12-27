@@ -103,7 +103,7 @@ impl EventHandlers {
     /// Refused in the footer when the fitted tempo is outside the app's range
     /// (issue #42), the clip would run past the next section marker, or it
     /// can't have a section of its own.
-    pub(super) fn fit_first_clip_tempo_workflow(
+    pub(super) fn fit_tempo_workflow(
         &self,
         sequencer: &mut Sequencer,
         undo_record: &mut Record<UndoStep>,
@@ -180,13 +180,12 @@ impl EventHandlers {
         was: (i32, i32),
         retime: Option<EventSpaceRetime>,
     ) {
-        let sole = sequencer.sole_clip_span(clip.start_tick);
         let looped = (sequencer.region_start(), sequencer.region_end()) == was;
         let span = sequencer
             .clip_on(clip.track_idx, clip.clip_id)
-            .filter(|_| looped)
+            .filter(|clip| looped || sequencer.is_alone_in_its_section(clip))
             .map(|clip| clip.bounds().span());
-        if let Some((start, end)) = sole.or(span) {
+        if let Some((start, end)) = span {
             // The region is written here as well as by the command, so the
             // next step of a drag, which may be handled before it, finds the
             // loop on the clip.

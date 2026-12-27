@@ -214,9 +214,8 @@ impl EventHandlers {
                 self.send_sequencer(SequencerCommand::SetClipEdgeToCursor(ClipEdge::End));
             }
 
-            // Bare `Enter` fits the tempo to the project's only clip, in the
-            // arranger and the clip view (`FitTempo`, a no-op once the tempo
-            // is set). The overlays (settings modal, dialogs, text fields) consume it upstream,
+            // Bare `Enter` fits the tempo to a clip trimmed off whole bars, in
+            // the arranger and the clip view (`FitTempo`). The overlays (settings modal, dialogs, text fields) consume it upstream,
             // and `Shift+Enter` stays unbound.
             InputEvent::KeyPressed {
                 key: Key::Enter,

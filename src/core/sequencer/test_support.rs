@@ -143,13 +143,8 @@ pub(crate) fn set_sections(sequencer: &mut Sequencer, sections: &[(i32, i32)]) {
 
 /// `sequencer`'s tempo section markers, as `(tick, tempo_us)`.
 pub(crate) fn sections(sequencer: &Sequencer) -> Vec<(i32, i32)> {
-    sections_of(sequencer.tempo_map())
-}
-
-/// `map`'s section markers, as `(tick, tempo_us)`.
-pub(crate) fn sections_of(map: &TempoMap) -> Vec<(i32, i32)> {
-    map.changes()
-        .iter()
+    let changes = sequencer.tempo_map().changes().iter();
+    changes
         .map(|change| (change.tick, change.tempo_us))
         .collect()
 }

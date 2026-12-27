@@ -158,13 +158,13 @@ impl ResizeClipEdit {
             .clips
             .iter()
             .filter_map(|clip| {
-                let bounds = if forward { clip.after } else { clip.before };
-                let was = sequencer
-                    .clip_on(clip.track_idx, clip.clip_id)?
-                    .bounds()
-                    .span();
-                let moved = sequencer.set_clip_bounds(clip.track_idx, clip.clip_id, bounds)?;
-                Some((moved, was))
+                let (from, to) = if forward {
+                    (clip.before, clip.after)
+                } else {
+                    (clip.after, clip.before)
+                };
+                let moved = sequencer.set_clip_bounds(clip.track_idx, clip.clip_id, to)?;
+                Some((moved, from.span()))
             })
             .collect();
         if clips.is_empty() {

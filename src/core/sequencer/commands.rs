@@ -603,8 +603,9 @@ pub(crate) enum SequencerCommand {
         tick: i32,
     },
     /// Enter in the arranger or the clip view: fit the tempo to the
-    /// project's only clip (`RetimeClipEdit`); a no-op with more than one
-    /// clip, or when it's already whole bars. `220-capture-without-pending-view.md`.
+    /// section's only clip, or give the lead clip of several a section of its
+    /// own at the fitted tempo (`RetimeClipEdit::fit_tempo`,
+    /// `740-tempo-sections.md` decision 13); a no-op on whole bars.
     FitTempo,
     /// `[`/`]`: move a clip edge to the cursor, undoably (`ResizeClipEdit`).
     /// In the arranger an arrangement trim at the arranger cursor, on the
