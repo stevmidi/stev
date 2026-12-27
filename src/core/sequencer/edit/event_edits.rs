@@ -977,15 +977,44 @@ clip_events_edit!(
     mutate(self, clip) = clip.toggle_muted_for_selected_events()
 );
 
-// `Q`: the selected notes, or the whole clip window with none selected
-// (`Clip::quantize`, `070-quantization.md`) — so it accepts an empty
-// selection.
-clip_events_edit!(
-    QuantizeEventsEdit;
-    constructor = from_selected_clip;
-    post_selection = keep;
-    mutate(self, clip) = clip.quantize()
-);
+/// The clip view's `Q`: the selected notes; with none selected, the notes
+/// starting in the piano roll's time selection; without one either, the whole
+/// clip window (`070-quantization.md`). Hand-rolled for the span, which the
+/// macro's fields can't express. The selection is kept.
+pub(crate) struct QuantizeEventsEdit {
+    /// The target clip, its selection, and the snapshot.
+    state: ClipEventsEditState,
+    /// The time selection `[start, end)` in event ticks, `None` when notes
+    /// are selected: they win.
+    span: Option<(i32, i32)>,
+}
+
+impl QuantizeEventsEdit {
+    /// `None` when no clip is selected.
+    pub(crate) fn from_sequencer(sequencer: &Sequencer, span: Option<(i32, i32)>) -> Option<Self> {
+        let state = ClipEventsEditState::from_selected_clip(sequencer)?;
+        let span = span.filter(|_| state.selected_event_ids.is_empty());
+        Some(Self { state, span })
+    }
+
+    /// Quantizes, reporting the selection unchanged.
+    pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        let span = self.span;
+        let selection = self.state.selected_event_ids.clone();
+        self.state.edit_with(sequencer, |clip| {
+            match span {
+                Some((start, end)) => clip.quantize_span(start, end),
+                None => clip.quantize(),
+            }
+            selection
+        })
+    }
+
+    /// Puts the notes back where they were.
+    pub(super) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        self.state.undo(sequencer)
+    }
+}
 
 // `Q` in the arranger: the whole clip window, whatever is selected in the
 // clip (an undo there can leave notes selected), the selection kept.
@@ -1151,7 +1180,7 @@ mod tests {
         // `quantize.rs`).
         let (mut sequencer, note_60_id, note_64_id) = sequencer_with_two_notes_at(100);
 
-        let mut edit = QuantizeEventsEdit::from_sequencer(&sequencer).unwrap();
+        let mut edit = QuantizeEventsEdit::from_sequencer(&sequencer, None).unwrap();
         let EditResult::EventsModified {
             selected_event_ids, ..
         } = edit.edit(&mut sequencer)
@@ -1177,7 +1206,7 @@ mod tests {
             .unwrap()
             .clear_event_selection();
 
-        let mut edit = QuantizeEventsEdit::from_sequencer(&sequencer).unwrap();
+        let mut edit = QuantizeEventsEdit::from_sequencer(&sequencer, None).unwrap();
         let EditResult::EventsModified {
             selected_event_ids, ..
         } = edit.edit(&mut sequencer)

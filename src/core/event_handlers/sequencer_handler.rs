@@ -357,11 +357,20 @@ impl EventHandlers {
                 );
             }
 
-            SequencerCommand::QuantizeEvents => {
+            SequencerCommand::QuantizeEvents { span } => {
+                // With only a time selection, and no note in it, there is
+                // nothing to quantize: never the whole clip instead.
+                if let (Some((start, end)), Some(clip)) = (*span, sequencer.selected_clip())
+                    && clip.selected_event_ids().is_empty()
+                    && !clip.has_note_starting_in(start, end)
+                {
+                    self.send_status_ui_event("No notes in the time selection".to_owned());
+                    return;
+                }
                 self.record_edit(
                     sequencer,
                     undo_record,
-                    QuantizeEventsEdit::from_sequencer(sequencer),
+                    QuantizeEventsEdit::from_sequencer(sequencer, *span),
                 );
             }
 
@@ -2084,6 +2093,43 @@ mod tests {
         assert_eq!(pitch(&h), 60);
         run_command(&mut h, &mut record, SequencerCommand::Redo);
         assert_eq!(pitch(&h), 61);
+    }
+
+    /// The clip view's `Q` with a time selection: selected notes win over
+    /// it; with none selected it takes the notes starting in it, redo too;
+    /// with no note in it the press says so and records nothing.
+    #[test]
+    fn quantize_takes_the_time_selection_only_with_no_note_selected() {
+        let (mut h, clip_id, note_id) = harness_with_clip();
+        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
+            clip.add_event(note_on(1060));
+            clip.add_event(note_off(1200));
+            clip.sort_events_by_tick();
+            clip.restore_event_selection(&[note_id]);
+        });
+        let before = note_ons(&h, clip_id);
+        let quantize = |span| SequencerCommand::QuantizeEvents { span };
+        let mut record = Record::new();
+
+        run_command(&mut h, &mut record, quantize(Some((960, 1920))));
+        assert_eq!(note_ons(&h, clip_id)[1], before[1], "not selected");
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+
+        h.sequencer.clear_event_selection();
+        run_command(&mut h, &mut record, quantize(Some((960, 1920))));
+        let after = note_ons(&h, clip_id);
+        assert_eq!(after[0], before[0], "outside the time selection");
+        assert_ne!(after[1], before[1]);
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(note_ons(&h, clip_id), before);
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        assert_eq!(note_ons(&h, clip_id), after);
+
+        statuses(&h);
+        run_command(&mut h, &mut record, quantize(Some((1440, 1920))));
+        assert_eq!(note_ons(&h, clip_id), after);
+        assert_eq!(record.len(), 1);
+        assert_eq!(statuses(&h), ["No notes in the time selection"]);
     }
 
     /// `Q` in the arranger quantizes the whole lead clip as one undo step,

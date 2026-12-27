@@ -420,6 +420,13 @@ pub(crate) enum InputEvent {
         /// Signed: `±1` or `±12`.
         semitones: i32,
     },
+    /// `Q` in the clip view, the piano roll's time selection riding along
+    /// (`gesture.duplicate_span`): it counts only with no note selected.
+    /// Forwarded whole to `SequencerCommand::QuantizeEvents`.
+    QuantizeEvents {
+        /// The time selection `(start, end)` in event ticks, if any.
+        span: Option<(i32, i32)>,
+    },
     /// `Q` in the Arranger: quantize the clip at the cursor, the marquee
     /// riding along so a press over other clips is refused. Forwarded whole
     /// to `SequencerCommand::QuantizeClip` (`070-quantization.md`).

@@ -50,13 +50,31 @@ impl Clip {
     /// window, whatever is selected. Bound to `Q` in the arranger
     /// (`QuantizeClipEdit`).
     pub(crate) fn quantize_window(&mut self) {
-        let candidate_indices = (0..self.events.len())
-            .filter(|&idx| {
-                let event = &self.events[idx];
-                event.event_type() == Some(EventType::NoteOn) && self.is_in_window(event.tick())
+        self.quantize_span(self.region.start(), self.region.end());
+    }
+
+    /// [`quantize`](Self::quantize) over every `NoteOn` starting in
+    /// `[start, end)`, whatever its pitch and whatever is selected, hidden
+    /// notes too: `Q` over the piano roll's time selection.
+    pub(crate) fn quantize_span(&mut self, start: i32, end: i32) {
+        self.quantize_candidates(self.note_ons_starting_in(start, end).collect());
+    }
+
+    /// Whether a note starts in `[start, end)`.
+    pub(crate) fn has_note_starting_in(&self, start: i32, end: i32) -> bool {
+        self.note_ons_starting_in(start, end).next().is_some()
+    }
+
+    /// Indices of the `NoteOn`s in `[start, end)`.
+    fn note_ons_starting_in(&self, start: i32, end: i32) -> impl Iterator<Item = usize> + '_ {
+        self.events
+            .iter()
+            .enumerate()
+            .filter(move |(_, event)| {
+                event.event_type() == Some(EventType::NoteOn)
+                    && (start..end).contains(&event.tick())
             })
-            .collect();
-        self.quantize_candidates(candidate_indices);
+            .map(|(idx, _)| idx)
     }
 
     /// The vote and the pull of [`quantize`](Self::quantize), over the
@@ -447,6 +465,31 @@ mod tests {
         clip.quantize_window();
 
         assert_eq!(note_on_ticks(&clip), vec![129, bar + 100]);
+    }
+
+    #[test]
+    fn quantize_span_takes_every_note_starting_in_it() {
+        // Two pitches start in the span; the note starting on its end and
+        // the one held into it from before stay put.
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut clip = clip_with_region(0, bar * 3);
+        clip.add_event(on(100, 60));
+        clip.add_event(off(bar + 50, 60));
+        clip.add_event(on(bar + 100, 40));
+        clip.add_event(off(bar + 200, 40));
+        clip.add_event(on(bar + 100, 80));
+        clip.add_event(off(bar + 200, 80));
+        clip.add_event(on(bar * 2 + 100, 62));
+        clip.add_event(off(bar * 2 + 200, 62));
+
+        clip.quantize_span(bar, bar * 2 + 100);
+
+        assert_eq!(
+            note_on_ticks(&clip),
+            vec![100, bar + 129, bar + 129, bar * 2 + 100]
+        );
+        assert!(clip.has_note_starting_in(100, 101));
+        assert!(!clip.has_note_starting_in(101, bar));
     }
 
     // --- detect_and_store_swing ---

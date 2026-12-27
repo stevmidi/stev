@@ -116,13 +116,6 @@ impl EventHandlers {
 
             InputEvent::Action(Action::MuteNotes) => self.handle_mute(),
 
-            // Quantize, clip view only: the selected notes, or the whole clip
-            // window with none selected — see `070-quantization.md`. The
-            // arranger's `Q` is `QuantizeClip`, above in `Display`.
-            InputEvent::Action(Action::Quantize) => {
-                self.send_sequencer(SequencerCommand::QuantizeEvents);
-            }
-
             // Crop the open clip to its window, whatever is selected; the
             // arranger's `⌘J` (`Merge`) is view-local, on the marquee.
             InputEvent::Action(Action::CropClip) => {
@@ -520,6 +513,9 @@ impl EventHandlers {
                     rect: *rect,
                     semitones: *semitones,
                 });
+            }
+            InputEvent::QuantizeEvents { span } => {
+                self.send_sequencer(SequencerCommand::QuantizeEvents { span: *span });
             }
             InputEvent::QuantizeClip { time_bounds } => {
                 self.send_sequencer(SequencerCommand::QuantizeClip {

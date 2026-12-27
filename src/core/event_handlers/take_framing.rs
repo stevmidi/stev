@@ -434,7 +434,11 @@ mod tests {
             SequencerCommand::Commit { frame: None },
         );
 
-        run_command(&mut h, &mut record, SequencerCommand::QuantizeEvents);
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::QuantizeEvents { span: None },
+        );
         run_command(&mut h, &mut record, SequencerCommand::CropClip);
         run_command(
             &mut h,

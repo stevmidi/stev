@@ -1766,11 +1766,19 @@ impl Display {
             }
             // Quantize the clip at the cursor. The marquee rides along so a
             // press over other clips is refused, never resolved to one of
-            // them. The clip view's `Q` is `Quantize`, in `input_handler.rs`.
+            // them. The clip view's `Q` is `Quantize`, below.
             InputEvent::Action(Action::QuantizeClip) => self
                 .input_event_tx
                 .send(InputEvent::QuantizeClip {
                     time_bounds: self.gesture.time_selection,
+                })
+                .is_ok(),
+            // Quantize in the clip view: the selected notes, else the time
+            // selection the view owns, else the whole clip.
+            InputEvent::Action(Action::Quantize) => self
+                .input_event_tx
+                .send(InputEvent::QuantizeEvents {
+                    span: self.gesture.duplicate_span,
                 })
                 .is_ok(),
             // Ableton/Bitwig-style "Insert Silence": same resolved-operand

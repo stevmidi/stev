@@ -363,7 +363,7 @@ const CASES: &[Case] = &[
     Case {
         name: "QuantizeEvents (clip)",
         setup: select_all,
-        command: |_| SequencerCommand::QuantizeEvents,
+        command: |_| SequencerCommand::QuantizeEvents { span: None },
     },
     Case {
         name: "QuantizeClip",

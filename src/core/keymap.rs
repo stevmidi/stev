@@ -133,7 +133,8 @@ pub(crate) enum Action {
     DeleteNotes,
     /// Mute the selected notes (clip view).
     MuteNotes,
-    /// Quantize the selected notes, or every note with none selected.
+    /// Quantize the selected notes, else those in the time selection, else
+    /// every note (clip view).
     Quantize,
     /// Crop the clip to its window, dropping what it hides (clip view).
     CropClip,
@@ -885,7 +886,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::Quantize,
         "clip.quantize",
-        "Quantize (all if none selected)",
+        "Quantize (selected, marqueed or all)",
         CLIP,
         Scope::Clip,
         &[Chord::plain(Key::Q)],

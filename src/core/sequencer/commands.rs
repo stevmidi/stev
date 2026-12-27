@@ -305,10 +305,15 @@ pub(crate) enum SequencerCommand {
     /// `Clip` with notes selected; the only other `M` binding is the
     /// Arranger's marquee mute.
     MuteSelectedEvents,
-    /// Quantize the selected events, or the whole clip window with none
-    /// selected (`QuantizeEventsEdit`, undoable — see
-    /// `070-quantization.md`). Bound to `Q` in `Clip`.
-    QuantizeEvents,
+    /// Quantize the selected events; with none selected, the notes starting
+    /// in `span`; without one either, the whole clip window
+    /// (`QuantizeEventsEdit`, undoable — see `070-quantization.md`). A span
+    /// with no note in it is refused with a footer line. Bound to `Q` in
+    /// `Clip`.
+    QuantizeEvents {
+        /// The piano roll's time selection `(start, end)`, if any.
+        span: Option<(i32, i32)>,
+    },
     /// Quantize every note in the lead clip's window, whatever is selected in
     /// it (`QuantizeClipEdit`, undoable). Refused with a footer line when
     /// there is no lead clip, or when a marquee with a tick range holds
