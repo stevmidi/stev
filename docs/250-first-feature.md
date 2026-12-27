@@ -154,7 +154,7 @@ Before taking a new key, check that `010` doesn't already use it, including in t
 
 ### 7. Done means the gate is clean
 
-Run the build gate from `AGENTS.md` (`cargo check`, `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test`, `cargo doc --no-deps --document-private-items`) with zero warnings. The clippy run includes `missing_docs_in_private_items`, so every new item, field and variant needs a doc comment. Then try the feature in the app yourself: no test covers how it feels. Once it works, run `/simplify` over the branch's diff (`080` § Agentic Editing), run the gate again, and retest if the pass changed anything.
+Run the build gate from `AGENTS.md` (`cargo check`, `cargo check --release`, `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test`, `cargo doc --no-deps --document-private-items`) with zero warnings. The clippy run includes `missing_docs_in_private_items`, so every new item, field and variant needs a doc comment. Then try the feature in the app yourself: no test covers how it feels. Once it works, run `/simplify` over the branch's diff (`080` § Agentic Editing), run the gate again, and retest if the pass changed anything.
 
 ## Checklist
 

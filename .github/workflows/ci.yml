@@ -66,6 +66,11 @@ jobs:
       - name: cargo check
         run: cargo check --all-targets
 
+      # Code only a debug build uses is dead in the app that ships, and only
+      # a release check warns about it.
+      - name: cargo check --release
+        run: cargo check --release
+
       - name: cargo clippy
         run: cargo clippy --all-targets
 

@@ -511,7 +511,9 @@ impl Sequencer {
     // --- Project accessors ---
     /// The live tempo in µs per quarter note: the section at the cursor while
     /// stopped, under the playhead while running
-    /// ([`publish_tempo`](Self::publish_tempo)).
+    /// ([`publish_tempo`](Self::publish_tempo)). Only the tests and the debug
+    /// build's capture fixtures read it here.
+    #[cfg(any(test, debug_assertions))]
     pub(crate) fn tempo_us(&self) -> i32 {
         self.tempo.load(Ordering::Relaxed)
     }

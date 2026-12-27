@@ -91,6 +91,7 @@ The full gate, all of which must come back clean before a change is done:
 ```bash
 cargo fmt --check
 cargo check --all-targets
+cargo check --release                         # 0 warnings
 cargo clippy --all-targets                    # 0 warnings
 cargo test
 cargo doc --no-deps --document-private-items  # 0 warnings
@@ -103,6 +104,10 @@ scripts/macos/bundle.sh [--version x.y.z]
 ```
 
 builds `target/macos/Stev.app` and `target/macos/Stev-x.y.z-macos-universal.zip` (`archive/330-macos-app.md` § 1): a release build for `x86_64-apple-darwin` and `aarch64-apple-darwin` (added with `rustup target add`, not in `rust-toolchain.toml`, so the CI gate doesn't download them), both at `MACOSX_DEPLOYMENT_TARGET=11.0`, joined with `lipo`. The bundle gets `Info.plist` from `assets/macos/Info.plist.in` with `Cargo.toml`'s version (it declares the `.stev` type, `com.stevmidi.stev.project`, with Stev as its owner), `Stev.icns`, and the licences (Stev's, `THIRD-PARTY-NOTICES.md`, Plex's OFL, the VST logo's) in `Contents/Resources/`. It is ad-hoc signed (`codesign --sign -`), which Apple Silicon needs to run it at all, then checked (`lipo -archs`, `codesign --verify --deep --strict`, `plutil -lint`) and zipped with `ditto`. `--version` must match `Cargo.toml`, or the script stops before building. The icon is `assets/macos/Stev.icns`, built by hand with `scripts/macos/make-icon.sh` from `assets/macos/icon.svg` (the website's robin on a macOS rounded tile) and committed, so a bundle build needs only Xcode's command-line tools. The window passes eframe an empty icon (`IconData::default()` in `native_options`), because eframe otherwise sets egui's own icon at runtime, and that replaces `Stev.icns` in the Dock.
+
+`cargo check --release` is in the gate because the other steps are all debug
+builds: code only a `#[cfg(debug_assertions)]` item or a `debug!` uses is dead
+in the app that ships, and nothing else warns about it.
 
 `cargo doc` is in the gate because rustdoc is the only checker for intra-doc
 links — a renamed method leaves `[`old_name`]` pointing at nothing and nothing

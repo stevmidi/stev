@@ -71,9 +71,9 @@ The rules a pull request is checked against, in short:
   would notice gets a line in [`CHANGELOG.md`](CHANGELOG.md) under
   `[Unreleased]`.
 - **The build gate passes with zero warnings**: `cargo check`,
-  `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test` and
-  `cargo doc --no-deps --document-private-items`. CI runs the same gate on
-  macOS. The toolchain is pinned in `rust-toolchain.toml`.
+  `cargo check --release`, `cargo clippy --all-targets`, `cargo fmt --check`,
+  `cargo test` and `cargo doc --no-deps --document-private-items`. CI runs the
+  same gate on macOS. The toolchain is pinned in `rust-toolchain.toml`.
 - **Try it in the app.** Tests can't tell you how a change feels to play.
 
 Coding agents are fine to use; much of Stev was written with one. Point the
