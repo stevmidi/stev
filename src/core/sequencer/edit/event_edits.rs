@@ -985,6 +985,26 @@ clip_events_edit!(
     mutate(self, clip) = clip.toggle_muted_for_selected_events()
 );
 
+/// Why a `Q` has nothing to quantize, in the clip view (`QuantizeEventsEdit`)
+/// or the arranger (`QuantizeRangeEdit`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuantizeRefusal {
+    /// There is no note to quantize.
+    NoNotes,
+    /// There are notes, and none of them would move.
+    OnGrid,
+}
+
+impl QuantizeRefusal {
+    /// The footer message, `place` naming where the notes were looked for.
+    pub(crate) fn message(self, place: &str) -> String {
+        match self {
+            Self::NoNotes => format!("No notes in the {place}"),
+            Self::OnGrid => "Already on the grid".to_owned(),
+        }
+    }
+}
+
 /// The clip view's `Q`: the selected notes, else the piano roll's time
 /// selection, else the whole clip window (`Clip::quantize_targets`,
 /// `070-quantization.md`). Hand-rolled for the span, which the
@@ -997,10 +1017,21 @@ pub(crate) struct QuantizeEventsEdit {
 }
 
 impl QuantizeEventsEdit {
-    /// `None` when no clip is selected.
-    pub(crate) fn from_sequencer(sequencer: &Sequencer, span: Option<(i32, i32)>) -> Option<Self> {
+    /// `None` when no clip is selected, a refusal when no note would move.
+    pub(crate) fn from_sequencer(
+        sequencer: &Sequencer,
+        span: Option<(i32, i32)>,
+    ) -> Option<Result<Self, QuantizeRefusal>> {
         let state = ClipEventsEditState::from_selected_clip(sequencer)?;
-        Some(Self { state, span })
+        let clip = sequencer.selected_clip()?;
+        let notes = clip.quantize_targets(span);
+        Some(if notes.is_empty() {
+            Err(QuantizeRefusal::NoNotes)
+        } else if clip.would_quantize(&notes) {
+            Ok(Self { state, span })
+        } else {
+            Err(QuantizeRefusal::OnGrid)
+        })
     }
 
     /// Quantizes, reporting the selection unchanged.
@@ -1173,7 +1204,9 @@ mod tests {
         // `quantize.rs`).
         let (mut sequencer, note_60_id, note_64_id) = sequencer_with_two_notes_at(100);
 
-        let mut edit = QuantizeEventsEdit::from_sequencer(&sequencer, None).unwrap();
+        let mut edit = QuantizeEventsEdit::from_sequencer(&sequencer, None)
+            .unwrap()
+            .unwrap();
         let EditResult::EventsModified {
             selected_event_ids, ..
         } = edit.edit(&mut sequencer)
@@ -1199,7 +1232,9 @@ mod tests {
             .unwrap()
             .clear_event_selection();
 
-        let mut edit = QuantizeEventsEdit::from_sequencer(&sequencer, None).unwrap();
+        let mut edit = QuantizeEventsEdit::from_sequencer(&sequencer, None)
+            .unwrap()
+            .unwrap();
         let EditResult::EventsModified {
             selected_event_ids, ..
         } = edit.edit(&mut sequencer)

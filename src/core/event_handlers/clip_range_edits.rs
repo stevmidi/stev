@@ -17,7 +17,7 @@ use undo::Record;
 use crate::core::agent::span_label;
 use crate::core::input_event::{CLIP_CLIPBOARD_SENTINEL, TimeSelectionRect};
 use crate::core::sequencer::{
-    CropClipEdit, DeleteInRangeEdit, PasteClipsEdit, PasteLead, QuantizeRangeEdit, QuantizeRefusal,
+    CropClipEdit, DeleteInRangeEdit, PasteClipsEdit, PasteLead, QuantizeRangeEdit,
     TransposeClipsEdit, UndoStep,
 };
 
@@ -318,24 +318,19 @@ impl EventHandlers {
         let edit = match QuantizeRangeEdit::from_rect(sequencer, rect) {
             Ok(edit) => edit,
             Err(refusal) => {
-                let message = match refusal {
-                    QuantizeRefusal::OnGrid => "Already on the grid",
-                    QuantizeRefusal::NoNotes if marquee.is_some() => "No notes in the marquee",
-                    QuantizeRefusal::NoNotes => "No notes in the clip at the cursor",
-                };
-                self.send_status_ui_event(message.to_owned());
+                let place = marquee.map_or("clip at the cursor", |_| "marquee");
+                self.send_status_ui_event(refusal.message(place));
                 return;
             }
         };
-        if self.record_edit(sequencer, undo_record, Some(edit)) {
-            let message = if marquee.is_some() {
-                let span = span_label(rect.start, rect.end, sequencer.meter());
-                format!("Quantized {span}")
-            } else {
-                "Quantized the clip at the cursor".to_owned()
-            };
-            self.send_status_ui_event(message);
-        }
+        self.record_edit(sequencer, undo_record, Some(edit));
+        let message = if marquee.is_some() {
+            let span = span_label(rect.start, rect.end, sequencer.meter());
+            format!("Quantized {span}")
+        } else {
+            "Quantized the clip at the cursor".to_owned()
+        };
+        self.send_status_ui_event(message);
     }
 
     /// The arranger's `⌘J` (`SequencerCommand::MergeClips`): one merged clip

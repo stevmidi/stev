@@ -353,26 +353,16 @@ impl EventHandlers {
             }
 
             SequencerCommand::QuantizeEvents { span } => {
-                // A press that would move nothing records no undo step. With
-                // only a time selection and no note in it, that is never the
-                // whole clip instead.
-                if let Some(clip) = sequencer.selected_clip() {
-                    let notes = clip.quantize_targets(*span);
-                    if !clip.would_quantize(&notes) {
-                        let message = match (notes.is_empty(), span) {
-                            (false, _) => "Already on the grid",
-                            (true, Some(_)) => "No notes in the time selection",
-                            (true, None) => "No notes in the clip",
-                        };
-                        self.send_status_ui_event(message.to_owned());
-                        return;
+                match QuantizeEventsEdit::from_sequencer(sequencer, *span) {
+                    Some(Ok(edit)) => {
+                        self.record_edit(sequencer, undo_record, Some(edit));
                     }
+                    Some(Err(refusal)) => {
+                        let place = span.map_or("clip", |_| "time selection");
+                        self.send_status_ui_event(refusal.message(place));
+                    }
+                    None => {}
                 }
-                self.record_edit(
-                    sequencer,
-                    undo_record,
-                    QuantizeEventsEdit::from_sequencer(sequencer, *span),
-                );
             }
 
             SequencerCommand::QuantizeRange { time_bounds } => {

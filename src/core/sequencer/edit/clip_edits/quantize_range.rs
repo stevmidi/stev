@@ -4,21 +4,12 @@
 use crate::core::input_event::TimeSelectionRect;
 
 use super::super::super::Sequencer;
-use super::super::EditResult;
+use super::super::{EditResult, QuantizeRefusal};
 use super::clip_notes::ClipNotesEditState;
 
 // ---------------------------------------------------------------------------
 // QuantizeRange
 // ---------------------------------------------------------------------------
-
-/// Why a range has nothing to quantize.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum QuantizeRefusal {
-    /// No note starts in it.
-    NoNotes,
-    /// Notes start in it, and none of them would move.
-    OnGrid,
-}
 
 /// The notes that start inside a marquee, on its tracks, quantized clip by
 /// clip (`Clip::quantize_played_in`): each clip votes its own grid over its
@@ -38,21 +29,24 @@ impl QuantizeRangeEdit {
         sequencer: &Sequencer,
         rect: TimeSelectionRect,
     ) -> Result<Self, QuantizeRefusal> {
-        let mut refusal = QuantizeRefusal::NoNotes;
-        let targets: Vec<_> = sequencer
+        // The clips with a note there, and whether one of theirs moves.
+        let clips: Vec<_> = sequencer
             .clip_ids_in(rect)
-            .filter(|&(track_idx, id)| {
-                sequencer.clip_on(track_idx, id).is_some_and(|clip| {
-                    let notes = clip.note_ons_played_in(rect.start, rect.end);
-                    if !notes.is_empty() {
-                        refusal = QuantizeRefusal::OnGrid;
-                    }
-                    clip.would_quantize(&notes)
-                })
+            .filter_map(|(track_idx, id)| {
+                let clip = sequencer.clip_on(track_idx, id)?;
+                let notes = clip.note_ons_played_in(rect.start, rect.end);
+                (!notes.is_empty()).then(|| ((track_idx, id), clip.would_quantize(&notes)))
             })
             .collect();
+        if clips.is_empty() {
+            return Err(QuantizeRefusal::NoNotes);
+        }
+        let targets: Vec<_> = clips
+            .into_iter()
+            .filter_map(|(ids, moves)| moves.then_some(ids))
+            .collect();
         if targets.is_empty() {
-            return Err(refusal);
+            return Err(QuantizeRefusal::OnGrid);
         }
         Ok(Self {
             range: (rect.start, rect.end),

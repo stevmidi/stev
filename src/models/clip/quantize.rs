@@ -113,10 +113,6 @@ impl Clip {
     /// The vote and the pull of [`quantize`](Self::quantize): each of the
     /// `NoteOn`s at `candidate_indices` that moves, with how far.
     fn quantize_nudges(&self, candidate_indices: &[usize]) -> Vec<(usize, i32)> {
-        if candidate_indices.is_empty() {
-            return Vec::new();
-        }
-
         let straight = time::sixteenth_straight_ticks();
         let triplet = time::sixteenth_triplet_ticks();
 
