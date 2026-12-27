@@ -6,7 +6,8 @@
 //! its exact length by ear with the tempo left alone, Enter then makes that
 //! length a whole number of bars by changing the tempo rather than by
 //! rounding the edge, and `⌥=`/`⌥-` fix a bar count that came out wrong.
-//! Nothing about either is stored: each acts on what's there when the key is
+//! Enter on a clip that shares its section gives it one of its own first.
+//! Nothing about any of it is stored: each acts on what's there when the key is
 //! pressed.
 //! Either is refused, with a footer line, when it would set a tempo the
 //! BPM chip couldn't (issue #42).
@@ -41,6 +42,13 @@ pub(crate) enum RetimeRefusal {
     /// The clip runs, or would run, past the next section marker: fitted, it
     /// would play across two tempos (`740-tempo-sections.md` decision 7).
     CrossesSection,
+    /// The clip shares its section and can't have one of its own: another
+    /// clip, or a section marker, lies in the bar it starts in
+    /// (`Sequencer::own_section`, decision 13).
+    SharesItsBar,
+    /// The clip shares its section, and fitted it would run past the bar the
+    /// next clip starts in, which keeps the old tempo.
+    NoRoomBeforeNextClip,
 }
 
 impl RetimeRefusal {
@@ -53,6 +61,13 @@ impl RetimeRefusal {
             ),
             RetimeRefusal::CrossesSection => {
                 "The clip runs past the next tempo section: trim it with ] first".to_owned()
+            }
+            RetimeRefusal::SharesItsBar => {
+                "Something else plays in this clip's first bar: it can't have its own tempo"
+                    .to_owned()
+            }
+            RetimeRefusal::NoRoomBeforeNextClip => {
+                "No room before the next clip to give this one its own tempo".to_owned()
             }
         }
     }
@@ -98,8 +113,9 @@ impl Retime {
     }
 }
 
-/// Retimes one clip's events and, when it is its section's only clip, the
-/// section's tempo with them — Enter's fit ([`fit_sole_clip`](Self::fit_sole_clip))
+/// Retimes one clip's events and, when it is its section's only clip or
+/// Enter gives it a section, that tempo with them — Enter's fit
+/// ([`fit_tempo`](Self::fit_tempo))
 /// or `⌥=`/`⌥-` ([`rescale_selected`](Self::rescale_selected)). Either way the
 /// window start is then put back on a bar line
 /// (`Clip::align_window_start_to_bar`). The first `edit()` computes that and
@@ -115,11 +131,16 @@ pub(crate) struct RetimeClipEdit {
     /// Which retime.
     retime_kind: Retime,
     /// Whether the edit moves its section's tempo: only on the section's
-    /// only clip. When not, neither it nor its undo/redo touch the tempo, so
-    /// a tap tempo in between survives.
+    /// only clip, or one Enter gives a section of its own. When not, neither
+    /// it nor its undo/redo touch the tempo, so a tap tempo in between
+    /// survives.
     sets_tempo: bool,
     /// Where the clip's section starts: the section whose tempo it sets.
     section: i32,
+    /// The section markers Enter places to give a clip that shares its
+    /// section one of its own (`Sequencer::own_section`), taken away again
+    /// by undo. Empty for every other retime.
+    markers: Vec<i32>,
     /// State before the first `edit()`.
     before: RetimedState,
     /// State after the first `edit()`, replayed by redo.
@@ -130,18 +151,31 @@ pub(crate) struct RetimeClipEdit {
 }
 
 impl RetimeClipEdit {
-    /// Fits the live section's tempo to its only clip as it stands (Enter):
-    /// the section at the cursor while stopped, under the playhead while
-    /// running (`740-tempo-sections.md` decisions 5 and 8). `Ok(None)` unless
-    /// the section has exactly one clip, or when it is already whole bars
-    /// from a bar line — nothing to fit; refused when the fitted tempo,
-    /// after its one octave step, is outside the app's range, or when the
-    /// clip runs past the next section marker.
-    pub(crate) fn fit_sole_clip(sequencer: &Sequencer) -> Result<Option<Self>, RetimeRefusal> {
-        let Some((track_idx, clip)) = sequencer.section_sole_clip(sequencer.live_tick()) else {
+    /// Enter: fits the tempo to a clip as it stands. The live section's only
+    /// clip — the section at the cursor while stopped, under the playhead
+    /// while running (`740-tempo-sections.md` decisions 5 and 8) — sets that
+    /// section's tempo. In a section of several, the clip shaped last
+    /// (`Sequencer::clip_to_fit`) gets a section of its own at the fitted
+    /// tempo, the others keeping theirs (decision 13). `Ok(None)` without
+    /// such a clip, or when it is already whole bars — nothing to fit;
+    /// refused when the fitted tempo, after its one octave step, is outside
+    /// the app's range, when the clip runs past the next section marker, or
+    /// when it can't have a section of its own.
+    pub(crate) fn fit_tempo(sequencer: &Sequencer) -> Result<Option<Self>, RetimeRefusal> {
+        let meter = sequencer.meter();
+        if let Some((track_idx, clip)) = sequencer.section_sole_clip(sequencer.live_tick()) {
+            return if clip.is_whole_bars(meter) {
+                Ok(None)
+            } else {
+                Self::new(sequencer, track_idx, clip, Retime::FitTempo).map(Some)
+            };
+        }
+        let Some((track_idx, clip)) = sequencer.clip_to_fit() else {
             return Ok(None);
         };
-        if clip.is_whole_bars(sequencer.meter()) {
+        // Whole bars off a bar line would only shift its events: no tempo to
+        // give it.
+        if clip.region_length() % meter.bar_ticks() == 0 {
             return Ok(None);
         }
 
@@ -174,16 +208,30 @@ impl RetimeClipEdit {
     /// The edit on `clip` (on `track_idx`), its state before taken now —
     /// refused when it sets the tempo and that tempo is outside the app's
     /// range ([`Retime::tempo_us`], the tempo `edit()` will set), or the
-    /// clip runs, before or after, past the next section marker.
+    /// clip runs, before or after, past the next section marker. A fit of a
+    /// clip that shares its section plans it one of its own.
     fn new(
         sequencer: &Sequencer,
         track_idx: usize,
         clip: &Clip,
         retime_kind: Retime,
     ) -> Result<Self, RetimeRefusal> {
-        let sets_tempo = sequencer.is_alone_in_its_section(clip);
+        let alone = sequencer.is_alone_in_its_section(clip);
+        let own = match retime_kind {
+            Retime::FitTempo if !alone => Some(
+                sequencer
+                    .own_section(clip)
+                    .ok_or(RetimeRefusal::SharesItsBar)?,
+            ),
+            _ => None,
+        };
+        let sets_tempo = alone || own.is_some();
         let map = sequencer.tempo_map();
         let section = map.section_start(clip.start_tick());
+        let (section, next_clip, markers) = match own {
+            Some(own) => (own.start, own.next, own.markers),
+            None => (section, None, Vec::new()),
+        };
         let current_tempo = map.tempo_at(section);
         if sets_tempo
             && let Some(tempo_us) =
@@ -197,10 +245,13 @@ impl RetimeClipEdit {
             let after =
                 i64::from(clip.region_length()) * i64::from(current_tempo) / i64::from(tempo_us);
             let reach = i64::from(clip.region_length()).max(after);
-            if map
-                .section_end(clip.start_tick())
-                .is_some_and(|end| i64::from(clip.start_tick()) + reach > i64::from(end))
-            {
+            let runs_past = |end: Option<i32>| {
+                end.is_some_and(|end| i64::from(clip.start_tick()) + reach > i64::from(end))
+            };
+            if runs_past(next_clip) {
+                return Err(RetimeRefusal::NoRoomBeforeNextClip);
+            }
+            if runs_past(map.section_end(clip.start_tick())) {
                 return Err(RetimeRefusal::CrossesSection);
             }
         }
@@ -211,6 +262,7 @@ impl RetimeClipEdit {
             retime_kind,
             sets_tempo,
             section,
+            markers,
             before: RetimedState {
                 bounds: clip.bounds(),
                 events: Arc::clone(clip.shared_events()),
@@ -259,12 +311,11 @@ impl RetimeClipEdit {
         };
         self.retime = retime;
 
-        if self.sets_tempo {
-            sequencer.set_section_tempo(self.section, after.tempo_us);
-        }
+        self.set_tempo(sequencer, after.tempo_us);
         self.after = Some(after);
         EditResult::ClipResized {
             clip: metadata,
+            was: self.before.bounds.span(),
             retime: Some(self.retime),
         }
     }
@@ -274,7 +325,30 @@ impl RetimeClipEdit {
         &mut self,
         sequencer: &mut Sequencer,
     ) -> EditResult {
-        self.restore(sequencer, &self.before, self.retime.inverse())
+        let result = self.restore(sequencer, &self.before, self.retime.inverse());
+        if !self.markers.is_empty() {
+            sequencer.edit_tempo_map(|map| {
+                for &tick in &self.markers {
+                    map.remove_change(tick);
+                }
+            });
+        }
+        result
+    }
+
+    /// Sets the clip's section to `tempo_us`, its markers placed first when
+    /// it gets a section of its own. Nothing for a retime that leaves the
+    /// tempo alone.
+    fn set_tempo(&self, sequencer: &mut Sequencer, tempo_us: i32) {
+        if !self.sets_tempo {
+            return;
+        }
+        sequencer.edit_tempo_map(|map| {
+            for &tick in &self.markers {
+                map.add_change(tick);
+            }
+            map.set_section_tempo(self.section, tempo_us);
+        });
     }
 
     /// Runs `edit` on the clip; it returns its result and how it moved the
@@ -304,20 +378,21 @@ impl RetimeClipEdit {
         state: &RetimedState,
         retime: EventSpaceRetime,
     ) -> EditResult {
-        let Some((metadata, _)) = self.edit_clip(sequencer, |clip| {
+        let Some(((metadata, was), _)) = self.edit_clip(sequencer, |clip| {
+            let was = clip.bounds().span();
             clip.set_bounds(state.bounds);
             clip.restore_shared_events(Arc::clone(&state.events));
             clip.set_cursor_tick(state.cursor_tick);
-            (ClipMetadata::from_clip(self.track_idx, clip), retime)
+            let metadata = ClipMetadata::from_clip(self.track_idx, clip);
+            ((metadata, was), retime)
         }) else {
             return EditResult::NoOp;
         };
 
-        if self.sets_tempo {
-            sequencer.set_section_tempo(self.section, state.tempo_us);
-        }
+        self.set_tempo(sequencer, state.tempo_us);
         EditResult::ClipResized {
             clip: metadata,
+            was,
             retime: Some(retime),
         }
     }
@@ -337,7 +412,7 @@ mod tests {
     use crate::models::clip::{Clip, ClipEdge};
 
     use crate::core::sequencer::test_support::{
-        clip_at, drain, instrument_track_0, note_off, note_on, sequencer_with,
+        clip_at, drain, instrument_track_0, note_off, note_on, sections, sequencer_with,
     };
 
     use super::*;
@@ -392,7 +467,7 @@ mod tests {
         let before_tempo = sequencer.tempo_us();
         let before_cursor = clip(&sequencer).cursor_tick();
 
-        let edit = RetimeClipEdit::fit_sole_clip(&sequencer).unwrap().unwrap();
+        let edit = RetimeClipEdit::fit_tempo(&sequencer).unwrap().unwrap();
         let mut record = Record::new();
         record.edit(&mut sequencer, SequencerEdit::RetimeClip(edit));
 
@@ -433,7 +508,7 @@ mod tests {
             .set_bounds(target);
         let before_start = target.region_start;
 
-        let mut edit = RetimeClipEdit::fit_sole_clip(&sequencer).unwrap().unwrap();
+        let mut edit = RetimeClipEdit::fit_tempo(&sequencer).unwrap().unwrap();
         let EditResult::ClipResized {
             retime: Some(fit), ..
         } = edit.edit(&mut sequencer)
@@ -453,10 +528,10 @@ mod tests {
         assert!((unfit.map_tick(fitted_start) - before_start).abs() <= 1);
     }
 
-    /// Nothing to fit: a clip already whole bars from a bar line, or a
-    /// project with a second clip.
+    /// Nothing to fit: a clip already whole bars from a bar line, alone or
+    /// not.
     #[test]
-    fn nothing_to_fit_on_a_whole_bar_clip_or_with_a_second_clip() {
+    fn nothing_to_fit_on_a_whole_bar_clip() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let (mut sequencer, clip_id) = sequencer_with_first_clip();
         let mut whole = clip(&sequencer).bounds();
@@ -466,19 +541,62 @@ mod tests {
             .unwrap()
             .set_bounds(whole);
         assert!(
-            RetimeClipEdit::fit_sole_clip(&sequencer).unwrap().is_none(),
+            RetimeClipEdit::fit_tempo(&sequencer).unwrap().is_none(),
             "already whole bars"
         );
 
-        let (mut sequencer, _) = sequencer_with_first_clip();
-        let mut other = Clip::new();
-        other.set_start_tick(bar * 20);
-        other.region_mut().set_region(Some(0), Some(bar));
-        sequencer.tracks_mut()[0].add_clip(&other);
+        sequencer.tracks_mut()[0].add_clip(&clip_at(bar * 20, bar));
         assert!(
-            RetimeClipEdit::fit_sole_clip(&sequencer).unwrap().is_none(),
-            "a second clip"
+            RetimeClipEdit::fit_tempo(&sequencer).unwrap().is_none(),
+            "with a second clip"
         );
+    }
+
+    /// Enter on bar 1's clip with another after it: the first tempo is
+    /// fitted and a marker keeps the other clip's. A tap tempo after it
+    /// survives the undo, which takes the marker away.
+    #[test]
+    fn enter_on_the_first_of_two_clips_keeps_the_seconds_tempo() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let (mut sequencer, _) = sequencer_with_first_clip();
+        sequencer.tracks_mut()[1].add_clip(&clip_at(bar * 20, bar));
+        let tempo = sequencer.tempo_us();
+
+        let mut edit = RetimeClipEdit::fit_tempo(&sequencer).unwrap().unwrap();
+        edit.edit(&mut sequencer);
+        assert_ne!(sequencer.tempo_map().first(), tempo);
+        assert_eq!(sections(&sequencer), [(bar * 20, tempo)]);
+        edit.undo(&mut sequencer);
+        assert_eq!(sequencer.tempo_map().first(), tempo);
+        assert!(sections(&sequencer).is_empty());
+    }
+
+    /// `]` in the arranger leaves the cursor on the clip's end, where no clip
+    /// is the lead: Enter still fits the clip it trimmed.
+    #[test]
+    fn enter_fits_the_clip_ending_at_the_cursor() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let (mut sequencer, _) = sequencer_with_first_clip();
+        sequencer.tracks_mut()[1].add_clip(&clip_at(bar * 20, bar));
+        sequencer.select_clip(None);
+        assert!(RetimeClipEdit::fit_tempo(&sequencer).unwrap().is_none());
+        sequencer.cursor_tick.store(bar * 5 / 2, Ordering::Relaxed);
+        assert!(RetimeClipEdit::fit_tempo(&sequencer).unwrap().is_some());
+    }
+
+    /// A clip that can't have a section of its own is refused, with the
+    /// reason: another clip in its first bar, or no room before the next.
+    #[test]
+    fn enter_refuses_a_clip_without_room_for_a_section() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        for (other, refusal) in [
+            (0, RetimeRefusal::SharesItsBar),
+            (bar * 2, RetimeRefusal::NoRoomBeforeNextClip),
+        ] {
+            let (mut sequencer, _) = sequencer_with_first_clip();
+            sequencer.tracks_mut()[1].add_clip(&clip_at(other, bar));
+            assert_eq!(RetimeClipEdit::fit_tempo(&sequencer).err(), Some(refusal));
+        }
     }
 
     /// `]` ends the clip exactly at the cursor — the clip cursor in the
@@ -568,7 +686,7 @@ mod tests {
         play_from(&mut sequencer, bar * 2);
         assert_eq!(drain(&mut plugin_rx), vec![[0x90, 60, 100]]);
 
-        let mut edit = RetimeClipEdit::fit_sole_clip(&sequencer).unwrap().unwrap();
+        let mut edit = RetimeClipEdit::fit_tempo(&sequencer).unwrap().unwrap();
         edit.edit(&mut sequencer);
 
         let fitted = &sequencer.tracks()[0].clips()[0];
@@ -592,7 +710,7 @@ mod tests {
     fn undoing_the_fit_keeps_playback_in_phase_and_a_sounding_note_sounding() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let (mut sequencer, mut plugin_rx) = running_with_unfitted_clip();
-        let mut edit = RetimeClipEdit::fit_sole_clip(&sequencer).unwrap().unwrap();
+        let mut edit = RetimeClipEdit::fit_tempo(&sequencer).unwrap().unwrap();
         edit.edit(&mut sequencer);
         let fitted_on = sequencer.tracks()[0].clips()[0].events()[0].tick();
         play_from(&mut sequencer, fitted_on);
@@ -777,7 +895,7 @@ mod tests {
         sequencer.set_tempo(time::bpm_to_tempo_us(120));
         add_selected(&mut sequencer, &clip_at(0, bar / 8));
 
-        let Err(refusal) = RetimeClipEdit::fit_sole_clip(&sequencer) else {
+        let Err(refusal) = RetimeClipEdit::fit_tempo(&sequencer) else {
             panic!("480 BPM is past the range");
         };
         let RetimeRefusal::TempoOutOfRange(tempo_us) = refusal else {
@@ -810,6 +928,6 @@ mod tests {
             0,
             "window on a bar line"
         );
-        assert!(RetimeClipEdit::fit_sole_clip(&sequencer).unwrap().is_none());
+        assert!(RetimeClipEdit::fit_tempo(&sequencer).unwrap().is_none());
     }
 }

@@ -125,10 +125,22 @@ impl Sequencer {
         .map(Clip::id)
     }
 
+    /// The clip Enter fits in a section of several, with its track's index:
+    /// the lead clip, or with none the one on the selected track ending
+    /// exactly at the cursor, which is where the arranger's `]` leaves it.
+    pub(crate) fn clip_to_fit(&self) -> Option<(usize, &Clip)> {
+        let track_idx = self.selected_track_index()?;
+        let clip = self.selected_clip().or_else(|| {
+            let mut clips = self.selected_track()?.clips().iter();
+            clips.find(|clip| clip.end_tick() == self.cursor_tick())
+        })?;
+        Some((track_idx, clip))
+    }
+
     /// The arrangement span of the only clip of the section holding `tick`,
     /// on whichever track — `None` with none or more than one. While a
     /// section has one clip, the loop region is kept on it
-    /// (`EventHandlers::loop_sole_clip_workflow`,
+    /// (`EventHandlers::clip_resized_workflow`,
     /// `220-capture-without-pending-view.md`, `740-tempo-sections.md`
     /// decision 5); with no section markers, the project's only clip.
     pub(crate) fn sole_clip_span(&self, tick: i32) -> Option<(i32, i32)> {

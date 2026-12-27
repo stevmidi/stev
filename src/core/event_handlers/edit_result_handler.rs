@@ -260,12 +260,12 @@ impl EventHandlers {
                 self.remove_silence_workflow(sequencer, &shifted, &split_updated, &split_removed);
                 self.emit_markers(sequencer);
             }
-            EditResult::ClipResized { clip, retime } => {
-                self.clip_resized_workflow(sequencer, clip, retime);
+            EditResult::ClipResized { clip, was, retime } => {
+                self.clip_resized_workflow(sequencer, clip, was, retime);
             }
             EditResult::ClipsResized { clips, marquee } => {
-                for clip in clips {
-                    self.clip_resized_workflow(sequencer, clip, None);
+                for (clip, was) in clips {
+                    self.clip_resized_workflow(sequencer, clip, was, None);
                 }
                 if let Some(rect) = marquee {
                     self.set_marquee_workflow(sequencer, rect);

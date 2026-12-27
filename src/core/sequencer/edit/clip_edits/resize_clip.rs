@@ -159,7 +159,12 @@ impl ResizeClipEdit {
             .iter()
             .filter_map(|clip| {
                 let bounds = if forward { clip.after } else { clip.before };
-                sequencer.set_clip_bounds(clip.track_idx, clip.clip_id, bounds)
+                let was = sequencer
+                    .clip_on(clip.track_idx, clip.clip_id)?
+                    .bounds()
+                    .span();
+                let moved = sequencer.set_clip_bounds(clip.track_idx, clip.clip_id, bounds)?;
+                Some((moved, was))
             })
             .collect();
         if clips.is_empty() {
@@ -183,7 +188,7 @@ fn followed_marquee(
 ) -> Option<TimeSelectionRect> {
     let edge_tick = |bounds: ClipBounds| match edge {
         ClipEdge::Start => bounds.start_tick,
-        ClipEdge::End => bounds.start_tick + bounds.region_end - bounds.region_start,
+        ClipEdge::End => bounds.span().1,
     };
     let (from, to) = (edge_tick(lead.before), edge_tick(lead.after));
     let mut followed = marquee;

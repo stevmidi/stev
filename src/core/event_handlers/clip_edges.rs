@@ -1,11 +1,11 @@
 //! `EventHandlers` workflows for moving one clip's edges through
 //! `ResizeClipEdit` — the arranger edge drag, the clip view's window band
 //! drag (`archive/290-framing-a-take.md`) and `[`/`]` in both views — and
-//! for fitting the tempo to a section's only clip with Enter
+//! for fitting the tempo to a clip with Enter
 //! (`220-capture-without-pending-view.md`, `050-undo-redo.md`). An edit never
-//! moves the playhead, and moves the loop region in one case only: while the
-//! edited clip is its section's only one (the project's, with no section
-//! markers), the loop is that clip (`loop_sole_clip_workflow`).
+//! moves the playhead, and moves the loop region in one case only: with the
+//! edited clip, when the loop lay exactly on it or the clip is its section's
+//! only one (`clip_resized_workflow`).
 
 use undo::Record;
 
@@ -91,52 +91,24 @@ impl EventHandlers {
         }
     }
 
-    /// While the section holding `tick` has exactly one clip, the loop
-    /// region is that clip: its end can be judged against the wrap while
-    /// shaping it, before Enter sets the section's tempo — what the pending
-    /// view did while it was open (`740-tempo-sections.md` decision 5; with
-    /// no section markers, the project's only clip). The stopped `/` that
-    /// makes a section's first clip also turns looping on (`turn_loop_on`);
-    /// an edit to the clip only moves the loop, leaving a loop the user
-    /// switched off off. With any other number of clips in the section it
-    /// does nothing: the one exception to "edits never move the transport"
-    /// (`220-capture-without-pending-view.md`). A playhead an edit leaves past
-    /// the new loop end runs on, which is accepted as correct.
-    pub(super) fn loop_sole_clip_workflow(
-        &self,
-        sequencer: &Sequencer,
-        tick: i32,
-        turn_loop_on: bool,
-    ) {
-        let Some((start, end)) = sequencer.sole_clip_span(tick) else {
-            return;
-        };
-        let cmd = if turn_loop_on {
-            TransportCommand::LoopOver { start, end }
-        } else {
-            TransportCommand::SetRegion {
-                start: Some(start),
-                end: Some(end),
-            }
-        };
-        self.send_transport(cmd);
-    }
-
     /// Enter (`SequencerCommand::FitTempo`): fits the live section's tempo
     /// to its only clip (`RetimeClipEdit`, undoable), so its length becomes
-    /// whole bars; with no section markers, the project's only clip. Nothing
+    /// whole bars; with no section markers, the project's only clip. In a
+    /// section of several, the clip trimmed off whole bars gets a section of
+    /// its own at the fitted tempo (`740-tempo-sections.md` decision 13). Nothing
     /// is stored about it: the edit decides from what's there — a no-op when
     /// the clip is already whole bars from a bar line. Works while playing:
     /// the edit moves the playhead with the retimed notes, so the pass plays
     /// on in phase (`Sequencer::retime_clip_events`).
     /// Refused in the footer when the fitted tempo is outside the app's range
-    /// (issue #42) or the clip would run past the next section marker.
+    /// (issue #42), the clip would run past the next section marker, or it
+    /// can't have a section of its own.
     pub(super) fn fit_first_clip_tempo_workflow(
         &self,
         sequencer: &mut Sequencer,
         undo_record: &mut Record<UndoStep>,
     ) {
-        let edit = RetimeClipEdit::fit_sole_clip(sequencer);
+        let edit = RetimeClipEdit::fit_tempo(sequencer);
         self.record_retime(sequencer, undo_record, edit);
     }
 
@@ -192,16 +164,38 @@ impl EventHandlers {
     /// shape and thumbnail and refreshes the open clip view's notes. A
     /// playing clip was re-seeked in place by the edit itself — at the same
     /// playhead for an edge edit, at the playhead moved with the notes for a
-    /// retime of the only clip (`Sequencer::retime_clip_events`). The
-    /// section's only clip keeps the loop on it (`loop_sole_clip_workflow`),
-    /// whose `SetRegion` also realigns the clock onto the playhead.
+    /// retime of the only clip (`Sequencer::retime_clip_events`). The loop
+    /// follows the clip when it lay exactly on it before the edit (`was`, its
+    /// span then), and a section's only clip always has it: its end can be
+    /// judged against the wrap while shaping it, before Enter sets the tempo
+    /// (`740-tempo-sections.md` decisions 5 and 13). A loop switched off
+    /// stays off, and a playhead left past the new loop end runs on. It is
+    /// the one exception to "edits never move the transport"
+    /// (`220-capture-without-pending-view.md`); the `SetRegion` also realigns
+    /// the clock onto the playhead.
     pub(super) fn clip_resized_workflow(
         &self,
         sequencer: &mut Sequencer,
         clip: ClipMetadata,
+        was: (i32, i32),
         retime: Option<EventSpaceRetime>,
     ) {
-        self.loop_sole_clip_workflow(sequencer, clip.start_tick, false);
+        let sole = sequencer.sole_clip_span(clip.start_tick);
+        let looped = (sequencer.region_start(), sequencer.region_end()) == was;
+        let span = sequencer
+            .clip_on(clip.track_idx, clip.clip_id)
+            .filter(|_| looped)
+            .map(|clip| clip.bounds().span());
+        if let Some((start, end)) = sole.or(span) {
+            // The region is written here as well as by the command, so the
+            // next step of a drag, which may be handled before it, finds the
+            // loop on the clip.
+            sequencer.set_global_region(start, end);
+            self.send_transport(TransportCommand::SetRegion {
+                start: Some(start),
+                end: Some(end),
+            });
+        }
         let clip_id = clip.clip_id;
         self.ui_event_tx.send(UiEvent::ClipUpdated { clip }).ok();
         // Refresh the open clip view's notes before sending the retime, so
@@ -317,12 +311,13 @@ mod tests {
         assert_eq!(loop_moves(&h), (vec![span(&h)], false));
     }
 
-    /// With more than one clip no edit touches the transport at all: the
-    /// loop stays where the user put it.
+    /// With more than one clip and the loop elsewhere no edit touches the
+    /// transport at all: the loop stays where the user put it.
     #[test]
     fn with_two_clips_an_edge_edit_sends_nothing_to_the_transport() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut h = playing_a_looped_clip();
+        h.region.1.store(bar * 4, Ordering::Relaxed);
         add_clip(&mut h.sequencer, bar * 8);
         let mut record = Record::new();
 
@@ -338,10 +333,10 @@ mod tests {
         assert_eq!(h.transport_commands.try_iter().count(), 0);
     }
 
-    /// Enter only acts on a project's only clip: with a second one it is a
+    /// With a second clip and none under or ending at the cursor, Enter is a
     /// no-op, stored nowhere and recorded nowhere.
     #[test]
-    fn enter_does_nothing_with_more_than_one_clip() {
+    fn enter_does_nothing_with_more_than_one_clip_and_none_shaped() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut h = harness();
         add_clip(&mut h.sequencer, 0);
@@ -488,11 +483,44 @@ mod tests {
         assert_eq!(lead_bounds(&h), before);
     }
 
-    /// While the project has one clip the loop follows a band drag, as it
-    /// does every other edge edit; with two it is left alone. Neither moves
-    /// the playhead.
+    /// A loop lying exactly on a clip follows its edges, one drag step after
+    /// another and back with an undo, with other clips in the section too;
+    /// moved off the clip, it stays there.
     #[test]
-    fn the_loop_follows_a_band_drag_only_with_one_clip() {
+    fn a_loop_on_a_clip_follows_its_edges() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut h = playing_a_looped_clip();
+        add_clip(&mut h.sequencer, bar * 8);
+        let mut record = Record::new();
+        let whole = window_length(&h);
+
+        for target_tick in [1200, 1100] {
+            run(
+                &mut h,
+                &mut record,
+                SequencerCommand::ResizeSelectedClipRegionEnd {
+                    target_tick,
+                    drag_id: 1,
+                    tied: Vec::new(),
+                },
+            );
+        }
+        run(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(
+            loop_moves(&h),
+            (vec![(0, 1200), (0, 1100), (0, whole)], false)
+        );
+
+        h.region.1.store(bar * 4, Ordering::Relaxed);
+        run(&mut h, &mut record, band_drag(ClipEdge::End, 1200));
+        assert_eq!(loop_moves(&h), (vec![], false));
+    }
+
+    /// While the project has one clip the loop follows a band drag wherever
+    /// it was; with two and the loop elsewhere it is left alone. Neither
+    /// moves the playhead.
+    #[test]
+    fn the_loop_elsewhere_follows_a_band_drag_only_with_one_clip() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut h = playing_a_looped_clip();
         let mut record = Record::new();
@@ -501,6 +529,7 @@ mod tests {
         assert_eq!(loop_moves(&h), (vec![(0, 1440)], false));
 
         add_clip(&mut h.sequencer, bar * 8);
+        h.region.1.store(bar * 4, Ordering::Relaxed);
         run(&mut h, &mut record, band_drag(ClipEdge::End, 1200));
         assert_eq!(lead_bounds(&h).2, 1200, "the edit happened");
         assert_eq!(h.transport_commands.try_iter().count(), 0);

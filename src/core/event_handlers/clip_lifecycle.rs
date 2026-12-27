@@ -107,14 +107,17 @@ impl EventHandlers {
             CaptureFraming::Unframed | CaptureFraming::KnobMoves { .. } => {}
         }
         if !into_lead_clip && !running {
-            // A section's first clip (the project's, with no section
-            // markers): loop over it. The new clip starts at the marquee,
-            // else at the cursor.
-            let landed = match framing {
-                CaptureFraming::NewClip((start, _)) => start,
-                _ => sequencer.cursor_tick(),
+            // Loop over the take, the lead clip since the commit, so it can
+            // be judged and trimmed by ear (`740-tempo-sections.md` decision
+            // 13). A marquee's take is as long as it was asked to be: only as
+            // its section's first clip.
+            let span = match framing {
+                CaptureFraming::NewClip((start, _)) => sequencer.sole_clip_span(start),
+                _ => sequencer.selected_clip().map(|clip| clip.bounds().span()),
             };
-            self.loop_sole_clip_workflow(sequencer, landed, true);
+            if let Some((start, end)) = span {
+                self.send_transport(TransportCommand::LoopOver { start, end });
+            }
         }
     }
 
@@ -718,8 +721,8 @@ mod tests {
         );
     }
 
-    /// A stopped take after the song is its tempo section's only clip, so
-    /// the loop goes over it and turns on, as over a project's first clip
+    /// The loop goes over a stopped take after the song and turns on, as
+    /// over a project's first clip, and no tempo section is placed
     /// (`740-tempo-sections.md` decision 13).
     #[test]
     fn a_stopped_take_after_the_song_is_looped() {
@@ -733,6 +736,7 @@ mod tests {
 
         let clip = h.sequencer.tracks()[0].clips()[1].clone();
         assert_eq!(clip.start_tick(), 4 * BAR);
+        assert!(h.sequencer.tempo_map().changes().is_empty());
         let loops: Vec<(i32, i32)> = h
             .transport_commands
             .try_iter()

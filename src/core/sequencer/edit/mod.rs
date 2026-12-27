@@ -401,11 +401,14 @@ pub(crate) enum EditResult {
     /// which also retimed its events and may have set the tempo; either direction):
     /// its start, its window, or both. Nothing was added or removed, so the
     /// handler updates the shape (bounds and thumbnail, which depends on the
-    /// window) and refreshes the open clip view. The transport is left alone
-    /// (`220-capture-without-pending-view.md`).
+    /// window) and refreshes the open clip view. The transport is left alone,
+    /// but for a loop on the clip (`220-capture-without-pending-view.md`).
     ClipResized {
         /// The clip at its new bounds.
         clip: ClipMetadata,
+        /// Its arrangement span before, `(start, end)`: a loop lying exactly
+        /// on it follows the clip.
+        was: (i32, i32),
         /// How a retime (or its undo) moved the clip's event-tick space,
         /// so the open clip view can follow it; `None` for an edge edit,
         /// which moves no events.
@@ -415,8 +418,9 @@ pub(crate) enum EditResult {
     /// several together in an edge drag over a marquee): each handled as a
     /// [`ClipResized`](Self::ClipResized) without a retime.
     ClipsResized {
-        /// The clips at their new bounds.
-        clips: Vec<ClipMetadata>,
+        /// The clips at their new bounds, each with its arrangement span
+        /// before (`ClipResized`'s `was`).
+        clips: Vec<(ClipMetadata, (i32, i32))>,
         /// The marquee after the edit when it follows the dragged edge
         /// (forward direction only: an undo's comes from the step's view).
         marquee: Option<TimeSelectionRect>,

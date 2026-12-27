@@ -34,12 +34,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
   tempo (`T`) set the tempo of the cursor's section while stopped and of the
   playhead's while playing. Inserting, deleting and duplicating time carry the
   sections along; templates drop them (`docs/740-tempo-sections.md`).
-- A take played stopped into a project that already has clips starts a
-  tempo section of its own, so it gets everything a project's first clip
-  does: its exact length, the loop over it, and Enter fitting its tempo. The
-  clips after it keep theirs. One undo takes the take and its section back.
-  Once a take is whole bars at the same tempo as the section before it, the
-  next stopped take folds its section into that one.
+- Enter gives a take a tempo of its own in a project that already has clips:
+  trim its end with `]` and press Enter, and the clip becomes a tempo section
+  at the tempo it was played at, the clips around it keeping theirs. One undo
+  takes the tempo and the section back.
+- A take played stopped is always looped, not just a project's first clip, and
+  the loop follows a clip's edges whenever it lies exactly on that clip.
 - Tempo sections can be edited in the marker strip: click a BPM flag to select
   it, drag it to another bar, or press `Delete` to join its section to the one
   before. `←`/`→` step through the BPM flags and the numbered markers alike.

@@ -241,7 +241,7 @@ impl DuplicateTimeEdit {
                 // tempo back: one before the next section marker.
                 let end = anchor + width;
                 let give_back = sequencer
-                    .clips_in_section(sequencer.tempo_map(), end)
+                    .clips_in_section(end)
                     .any(|(_, clip)| clip.start_tick() >= end);
                 sequencer.edit_tempo_map(|map| map.fill_room(anchor, width, heard, give_back))
             }

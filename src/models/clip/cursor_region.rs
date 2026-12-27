@@ -32,6 +32,14 @@ pub(crate) struct ClipBounds {
     pub(crate) region_end: i32,
 }
 
+impl ClipBounds {
+    /// The arrangement span, `(start, end)`: as long as the window.
+    pub(crate) fn span(self) -> (i32, i32) {
+        let length = self.region_end - self.region_start;
+        (self.start_tick, self.start_tick + length)
+    }
+}
+
 /// How a retime moved a clip's event-tick space: every tick `t` went to
 /// `t * scale + offset`. [`Clip::adjust_to_tempo`] returns its scale and
 /// [`Clip::align_window_start_to_bar`] its shift; a tempo fit chains them

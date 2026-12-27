@@ -6,7 +6,6 @@
 use crate::core::sequencer::capture::{PassFraming, PassGrid};
 use crate::metadata::clip_metadata::ClipMetadata;
 use crate::models::clip::Clip;
-use crate::models::tempo_map::TempoMap;
 
 use super::super::super::Sequencer;
 use super::super::EditResult;
@@ -67,11 +66,6 @@ pub(crate) struct CommitClipEdit {
     ride: Option<RideLanding>,
     /// What `,`/`.` can step the clip through.
     passes: Passes<PassGrid>,
-    /// The tempo map before and after, when a stopped take starts a tempo
-    /// section of its own or folds finished ones
-    /// (`Sequencer::take_section_map`, `740-tempo-sections.md` decisions 13
-    /// and 14).
-    sections: Option<(TempoMap, TempoMap)>,
 }
 
 impl CommitClipEdit {
@@ -93,7 +87,6 @@ impl CommitClipEdit {
             consume_capture: true,
             ride: RideLanding::new(sequencer, track_idx, &taken, pass, marquee),
             passes: Passes::running(grid, taken),
-            sections: None,
         })
     }
 
@@ -101,16 +94,14 @@ impl CommitClipEdit {
     /// detection frames from the capture
     /// ([`Sequencer::build_stopped_capture_clip`]), with the buffer clear
     /// armed like the running commit. `None` on an empty buffer or no room at
-    /// the cursor. `marquee` frames it as for the running commit. Without a
-    /// marquee the take starts a tempo section of its own where it shares
-    /// one (`Sequencer::take_section_map`), so it is framed, looped and
-    /// fitted as a project's first clip is.
+    /// the cursor. `marquee` frames it as for the running commit. It never
+    /// changes the tempo map: Enter does (`740-tempo-sections.md` decision
+    /// 13).
     pub(crate) fn from_stopped_capture(
         sequencer: &Sequencer,
         marquee: Option<(i32, i32)>,
     ) -> Option<Self> {
-        let (track_idx, clip, section_map) = sequencer.build_stopped_capture_clip(marquee)?;
-        let sections = section_map.map(|after| (sequencer.tempo_map().clone(), after));
+        let (track_idx, clip) = sequencer.build_stopped_capture_clip(marquee)?;
         Some(Self {
             track_idx,
             clip,
@@ -118,7 +109,6 @@ impl CommitClipEdit {
             // Knob turns while stopped have no place in time (decision 17).
             ride: None,
             passes: Passes::None,
-            sections,
         })
     }
 
@@ -138,9 +128,6 @@ impl CommitClipEdit {
         }
         if let Some(ride) = &self.ride {
             ride.apply(sequencer);
-        }
-        if let Some((_, after)) = &self.sections {
-            sequencer.set_tempo_map(after.clone());
         }
 
         if self.consume_capture {
@@ -168,9 +155,6 @@ impl CommitClipEdit {
                 self.clip = detach(clip);
                 if let Some(ride) = &self.ride {
                     ride.revert(sequencer);
-                }
-                if let Some((before, _)) = &self.sections {
-                    sequencer.set_tempo_map(before.clone());
                 }
                 EditResult::ClipUncommitted { clip: metadata }
             }
