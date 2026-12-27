@@ -413,8 +413,9 @@ impl EventHandlers {
     }
 
     /// A marquee transpose or the arranger's quantize, its undo or its redo
-    /// (`EditResult::ClipNotesChanged`): re-seeks, updates each clip's thumbnail, and refreshes the clip view
-    /// if it shows one of them. The event selections are untouched.
+    /// (`EditResult::ClipNotesChanged`): re-seeks, updates each clip's
+    /// thumbnail, and refreshes the clip view if it shows one of them. The
+    /// event selections are untouched.
     pub(super) fn clip_notes_changed_workflow(
         &self,
         sequencer: &mut Sequencer,

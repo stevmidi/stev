@@ -55,7 +55,7 @@ impl Clip {
         }
         match span {
             Some((start, end)) => self.note_ons_starting_in(start, end),
-            None => self.note_ons_in_window(),
+            None => self.note_ons_starting_in(self.region.start(), self.region.end()),
         }
     }
 
@@ -76,11 +76,6 @@ impl Clip {
             window_start.max(start + offset),
             window_end.min(end + offset),
         )
-    }
-
-    /// Indices of the `NoteOn`s inside the region window.
-    fn note_ons_in_window(&self) -> Vec<usize> {
-        self.note_ons_starting_in(self.region.start(), self.region.end())
     }
 
     /// Indices of the `NoteOn`s in `[start, end)`.

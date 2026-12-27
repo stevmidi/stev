@@ -1772,7 +1772,7 @@ impl Display {
             }
             // Quantize the notes in the marquee, or with none the clip at the
             // cursor. The clip view's `Q` is `Quantize`, below.
-            InputEvent::Action(Action::QuantizeClip) => self
+            InputEvent::Action(Action::QuantizeRange) => self
                 .input_event_tx
                 .send(InputEvent::QuantizeRange {
                     time_bounds: self.gesture.time_selection,

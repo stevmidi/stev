@@ -443,10 +443,9 @@ pub(crate) enum EditResult {
     },
     /// Notes in these clips moved by a marquee transpose or the arranger's
     /// quantize (`TransposeClipsEdit`, `QuantizeRangeEdit`, either
-    /// direction): their bounds didn't change,
-    /// only their notes. The handler re-seeks, updates each shape's
-    /// thumbnail, and refreshes the clip view if it shows one of them; the
-    /// event selections are left alone.
+    /// direction): their bounds didn't change, only their notes. The handler
+    /// re-seeks, updates each shape's thumbnail, and refreshes the clip view
+    /// if it shows one of them; the event selections are left alone.
     ClipNotesChanged {
         /// Each of the clips as it is now.
         clips: Vec<ClipMetadata>,

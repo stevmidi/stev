@@ -61,9 +61,10 @@ impl QuantizeRangeEdit {
 
 #[cfg(test)]
 mod tests {
-    use crate::core::sequencer::test_support::{clip_at, rect, test_sequencer};
+    use crate::core::sequencer::test_support::{
+        clip_at, clip_notes, note_off, note_on, rect, test_sequencer,
+    };
     use crate::models::clip::Clip;
-    use crate::models::event::{Event, EventType};
 
     use super::*;
 
@@ -71,8 +72,8 @@ mod tests {
     fn clip_with_notes(start_tick: i32, length: i32, ticks: &[i32]) -> Clip {
         let mut clip = clip_at(start_tick, length);
         for &tick in ticks {
-            clip.add_event(Event::new(tick, 0, vec![0x90, 60, 100]));
-            clip.add_event(Event::new(tick + 50, 0, vec![0x80, 60, 0]));
+            clip.add_event(note_on(tick));
+            clip.add_event(note_off(tick + 50));
         }
         clip.sort_events_by_tick();
         clip
@@ -83,13 +84,7 @@ mod tests {
         sequencer.tracks()[track_idx]
             .clips()
             .iter()
-            .map(|clip| {
-                clip.events()
-                    .iter()
-                    .filter(|event| event.event_type() == Some(EventType::NoteOn))
-                    .map(Event::tick)
-                    .collect()
-            })
+            .map(|clip| clip_notes(clip).iter().map(|&(tick, ..)| tick).collect())
             .collect()
     }
 

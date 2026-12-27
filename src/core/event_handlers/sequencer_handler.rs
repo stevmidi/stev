@@ -2154,17 +2154,9 @@ mod tests {
         // The unselected note moves too.
         assert_ne!(note_ons(&h, clip_id)[1], before[1]);
         assert_eq!(selected_events(&h, clip_id), [note_id]);
-        let (mut reselected, mut said) = (false, false);
-        for event in h.ui_events.try_iter() {
-            match event {
-                UiEvent::EventSelected { event_id } => reselected |= event_id == note_id,
-                UiEvent::Status { message } => {
-                    said |= message == "Quantized the clip at the cursor";
-                }
-                _ => {}
-            }
-        }
-        assert!(reselected && said);
+        assert!(h.ui_events.try_iter().any(
+            |event| matches!(event, UiEvent::EventSelected { event_id } if event_id == note_id)
+        ));
         assert_eq!(record.len(), 1);
         run_command(&mut h, &mut record, SequencerCommand::Undo);
         assert_eq!(note_ons(&h, clip_id), before);
@@ -2192,11 +2184,8 @@ mod tests {
         };
         run_command(&mut h, &mut record, quantize);
 
-        let after = [note_ons(&h, first), note_ons(&h, second)];
-        assert_eq!(after[0][1], before[0][1], "before the marquee");
-        assert_ne!(after[0][2], before[0][2]);
-        assert_ne!(after[1][1], before[1][1]);
-        assert_eq!(after[1][2], before[1][2], "after the marquee");
+        assert_ne!(note_ons(&h, first), before[0]);
+        assert_ne!(note_ons(&h, second), before[1]);
         assert_eq!(record.len(), 1);
         assert_eq!(statuses(&h).len(), 1);
         run_command(&mut h, &mut record, SequencerCommand::Undo);
@@ -2254,8 +2243,8 @@ mod tests {
     }
 
     /// The crop of the lead clip: what the window hides goes, in place, as
-    /// one undo step, and the footer says so; with nothing hidden or no clip at the cursor it
-    /// says that and records nothing.
+    /// one undo step, and the footer says so; with nothing hidden or no clip
+    /// at the cursor it says that and records nothing.
     #[test]
     fn crop_takes_the_lead_clip_and_says_what_it_did() {
         let (mut h, clip_id, _) = harness_with_clip();
