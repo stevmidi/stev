@@ -430,6 +430,25 @@ mod tests {
         assert_eq!(note_on_ticks(&clip), vec![129, bar + 100]);
     }
 
+    #[test]
+    fn quantize_window_ignores_the_selection() {
+        // Only the retained note past the window is selected: the note
+        // inside moves, the selected one stays put.
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut clip = clip_with_region(0, bar);
+        clip.add_event(on(100, 60));
+        clip.add_event(off(200, 60));
+        let hidden = on(bar + 100, 62);
+        let hidden_id = hidden.id();
+        clip.add_event(hidden);
+        clip.add_event(off(bar + 200, 62));
+        clip.select_event(Some(hidden_id));
+
+        clip.quantize_window();
+
+        assert_eq!(note_on_ticks(&clip), vec![129, bar + 100]);
+    }
+
     // --- detect_and_store_swing ---
 
     #[test]
