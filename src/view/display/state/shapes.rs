@@ -77,6 +77,14 @@ impl Display {
             None => self.clear_lead_clip_shapes(),
         }
         // Each clip starts at its home framing.
+        self.frame_clip_afresh();
+    }
+
+    /// Puts the clip view at the home framing of the lead clip as it is now,
+    /// dropping the user's zoom and scroll: on opening a clip and after a
+    /// crop (`UiEvent::ClipCropped`). The event shapes must already be
+    /// rebuilt.
+    pub(super) fn frame_clip_afresh(&mut self) {
         self.reset_clip_zoom();
         self.in_pane(Pane::Clip, Self::frame_clip_home);
     }

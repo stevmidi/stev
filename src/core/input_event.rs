@@ -481,8 +481,9 @@ pub(crate) enum InputEvent {
         rect: TimeSelectionRect,
     },
     /// **⌘+J** — "Merge Clips": bake the marquee into one clip per
-    /// marqueed track (`PasteClipsEdit::merging`). No single-clip fallback — the view
-    /// only sends this with a real marquee selection.
+    /// marqueed track (`PasteClipsEdit::merging`). The view only sends this
+    /// with a marquee spanning time; without one it sends
+    /// `Action::CropClip`, for the clip at the cursor.
     MergeClipsInSelection {
         /// The marquee selection driving the track/tick span merged.
         rect: TimeSelectionRect,

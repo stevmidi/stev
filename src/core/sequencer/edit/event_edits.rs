@@ -781,11 +781,11 @@ impl ClearControllerSpanEdit {
 // refuses a clip with nothing hidden, so no empty step enters the record.
 // ---------------------------------------------------------------------------
 
-/// The clip view's `⌘+J`: the lead clip cropped to its window
-/// ([`Clip::cropped_events`]). It sounds as it did and stays as it is — its
+/// The clip view's `⌘+J`, and the arranger's with no marquee: the lead clip
+/// cropped to its window ([`Clip::cropped_events`]). It sounds as it did and stays as it is — its
 /// place, length, swing, mute and event ticks — with what the window hid
-/// gone, so `[`/`]` can't bring it back; `undo()` does. The arranger's `⌘+J`
-/// (`PasteClipsEdit::merging`) replaces the clip instead.
+/// gone, so `[`/`]` can't bring it back; `undo()` does. `⌘+J` over a
+/// marquee (`PasteClipsEdit::merging`) replaces the clip instead.
 pub(crate) struct CropClipEdit {
     /// The target clip, its selection, and the pre-edit snapshot.
     state: ClipEventsEditState,
@@ -815,17 +815,26 @@ impl CropClipEdit {
     pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
         let cropped = Arc::clone(&self.cropped);
         let selection = self.kept_selection.clone();
-        self.state.edit_with(sequencer, |clip| {
+        let result = self.state.edit_with(sequencer, |clip| {
             clip.restore_shared_events(cropped);
             clip.restore_event_selection(&selection);
             selection
-        })
+        });
+        as_cropped(result)
     }
 
     /// Restores the clip's events from before.
     pub(super) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        self.state.undo(sequencer)
+        as_cropped(self.state.undo(sequencer))
     }
+}
+
+/// `result` marked as a crop's (`EditResult::EventsModified::cropped`).
+fn as_cropped(mut result: EditResult) -> EditResult {
+    if let EditResult::EventsModified { cropped, .. } = &mut result {
+        *cropped = true;
+    }
+    result
 }
 
 // ---------------------------------------------------------------------------
@@ -872,6 +881,7 @@ impl ClipEventsEditState {
             selected_event_ids,
             inserted_take: None,
             duplicate_span: None,
+            cropped: false,
         }
     }
 

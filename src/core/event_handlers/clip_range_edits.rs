@@ -17,7 +17,8 @@ use undo::Record;
 use crate::core::agent::span_label;
 use crate::core::input_event::{CLIP_CLIPBOARD_SENTINEL, TimeSelectionRect};
 use crate::core::sequencer::{
-    DeleteInRangeEdit, PasteLead, QuantizeClipEdit, TransposeClipsEdit, UndoStep,
+    CropClipEdit, DeleteInRangeEdit, PasteClipsEdit, PasteLead, QuantizeClipEdit,
+    TransposeClipsEdit, UndoStep,
 };
 
 use super::*;
@@ -308,6 +309,50 @@ impl EventHandlers {
         if self.record_edit(sequencer, undo_record, edit) {
             self.send_status_ui_event("Quantized the clip at the cursor".to_owned());
         }
+    }
+
+    /// `⌘J` over a marquee (`SequencerCommand::MergeClips`): one merged clip
+    /// per marqueed track. A marquee over exactly the lead clip has nothing
+    /// to merge and crops it in place, as with no marquee.
+    pub(super) fn merge_clips_workflow(
+        &self,
+        sequencer: &mut Sequencer,
+        undo_record: &mut Record<UndoStep>,
+        rect: TimeSelectionRect,
+    ) {
+        let is_lead_exactly = sequencer.lead_clip().is_some_and(|lead| {
+            (lead.start_tick(), lead.end_tick()) == (rect.start, rect.end)
+                && sequencer
+                    .clip_ids_in(rect)
+                    .map(|(_, id)| id)
+                    .eq([lead.id()])
+        });
+        if is_lead_exactly {
+            self.crop_clip_workflow(sequencer, undo_record);
+        } else {
+            let edit = PasteClipsEdit::merging(sequencer, rect);
+            self.record_edit(sequencer, undo_record, edit);
+        }
+    }
+
+    /// `⌘J` in the clip view, and in the arranger with no marquee
+    /// (`SequencerCommand::CropClip`) or one over exactly the lead clip: crops
+    /// the lead clip to its window. The footer says so, or why nothing
+    /// changed: the arranger doesn't show what a window hides.
+    pub(super) fn crop_clip_workflow(
+        &self,
+        sequencer: &mut Sequencer,
+        undo_record: &mut Record<UndoStep>,
+    ) {
+        let edit = CropClipEdit::from_sequencer(sequencer);
+        let message = if self.record_edit(sequencer, undo_record, edit) {
+            "Cropped the clip to its window"
+        } else if sequencer.selected_clip_id().is_some() {
+            "Nothing outside the clip's window to crop"
+        } else {
+            "No clip at the cursor to crop"
+        };
+        self.send_status_ui_event(message.to_owned());
     }
 
     /// `⌥↑`/`⌥↓` over a marquee (`SequencerCommand::TransposeClips`): moves

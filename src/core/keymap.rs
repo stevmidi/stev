@@ -112,7 +112,8 @@ pub(crate) enum Action {
     QuantizeClip,
     /// Split clips at the cursor (arranger).
     Split,
-    /// Merge the marquee's clips into one per track (arranger).
+    /// Merge the marquee's clips into one per track, or with no marquee crop
+    /// the clip at the cursor to its window (arranger).
     Merge,
     /// Duplicate the marquee's clips after themselves (arranger).
     DuplicateClips,
@@ -796,7 +797,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::Merge,
         "arranger.merge",
-        "Merge clips",
+        "Merge clips, or crop the one at the cursor",
         ARRANGER,
         Scope::Arranger,
         &[Chord::cmd(Key::J)],

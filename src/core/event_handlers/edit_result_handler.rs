@@ -277,6 +277,7 @@ impl EventHandlers {
                 selected_event_ids,
                 inserted_take,
                 duplicate_span,
+                cropped,
             } => {
                 sequencer.reset();
 
@@ -324,6 +325,10 @@ impl EventHandlers {
                             pitch_range,
                         })
                         .ok();
+                }
+                // Likewise after the sync: the framing is of what is left.
+                if cropped {
+                    self.ui_event_tx.send(UiEvent::ClipCropped { clip_id }).ok();
                 }
             }
             EditResult::TrackAdded {

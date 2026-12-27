@@ -241,6 +241,7 @@ impl ClipStep {
             selected_event_ids: self.selected_event_ids.clone(),
             inserted_take: None,
             duplicate_span: None,
+            cropped: false,
         }
     }
 }

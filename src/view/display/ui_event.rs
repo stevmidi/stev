@@ -201,12 +201,20 @@ pub(crate) enum UiEvent {
     /// (`EditResult::EventsModified::inserted_take`). If that clip is open and any row of
     /// `pitch_range` is out of view, the piano roll re-frames vertically as
     /// on opening the clip; otherwise nothing moves. Never sent for any other
-    /// edit — those never re-fit the view (`220`).
+    /// edit: of those only a crop re-fits the view (`ClipCropped`, `220`).
     CaptureInserted {
         /// The clip the take went into.
         clip_id: Uuid,
         /// Lowest and highest pitch of the take's notes.
         pitch_range: (u8, u8),
+    },
+    /// `⌘J` cropped clip `clip_id` to its window, or an undo or redo of
+    /// that; follows its `EventsUpdated`. If that clip is open, the clip
+    /// view frames it afresh, as on opening it, so what went leaves no empty
+    /// space behind.
+    ClipCropped {
+        /// The cropped clip.
+        clip_id: Uuid,
     },
     /// A project was read from disk with plugins on its tracks and is not
     /// applied yet: `Display` loads them behind the restore panel, the open

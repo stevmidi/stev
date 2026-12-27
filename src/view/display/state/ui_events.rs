@@ -76,6 +76,11 @@ impl Display {
                 } => {
                     self.reframe_after_capture(clip_id, pitch_range);
                 }
+                UiEvent::ClipCropped { clip_id } => {
+                    if self.is_open_clip(clip_id) {
+                        self.frame_clip_afresh();
+                    }
+                }
                 UiEvent::ClipRetimed { clip_id, retime } => {
                     self.follow_clip_retime(clip_id, retime);
                 }

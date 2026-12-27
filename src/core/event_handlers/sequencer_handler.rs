@@ -10,12 +10,11 @@ use undo::Record;
 
 use crate::core::agent::{AgentAnswer, AgentReply, answer};
 use crate::core::sequencer::{
-    ClearAutomationSpanEdit, ClearControllerSpanEdit, CropClipEdit, DeleteSelectedEventsEdit,
-    DeleteTimeEdit, DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit,
-    InsertNotesEdit, InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit,
-    MuteSelectedEventsEdit, PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit,
-    SetMeterEdit, SetTempoEdit, SetTempoMapEdit, SetTrackOutputEdit, SplitClipsEdit, TempoGesture,
-    UndoStep, top_step,
+    ClearAutomationSpanEdit, ClearControllerSpanEdit, DeleteSelectedEventsEdit, DeleteTimeEdit,
+    DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, InsertNotesEdit,
+    InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit,
+    PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
+    SetTempoMapEdit, SetTrackOutputEdit, SplitClipsEdit, TempoGesture, UndoStep, top_step,
 };
 use crate::core::time::TapTempo;
 use crate::models::clip::{ClipEdge, NoteNudge};
@@ -170,11 +169,7 @@ impl EventHandlers {
             }
 
             SequencerCommand::MergeClips { rect } => {
-                self.record_edit(
-                    sequencer,
-                    undo_record,
-                    PasteClipsEdit::merging(sequencer, *rect),
-                );
+                self.merge_clips_workflow(sequencer, undo_record, *rect);
             }
 
             SequencerCommand::CopyClips { start, end } => {
@@ -378,13 +373,7 @@ impl EventHandlers {
                 self.quantize_clip_workflow(sequencer, undo_record, *time_bounds);
             }
 
-            SequencerCommand::CropClip => {
-                self.record_edit(
-                    sequencer,
-                    undo_record,
-                    CropClipEdit::from_sequencer(sequencer),
-                );
-            }
+            SequencerCommand::CropClip => self.crop_clip_workflow(sequencer, undo_record),
 
             SequencerCommand::ClearControllerSpan {
                 controller,
@@ -2216,6 +2205,107 @@ mod tests {
         );
         assert_eq!(record.len(), 2);
         assert_eq!(statuses(&h), ["Quantized the clip at the cursor"]);
+    }
+
+    /// `⌘J` on the lead clip (the clip view's, and the arranger's with no
+    /// marquee): what the window hides goes, in place, as one undo step, and
+    /// the footer says so; with nothing hidden or no clip at the cursor it
+    /// says that and records nothing.
+    #[test]
+    fn crop_takes_the_lead_clip_and_says_what_it_did() {
+        let (mut h, clip_id, _) = harness_with_clip();
+        let shown = note_ons(&h, clip_id);
+        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
+            clip.add_event(note_on(2000));
+            clip.add_event(note_off(2100));
+            clip.sort_events_by_tick();
+        });
+        let before = note_ons(&h, clip_id);
+        let mut record = Record::new();
+        statuses(&h);
+
+        run_command(&mut h, &mut record, SequencerCommand::CropClip);
+        assert_eq!(note_ons(&h, clip_id), shown);
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(note_ons(&h, clip_id), before);
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        run_command(&mut h, &mut record, SequencerCommand::CropClip);
+        assert_eq!(record.len(), 1, "nothing left to crop");
+
+        h.sequencer.set_cursor_tick(1920);
+        h.handlers
+            .sync_clip_selection_to_cursor_workflow(&mut h.sequencer);
+        run_command(&mut h, &mut record, SequencerCommand::CropClip);
+
+        assert_eq!(record.len(), 1);
+        assert_eq!(
+            statuses(&h),
+            [
+                "Cropped the clip to its window",
+                "Nothing outside the clip's window to crop",
+                "No clip at the cursor to crop",
+            ]
+        );
+    }
+
+    /// The crop, its undo and its redo each have the clip view frame the
+    /// clip afresh, after its notes are updated; a press with nothing to
+    /// crop, or another note edit, leaves the view alone.
+    #[test]
+    fn a_crop_and_its_undo_reframe_the_clip_view() {
+        let (mut h, clip_id, _) = harness_with_clip();
+        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
+            clip.add_event(note_on(2000));
+            clip.add_event(note_off(2100));
+            clip.sort_events_by_tick();
+        });
+        let mut record = Record::new();
+        let mut reframes = |h: &mut Harness, command| {
+            h.ui_events.try_iter().for_each(drop);
+            run_command(h, &mut record, command);
+            let mut updated = false;
+            h.ui_events
+                .try_iter()
+                .filter(|event| {
+                    updated |= matches!(event, UiEvent::EventsUpdated { .. });
+                    updated
+                        && matches!(event, UiEvent::ClipCropped { clip_id: id } if *id == clip_id)
+                })
+                .count()
+        };
+
+        assert_eq!(reframes(&mut h, SequencerCommand::CropClip), 1);
+        assert_eq!(reframes(&mut h, SequencerCommand::Undo), 1);
+        assert_eq!(reframes(&mut h, SequencerCommand::Redo), 1);
+        assert_eq!(reframes(&mut h, SequencerCommand::CropClip), 0);
+        let quantize = SequencerCommand::QuantizeEvents { span: None };
+        assert_eq!(reframes(&mut h, quantize), 0);
+    }
+
+    /// `⌘J` with a marquee over exactly the lead clip crops it in place, as
+    /// with no marquee; a wider marquee merges it into a new clip.
+    #[test]
+    fn merging_exactly_the_lead_clip_crops_it_in_place() {
+        let (mut h, clip_id, _) = harness_with_clip();
+        let shown = note_ons(&h, clip_id);
+        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
+            clip.add_event(note_on(2000));
+            clip.add_event(note_off(2100));
+            clip.sort_events_by_tick();
+        });
+        let merge = |end| SequencerCommand::MergeClips {
+            rect: rect(0, end, 0, 0),
+        };
+        let mut record = Record::new();
+
+        run_command(&mut h, &mut record, merge(1920));
+        assert_eq!(h.sequencer.selected_clip_id(), Some(clip_id));
+        assert_eq!(note_ons(&h, clip_id), shown);
+        assert_eq!(record.len(), 1);
+
+        run_command(&mut h, &mut record, merge(3840));
+        assert_ne!(h.sequencer.selected_clip_id(), Some(clip_id));
+        assert_eq!(record.len(), 2);
     }
 
     /// Stretching a sounding note keeps it sounding to its new end — no

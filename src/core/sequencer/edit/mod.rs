@@ -473,6 +473,10 @@ pub(crate) enum EditResult {
         /// and sends `UiEvent::DuplicateSpanSet`, the twin of Duplicate
         /// Clips' `TimeSelectionSet`.
         duplicate_span: Option<(i32, i32)>,
+        /// Whether this was a crop to the window (`CropClipEdit`, either
+        /// direction): the handler sends `UiEvent::ClipCropped`, so the clip
+        /// view frames the clip afresh.
+        cropped: bool,
     },
     /// A track is in the arrangement at `track_idx` (`AddTrackEdit`'s edit
     /// and redo, `RemoveTrackEdit`'s undo) — a fresh one, or one coming back

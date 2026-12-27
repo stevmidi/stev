@@ -150,8 +150,9 @@ pub(crate) enum SequencerCommand {
     /// **⌘+J** — "Merge Clips" (`PasteClipsEdit::merging`, Ableton's
     /// Consolidate): bakes the marquee into one clip per marqueed track,
     /// spanning exactly its tick range, carving what it replaces.
-    /// Marquee-only: no selected-clip fallback. No-ops if the marquee
-    /// overlaps no clip or the merge would change nothing.
+    /// No-ops if the marquee overlaps no clip or the merge would change
+    /// nothing. A marquee over exactly the lead clip crops it in place, as
+    /// [`CropClip`](Self::CropClip) does, which the key sends with no marquee.
     MergeClips {
         /// The marquee selection driving the track/tick span merged.
         rect: TimeSelectionRect,
@@ -323,8 +324,9 @@ pub(crate) enum SequencerCommand {
         time_bounds: Option<TimeSelectionRect>,
     },
     /// Crop the lead clip to its window (`CropClipEdit`, undoable), nothing
-    /// recorded when the window hides nothing. Bound to `⌘J` in `Clip`; the
-    /// Arranger's `⌘J` is [`MergeClips`](Self::MergeClips).
+    /// recorded when the window hides nothing. Bound to `⌘J` in `Clip`, and
+    /// in the Arranger with no marquee; with one it is
+    /// [`MergeClips`](Self::MergeClips).
     CropClip,
     /// `Delete` in a wheel's lane: clears `controller` over the event-tick
     /// span `start..end` of the lead clip, back to rest

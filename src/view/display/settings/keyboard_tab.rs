@@ -1244,7 +1244,7 @@ mod tests {
     #[test]
     fn a_conflict_asks_for_a_second_press() {
         let keymap = &mut Keymap::default();
-        let mut tab = tab_on("Merge clips", "", keymap);
+        let mut tab = tab_on("Merge clips, or crop the one at the cursor", "", keymap);
         press(&mut tab, Key::Enter, NONE, keymap);
         assert_eq!(press(&mut tab, Key::E, CMD, keymap), TabKey::Taken);
         assert_eq!(
@@ -1263,7 +1263,7 @@ mod tests {
     #[test]
     fn any_other_key_cancels_the_confirm() {
         let keymap = &mut Keymap::default();
-        let mut tab = tab_on("Merge clips", "", keymap);
+        let mut tab = tab_on("Merge clips, or crop the one at the cursor", "", keymap);
         press(&mut tab, Key::Enter, NONE, keymap);
         press(&mut tab, Key::E, CMD, keymap);
         assert_eq!(press(&mut tab, Key::G, CMD, keymap), TabKey::Taken);
