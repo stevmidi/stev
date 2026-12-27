@@ -366,9 +366,16 @@ const CASES: &[Case] = &[
         command: |_| SequencerCommand::QuantizeEvents { span: None },
     },
     Case {
-        name: "QuantizeClip",
+        name: "QuantizeRange (clip)",
         setup: none,
-        command: |_| SequencerCommand::QuantizeClip { time_bounds: None },
+        command: |_| SequencerCommand::QuantizeRange { time_bounds: None },
+    },
+    Case {
+        name: "QuantizeRange (all)",
+        setup: none,
+        command: |h| SequencerCommand::QuantizeRange {
+            time_bounds: Some(everything(h)),
+        },
     },
     Case {
         name: "CropClip (half hidden, all selected)",

@@ -369,8 +369,8 @@ impl EventHandlers {
                 );
             }
 
-            SequencerCommand::QuantizeClip { time_bounds } => {
-                self.quantize_clip_workflow(sequencer, undo_record, *time_bounds);
+            SequencerCommand::QuantizeRange { time_bounds } => {
+                self.quantize_range_workflow(sequencer, undo_record, *time_bounds);
             }
 
             SequencerCommand::CropClip => self.crop_lead_clip_workflow(sequencer, undo_record),
@@ -1823,9 +1823,14 @@ mod tests {
 
     /// Adds a note past the window of [`harness_with_clip`]'s clip.
     fn add_hidden_note(h: &mut Harness, clip_id: Uuid) {
+        add_note(h, clip_id, 2000);
+    }
+
+    /// Adds a 100-tick note at event tick `tick`.
+    fn add_note(h: &mut Harness, clip_id: Uuid, tick: i32) {
         h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
-            clip.add_event(note_on(2000));
-            clip.add_event(note_off(2100));
+            clip.add_event(note_on(tick));
+            clip.add_event(note_off(tick + 100));
             clip.sort_events_by_tick();
         });
     }
@@ -2130,51 +2135,84 @@ mod tests {
         assert_eq!(statuses(&h), ["No notes in the time selection"]);
     }
 
-    /// `Q` in the arranger quantizes the whole lead clip as one undo step,
-    /// also with notes left selected in it, which stay selected; a marquee
-    /// over just that clip changes nothing about it.
+    /// `Q` in the arranger with no marquee quantizes the whole lead clip as
+    /// one undo step, also with notes left selected in it, which stay
+    /// selected, in the model and on screen.
     #[test]
     fn arranger_quantize_takes_the_whole_lead_clip() {
         let (mut h, clip_id, note_id) = harness_with_clip();
+        add_note(&mut h, clip_id, 1060);
         h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
-            clip.add_event(note_on(1060));
-            clip.add_event(note_off(1200));
-            clip.sort_events_by_tick();
             clip.restore_event_selection(&[note_id]);
         });
         let before = note_ons(&h, clip_id);
         let mut record = Record::new();
-        statuses(&h);
+        h.ui_events.try_iter().for_each(drop);
 
-        for time_bounds in [None, Some(rect(0, 1920, 0, 0))] {
-            run_command(
-                &mut h,
-                &mut record,
-                SequencerCommand::QuantizeClip { time_bounds },
-            );
-            // The unselected note moves too.
-            assert_ne!(note_ons(&h, clip_id)[1], before[1]);
-            assert_eq!(selected_events(&h, clip_id), [note_id]);
-            assert_eq!(statuses(&h), ["Quantized the clip at the cursor"]);
-            assert_eq!(record.len(), 1);
-            run_command(&mut h, &mut record, SequencerCommand::Undo);
-            assert_eq!(note_ons(&h, clip_id), before);
-            statuses(&h);
+        let quantize = SequencerCommand::QuantizeRange { time_bounds: None };
+        run_command(&mut h, &mut record, quantize);
+        // The unselected note moves too.
+        assert_ne!(note_ons(&h, clip_id)[1], before[1]);
+        assert_eq!(selected_events(&h, clip_id), [note_id]);
+        let (mut reselected, mut said) = (false, false);
+        for event in h.ui_events.try_iter() {
+            match event {
+                UiEvent::EventSelected { event_id } => reselected |= event_id == note_id,
+                UiEvent::Status { message } => {
+                    said |= message == "Quantized the clip at the cursor";
+                }
+                _ => {}
+            }
         }
+        assert!(reselected && said);
+        assert_eq!(record.len(), 1);
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(note_ons(&h, clip_id), before);
     }
 
-    /// With no clip at the cursor, or a marquee holding another clip or not
-    /// holding this one, the press says why and records nothing.
+    /// A marquee has the arranger's `Q` take the notes starting in it, in
+    /// every clip it touches and wherever the cursor is, as one undo step.
     #[test]
-    fn arranger_quantize_refuses_what_is_not_the_lead_clip() {
-        let (mut h, _, _) = harness_with_clip();
-        add_clip(&mut h.sequencer, 3840);
-        let quantize = |time_bounds| SequencerCommand::QuantizeClip { time_bounds };
+    fn arranger_quantize_takes_the_notes_in_the_marquee() {
+        let (mut h, first, _) = harness_with_clip();
+        let (second, _) = add_clip(&mut h.sequencer, 1920);
+        for clip_id in [first, second] {
+            add_note(&mut h, clip_id, 100);
+            add_note(&mut h, clip_id, 1060);
+        }
+        let before = [note_ons(&h, first), note_ons(&h, second)];
+        h.sequencer.set_cursor_tick(9600);
+        h.handlers
+            .sync_clip_selection_to_cursor_workflow(&mut h.sequencer);
         let mut record = Record::new();
         statuses(&h);
 
-        run_command(&mut h, &mut record, quantize(Some(rect(0, 5760, 0, 0))));
-        run_command(&mut h, &mut record, quantize(Some(rect(1920, 3840, 0, 0))));
+        let quantize = SequencerCommand::QuantizeRange {
+            time_bounds: Some(rect(960, 2880, 0, 0)),
+        };
+        run_command(&mut h, &mut record, quantize);
+
+        let after = [note_ons(&h, first), note_ons(&h, second)];
+        assert_eq!(after[0][1], before[0][1], "before the marquee");
+        assert_ne!(after[0][2], before[0][2]);
+        assert_ne!(after[1][1], before[1][1]);
+        assert_eq!(after[1][2], before[1][2], "after the marquee");
+        assert_eq!(record.len(), 1);
+        assert_eq!(statuses(&h).len(), 1);
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!([note_ons(&h, first), note_ons(&h, second)], before);
+    }
+
+    /// With no clip at the cursor, or no note starting in the marquee, the
+    /// press says so and records nothing.
+    #[test]
+    fn arranger_quantize_says_when_there_is_nothing_to_quantize() {
+        let (mut h, _, _) = harness_with_clip();
+        let quantize = |time_bounds| SequencerCommand::QuantizeRange { time_bounds };
+        let mut record = Record::new();
+        statuses(&h);
+
+        run_command(&mut h, &mut record, quantize(Some(rect(960, 3840, 0, 0))));
         h.sequencer.set_cursor_tick(1920);
         h.handlers
             .sync_clip_selection_to_cursor_workflow(&mut h.sequencer);
@@ -2184,9 +2222,8 @@ mod tests {
         assert_eq!(
             statuses(&h),
             [
-                "The marquee covers more than the clip at the cursor",
-                "The marquee isn't over the clip at the cursor",
-                "No clip at the cursor to quantize",
+                "No notes in the marquee",
+                "No clip at the cursor to quantize"
             ]
         );
     }
@@ -2210,14 +2247,14 @@ mod tests {
         run_command(
             &mut h,
             &mut record,
-            SequencerCommand::QuantizeClip { time_bounds: None },
+            SequencerCommand::QuantizeRange { time_bounds: None },
         );
         assert_eq!(record.len(), 2);
         assert_eq!(statuses(&h), ["Quantized the clip at the cursor"]);
     }
 
-    /// The crop of the lead clip: what the window hides goes, in place, as one undo step, and
-    /// the footer says so; with nothing hidden or no clip at the cursor it
+    /// The crop of the lead clip: what the window hides goes, in place, as
+    /// one undo step, and the footer says so; with nothing hidden or no clip at the cursor it
     /// says that and records nothing.
     #[test]
     fn crop_takes_the_lead_clip_and_says_what_it_did() {

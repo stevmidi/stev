@@ -50,13 +50,13 @@ pub(crate) use automation_edits::{ClearAutomationSpanEdit, LandRideEdit};
 pub(crate) use clip_edits::{
     CommitClipEdit, CreateClipsEdit, DeleteInRangeEdit, DeleteTimeEdit, DuplicateClipsEdit,
     DuplicateTimeEdit, InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit,
-    PasteClipsEdit, ResizeClipEdit, RetimeClipEdit, RetimeRefusal, SplitClipsEdit,
-    TransposeClipsEdit,
+    PasteClipsEdit, QuantizeRangeEdit, ResizeClipEdit, RetimeClipEdit, RetimeRefusal,
+    SplitClipsEdit, TransposeClipsEdit,
 };
 pub(crate) use event_edits::{
     ClearControllerSpanEdit, CropClipEdit, DeleteSelectedEventsEdit, DragEventsVelocityEdit,
     DragNotesEdit, InsertCaptureEdit, InsertNotesEdit, MuteSelectedEventsEdit, NudgeNotesEdit,
-    QuantizeClipEdit, QuantizeEventsEdit, ReplaceClipNotesEdit,
+    QuantizeEventsEdit, ReplaceClipNotesEdit,
 };
 pub(crate) use marker_edit::SetMarkerEdit;
 pub(crate) use meter_edit::SetMeterEdit;
@@ -441,13 +441,14 @@ pub(crate) enum EditResult {
         /// The clip that was removed.
         clip: ClipMetadata,
     },
-    /// Every note in these clips moved by a marquee transpose
-    /// (`TransposeClipsEdit`, either direction): their bounds didn't change,
+    /// Notes in these clips moved by a marquee transpose or the arranger's
+    /// quantize (`TransposeClipsEdit`, `QuantizeRangeEdit`, either
+    /// direction): their bounds didn't change,
     /// only their notes. The handler re-seeks, updates each shape's
     /// thumbnail, and refreshes the clip view if it shows one of them; the
     /// event selections are left alone.
-    ClipsTransposed {
-        /// Each transposed clip as it is now.
+    ClipNotesChanged {
+        /// Each of the clips as it is now.
         clips: Vec<ClipMetadata>,
     },
     /// Events within one clip changed (nudge / transpose / velocity / delete /
@@ -786,7 +787,7 @@ sequencer_edit_dispatch!(
     DragEventsVelocity(DragEventsVelocityEdit),
     MuteSelectedEvents(MuteSelectedEventsEdit),
     QuantizeEvents(QuantizeEventsEdit),
-    QuantizeClip(QuantizeClipEdit),
+    QuantizeRange(QuantizeRangeEdit),
     CropClip(CropClipEdit),
     ClearControllerSpan(ClearControllerSpanEdit),
     InsertCapture(InsertCaptureEdit),
@@ -837,7 +838,7 @@ impl SequencerEdit {
             | SequencerEdit::DragEventsVelocity(_)
             | SequencerEdit::MuteSelectedEvents(_)
             | SequencerEdit::QuantizeEvents(_)
-            | SequencerEdit::QuantizeClip(_)
+            | SequencerEdit::QuantizeRange(_)
             | SequencerEdit::CropClip(_)
             | SequencerEdit::ClearControllerSpan(_)
             | SequencerEdit::InsertCapture(_)

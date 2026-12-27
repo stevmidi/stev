@@ -518,8 +518,8 @@ impl EventHandlers {
             InputEvent::QuantizeEvents { span } => {
                 self.send_sequencer(SequencerCommand::QuantizeEvents { span: *span });
             }
-            InputEvent::QuantizeClip { time_bounds } => {
-                self.send_sequencer(SequencerCommand::QuantizeClip {
+            InputEvent::QuantizeRange { time_bounds } => {
+                self.send_sequencer(SequencerCommand::QuantizeRange {
                     time_bounds: *time_bounds,
                 });
             }

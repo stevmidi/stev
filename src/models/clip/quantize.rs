@@ -1,7 +1,9 @@
 //! Quantize and swing detection.
 //!
 //! [`quantize`](Clip::quantize) pulls the selected `NoteOn`s — or, with
-//! nothing selected, every `NoteOn` in the clip's window — toward a 16th grid. The grid — straight, triplet, or swung — is voted on **once per
+//! nothing selected, every `NoteOn` in the clip's window — toward a 16th grid,
+//! and [`quantize_played_in`](Clip::quantize_played_in) those that play in a
+//! range. The grid — straight, triplet, or swung — is voted on **once per
 //! call** by summing every candidate's distance to each, so a phrase never
 //! splits across subdivisions; the pull strength then ramps smoothly out of a
 //! dead zone, so one tick of input difference never flips a note between
@@ -57,11 +59,23 @@ impl Clip {
         }
     }
 
-    /// [`quantize`](Self::quantize) over every `NoteOn` inside the region
-    /// window, whatever is selected. Bound to `Q` in the arranger
-    /// (`QuantizeClipEdit`).
-    pub(crate) fn quantize_window(&mut self) {
-        self.quantize_candidates(self.note_ons_in_window());
+    /// [`quantize`](Self::quantize) over the
+    /// [`note_ons_played_in`](Self::note_ons_played_in) `[start, end)`,
+    /// whatever is selected. Bound to `Q` in the arranger
+    /// (`QuantizeRangeEdit`).
+    pub(crate) fn quantize_played_in(&mut self, start: i32, end: i32) {
+        self.quantize_candidates(self.note_ons_played_in(start, end));
+    }
+
+    /// Indices of the `NoteOn`s inside the region window that play in
+    /// `[start, end)`, in arrangement ticks.
+    pub(crate) fn note_ons_played_in(&self, start: i32, end: i32) -> Vec<usize> {
+        let (window_start, window_end) = (self.region.start(), self.region.end());
+        let offset = window_start - self.start_tick();
+        self.note_ons_starting_in(
+            window_start.max(start + offset),
+            window_end.min(end + offset),
+        )
     }
 
     /// Indices of the `NoteOn`s inside the region window.
@@ -452,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn quantize_window_ignores_the_selection() {
+    fn quantize_played_in_ignores_the_selection() {
         // Only the retained note past the window is selected: the note
         // inside moves, the selected one stays put.
         let bar = Meter::FOUR_FOUR.bar_ticks();
@@ -465,7 +479,7 @@ mod tests {
         clip.add_event(off(bar + 200, 62));
         clip.select_event(Some(hidden_id));
 
-        clip.quantize_window();
+        clip.quantize_played_in(0, bar * 2);
 
         assert_eq!(note_on_ticks(&clip), vec![129, bar + 100]);
     }

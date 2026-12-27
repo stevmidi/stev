@@ -17,7 +17,7 @@ use undo::Record;
 use crate::core::agent::span_label;
 use crate::core::input_event::{CLIP_CLIPBOARD_SENTINEL, TimeSelectionRect};
 use crate::core::sequencer::{
-    CropClipEdit, DeleteInRangeEdit, PasteClipsEdit, PasteLead, QuantizeClipEdit,
+    CropClipEdit, DeleteInRangeEdit, PasteClipsEdit, PasteLead, QuantizeRangeEdit,
     TransposeClipsEdit, UndoStep,
 };
 
@@ -30,6 +30,18 @@ fn only_clip_spanning(sequencer: &Sequencer, rect: TimeSelectionRect) -> Option<
     let (track_idx, clip_id) = covered.next().filter(|_| covered.next().is_none())?;
     let clip = sequencer.clip_on(track_idx, clip_id)?;
     ((clip.start_tick(), clip.end_tick()) == (rect.start, rect.end)).then_some((track_idx, clip_id))
+}
+
+/// The rect over exactly the lead clip, if there is one.
+fn lead_clip_rect(sequencer: &Sequencer) -> Option<TimeSelectionRect> {
+    let track_idx = sequencer.selected_track_index()?;
+    let lead = sequencer.lead_clip()?;
+    Some(TimeSelectionRect {
+        start: lead.start_tick(),
+        end: lead.end_tick(),
+        track_start: track_idx,
+        track_end: track_idx,
+    })
 }
 
 /// The three UI buckets a range carve produces — trimmed originals (id kept),
@@ -287,37 +299,34 @@ impl EventHandlers {
         self.send_clips_removed_ui_event(removed);
     }
 
-    /// `Q` in the arranger (`SequencerCommand::QuantizeClip`): quantizes the
-    /// whole lead clip, a take just captured included. The marquee, the only
-    /// selection the arranger shows, must hold that clip and no other, or the
-    /// press would seem to take in everything highlighted. The footer says
-    /// what was quantized, or why nothing was (`070-quantization.md`).
-    pub(super) fn quantize_clip_workflow(
+    /// `Q` in the arranger (`SequencerCommand::QuantizeRange`): quantizes the
+    /// notes starting in the marquee, on its tracks, or with no marquee
+    /// spanning time every note of the lead clip, a take just captured
+    /// included. The footer says what was quantized, or why nothing was
+    /// (`070-quantization.md`).
+    pub(super) fn quantize_range_workflow(
         &self,
         sequencer: &mut Sequencer,
         undo_record: &mut Record<UndoStep>,
         marquee: Option<TimeSelectionRect>,
     ) {
-        let Some(lead) = sequencer.selected_clip_id() else {
+        let marquee = marquee.filter(TimeSelectionRect::has_tick_range);
+        let Some(rect) = marquee.or_else(|| lead_clip_rect(sequencer)) else {
             self.send_status_ui_event("No clip at the cursor to quantize".to_owned());
             return;
         };
-        if let Some(rect) = marquee.filter(TimeSelectionRect::has_tick_range) {
-            let covered: Vec<Uuid> = sequencer.clip_ids_in(rect).map(|(_, id)| id).collect();
-            let refusal = match covered.as_slice() {
-                [id] if *id == lead => None,
-                [] => Some("The marquee isn't over the clip at the cursor"),
-                _ => Some("The marquee covers more than the clip at the cursor"),
-            };
-            if let Some(refusal) = refusal {
-                self.send_status_ui_event(refusal.to_owned());
-                return;
+        let edit = QuantizeRangeEdit::from_rect(sequencer, rect);
+        let quantized = self.record_edit(sequencer, undo_record, edit);
+        let message = match (quantized, marquee.is_some()) {
+            (true, true) => {
+                let span = span_label(rect.start, rect.end, sequencer.meter());
+                format!("Quantized {span}")
             }
-        }
-        let edit = QuantizeClipEdit::from_sequencer(sequencer);
-        if self.record_edit(sequencer, undo_record, edit) {
-            self.send_status_ui_event("Quantized the clip at the cursor".to_owned());
-        }
+            (true, false) => "Quantized the clip at the cursor".to_owned(),
+            (false, true) => "No notes in the marquee".to_owned(),
+            (false, false) => "No notes in the clip at the cursor".to_owned(),
+        };
+        self.send_status_ui_event(message);
     }
 
     /// The arranger's `⌘J` (`SequencerCommand::MergeClips`): one merged clip
@@ -403,10 +412,10 @@ impl EventHandlers {
         }
     }
 
-    /// A marquee transpose, its undo or its redo (`EditResult::ClipsTransposed`):
-    /// re-seeks, updates each clip's thumbnail, and refreshes the clip view
+    /// A marquee transpose or the arranger's quantize, its undo or its redo
+    /// (`EditResult::ClipNotesChanged`): re-seeks, updates each clip's thumbnail, and refreshes the clip view
     /// if it shows one of them. The event selections are untouched.
-    pub(super) fn clips_transposed_workflow(
+    pub(super) fn clip_notes_changed_workflow(
         &self,
         sequencer: &mut Sequencer,
         clips: &[ClipMetadata],
@@ -418,6 +427,10 @@ impl EventHandlers {
             .any(|clip| sequencer.selected_clip_id() == Some(clip.clip_id))
         {
             self.sync_clip_post_edit_workflow(sequencer);
+            // The refreshed notes come unselected.
+            if let Some(clip) = sequencer.selected_clip() {
+                self.send_events_selected_ui_event(clip.selected_event_ids());
+            }
         }
     }
 

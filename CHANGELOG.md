@@ -53,7 +53,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
   them back.
 - `⌘J` in the arranger with no marquee does the same to the clip at the cursor.
 - `Q` in the arranger quantizes the clip at the cursor, so a take just captured
-  can be quantized without going to the clip view first.
+  can be quantized without going to the clip view first. With a marquee it
+  quantizes the notes that start in it, in every clip it touches.
 - `Q` in the clip view, with no notes selected, quantizes the notes that start
   in the time selection: sweep over an empty row to quantize that stretch,
   whatever the pitches. With no time selection it still takes the whole clip.

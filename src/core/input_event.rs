@@ -427,10 +427,10 @@ pub(crate) enum InputEvent {
         /// The time selection `(start, end)` in event ticks, if any.
         span: Option<(i32, i32)>,
     },
-    /// `Q` in the Arranger: quantize the clip at the cursor, the marquee
-    /// riding along so a press over other clips is refused. Forwarded whole
-    /// to `SequencerCommand::QuantizeClip` (`070-quantization.md`).
-    QuantizeClip {
+    /// `Q` in the Arranger: quantize the notes in the marquee, or with
+    /// none the clip at the cursor. The handler decides which. Forwarded
+    /// whole to `SequencerCommand::QuantizeRange` (`070-quantization.md`).
+    QuantizeRange {
         /// The marquee selection, if any.
         time_bounds: Option<TimeSelectionRect>,
     },

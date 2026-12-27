@@ -15,7 +15,8 @@
 //! the tempo section it starts); `CreateClipsEdit` is
 //! the agent bridge's new clips, a paste that keeps the selection;
 //! `TransposeClipsEdit` moves every note of the clips a marquee covers whole
-//! (`archive/500-marquee-transpose.md`). See
+//! (`archive/500-marquee-transpose.md`), and `QuantizeRangeEdit` quantizes
+//! those starting in one (`070-quantization.md`). See
 //! `050-undo-redo.md` and `020-views-and-state.md`.
 
 use std::collections::HashSet;
@@ -29,6 +30,7 @@ use crate::models::region::Region;
 use super::super::Sequencer;
 use super::EditResult;
 
+mod clip_notes;
 mod commit_clip;
 mod copy_range;
 mod create_clips;
@@ -44,6 +46,7 @@ mod move_clip;
 mod move_range;
 mod mute_in_range;
 mod paste;
+mod quantize_range;
 mod resize_clip;
 mod retime_clip;
 mod split;
@@ -60,6 +63,7 @@ pub(crate) use move_clip::MoveClipEdit;
 pub(crate) use move_range::MoveRangeEdit;
 pub(crate) use mute_in_range::MuteInRangeEdit;
 pub(crate) use paste::PasteClipsEdit;
+pub(crate) use quantize_range::QuantizeRangeEdit;
 pub(crate) use resize_clip::ResizeClipEdit;
 pub(crate) use retime_clip::{RetimeClipEdit, RetimeRefusal};
 pub(crate) use split::SplitClipsEdit;

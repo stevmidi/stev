@@ -1770,12 +1770,11 @@ impl Display {
             InputEvent::Action(Action::MuteRange) => {
                 self.send_for_time_selection(|rect| InputEvent::MuteClipsInSelection { rect })
             }
-            // Quantize the clip at the cursor. The marquee rides along so a
-            // press over other clips is refused, never resolved to one of
-            // them. The clip view's `Q` is `Quantize`, below.
+            // Quantize the notes in the marquee, or with none the clip at the
+            // cursor. The clip view's `Q` is `Quantize`, below.
             InputEvent::Action(Action::QuantizeClip) => self
                 .input_event_tx
-                .send(InputEvent::QuantizeClip {
+                .send(InputEvent::QuantizeRange {
                     time_bounds: self.gesture.time_selection,
                 })
                 .is_ok(),

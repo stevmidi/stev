@@ -8,8 +8,7 @@
 //! where the post-edit selection or target-id set doesn't fit the macro. All
 //! return `EditResult::EventsModified` (see [`EditResult`]). `InsertCaptureEdit`
 //! is the one that adds notes from outside the clip: a take inserted by `/`.
-//! `QuantizeEventsEdit` also acts with nothing selected, and
-//! `QuantizeClipEdit` whatever is.
+//! `QuantizeEventsEdit` also acts with nothing selected.
 //! `InsertNotesEdit` (a double-click or `⌘+V`) and `DragNotesEdit` are
 //! the piano roll's note edits (`clip/note_edits.rs`). `ReplaceClipNotesEdit`
 //! is the agent bridge's, on a clip named by id. `ClearControllerSpanEdit` is the
@@ -939,19 +938,12 @@ impl ClipEventsEditState {
 /// `post_selection` determines which event IDs are passed as selected after
 /// the edit: `keep` preserves pre-edit selection, `clear` passes an empty vec.
 ///
-/// `constructor` optionally names the [`ClipEventsEditState`] constructor:
-/// `from_sequencer` (the default) refuses an empty selection,
-/// `from_selected_clip` accepts one.
-///
 /// `mutate` is the closure body applied to the clip during `edit()`.
 macro_rules! clip_events_edit {
     (@post_selection keep, $self_:ident) => { $self_.state.selected_event_ids.clone() };
     (@post_selection clear, $self_:ident) => { Vec::new() };
-    (@constructor $sequencer:ident) => { ClipEventsEditState::from_sequencer($sequencer) };
-    (@constructor $sequencer:ident $ctor:ident) => { ClipEventsEditState::$ctor($sequencer) };
     (
         $name:ident;
-        $(constructor = $ctor:ident;)?
         post_selection = $post:ident;
         mutate($self_:ident, $clip:ident) = $mutate:expr
     ) => {
@@ -962,7 +954,7 @@ macro_rules! clip_events_edit {
         impl $name {
             pub(crate) fn from_sequencer(sequencer: &Sequencer) -> Option<Self> {
                 Some(Self {
-                    state: clip_events_edit!(@constructor sequencer $($ctor)?)?,
+                    state: ClipEventsEditState::from_sequencer(sequencer)?,
                 })
             }
 
@@ -1025,15 +1017,6 @@ impl QuantizeEventsEdit {
         self.state.undo(sequencer)
     }
 }
-
-// `Q` in the arranger: the whole clip window, whatever is selected in the
-// clip (an undo there can leave notes selected), the selection kept.
-clip_events_edit!(
-    QuantizeClipEdit;
-    constructor = from_selected_clip;
-    post_selection = keep;
-    mutate(self, clip) = clip.quantize_window()
-);
 
 #[cfg(test)]
 mod tests {

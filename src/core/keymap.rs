@@ -108,7 +108,8 @@ pub(crate) enum Action {
     DeleteSelection,
     /// Mute the marquee's range (arranger).
     MuteRange,
-    /// Quantize every note in the clip at the cursor (arranger).
+    /// Quantize the notes starting in the marquee, or with none every note in
+    /// the clip at the cursor (arranger).
     QuantizeClip,
     /// Split clips at the cursor (arranger).
     Split,
@@ -781,7 +782,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
     row(
         Action::QuantizeClip,
         "arranger.quantize",
-        "Quantize the clip at the cursor",
+        "Quantize the clip or the marquee",
         ARRANGER,
         Scope::Arranger,
         &[Chord::plain(Key::Q)],

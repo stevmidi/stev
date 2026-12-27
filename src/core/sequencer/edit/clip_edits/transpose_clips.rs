@@ -2,17 +2,12 @@
 //! the clips an arranger marquee covers whole, moved together across its
 //! tracks. See `archive/500-marquee-transpose.md`.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-
-use uuid::Uuid;
-
 use crate::core::input_event::TimeSelectionRect;
-use crate::models::event::Event;
 
 use super::super::super::Sequencer;
 use super::super::EditResult;
-use super::{in_tracks, interior_clip_ids, metadata_for};
+use super::clip_notes::ClipNotesEditState;
+use super::{in_tracks, interior_clip_ids};
 
 // ---------------------------------------------------------------------------
 // TransposeClips
@@ -44,20 +39,12 @@ impl TransposeRefusal {
 
 /// Every note in each clip lying fully inside the marquee, on its tracks,
 /// moved `semitones` (`Clip::transpose_all_notes`): exactly what `⌘A` then
-/// `↑`/`↓` does in each clip, done together as one undo step. Each clip goes
-/// through [`Sequencer::edit_clip_events`], so a note moved while it sounds
-/// is released, and keeps its event list from before for undo. The clips'
-/// event selections, the marquee and the transport are left alone.
+/// `↑`/`↓` does in each clip, done together as one undo step.
 pub(crate) struct TransposeClipsEdit {
     /// How far every note moves.
     semitones: i32,
-    /// `(track, clip)` of every covered clip holding a note, found once at
-    /// construction; redo trusts them, the undo stack being linear.
-    targets: Vec<(usize, Uuid)>,
-    /// Each target's event list before the last `edit()`, one per target in
-    /// `targets` order (`None` for a clip gone), for `undo()`: shared with
-    /// the clip until the transpose writes it (`Clip::shared_events`).
-    pre_events: Vec<Option<Arc<Vec<Event>>>>,
+    /// Every covered clip holding a note, and their events from before.
+    state: ClipNotesEditState,
 }
 
 impl TransposeClipsEdit {
@@ -111,59 +98,26 @@ impl TransposeClipsEdit {
 
         Ok(Self {
             semitones,
-            targets,
-            pre_events: Vec::new(),
+            state: ClipNotesEditState::new(targets),
         })
     }
 
-    /// Snapshots each target's events and moves all its notes. Returns
-    /// [`EditResult::ClipsTransposed`].
+    /// Moves every note of each clip.
     pub(in crate::core::sequencer::edit) fn edit(
         &mut self,
         sequencer: &mut Sequencer,
     ) -> EditResult {
         let semitones = self.semitones;
-        self.pre_events = self
-            .targets
-            .iter()
-            .map(|&(track_idx, id)| {
-                sequencer.edit_clip_events(track_idx, id, |clip| {
-                    let pre_events = Arc::clone(clip.shared_events());
-                    clip.transpose_all_notes(semitones);
-                    pre_events
-                })
-            })
-            .collect();
-        self.transposed(sequencer)
+        self.state
+            .edit_each(sequencer, |clip| clip.transpose_all_notes(semitones))
     }
 
-    /// Puts back each target's events from before. Returns
-    /// [`EditResult::ClipsTransposed`].
+    /// Puts the notes back where they were.
     pub(in crate::core::sequencer::edit) fn undo(
         &mut self,
         sequencer: &mut Sequencer,
     ) -> EditResult {
-        let pre_events = std::mem::take(&mut self.pre_events);
-        for (&(track_idx, id), events) in self.targets.iter().zip(pre_events) {
-            let Some(events) = events else {
-                continue;
-            };
-            sequencer.edit_clip_events(track_idx, id, |clip| {
-                clip.restore_shared_events(events);
-            });
-        }
-        self.transposed(sequencer)
-    }
-
-    /// `ClipsTransposed` with every target's metadata now, or `NoOp` with
-    /// all of them gone.
-    fn transposed(&self, sequencer: &Sequencer) -> EditResult {
-        let ids: Vec<Uuid> = self.targets.iter().map(|&(_, id)| id).collect();
-        let clips = metadata_for(sequencer, &ids, &HashSet::new());
-        if clips.is_empty() {
-            return EditResult::NoOp;
-        }
-        EditResult::ClipsTransposed { clips }
+        self.state.undo(sequencer)
     }
 }
 
@@ -173,6 +127,7 @@ mod tests {
     use crate::core::config::MAX_TRACKS;
     use crate::core::sequencer::test_support::{clip_at, rect, test_sequencer};
     use crate::models::clip::Clip;
+    use crate::models::event::Event;
 
     use super::*;
 
@@ -212,8 +167,8 @@ mod tests {
             TransposeClipsEdit::from_marquee(&sequencer, rect(960, 1920, 0, 1), 12).unwrap();
         let result = edit.edit(&mut sequencer);
 
-        let EditResult::ClipsTransposed { clips } = result else {
-            panic!("expected ClipsTransposed");
+        let EditResult::ClipNotesChanged { clips } = result else {
+            panic!("expected ClipNotesChanged");
         };
         assert_eq!(clips.len(), 3);
         assert_eq!(pitches(&sequencer, 0), vec![vec![72, 72]]);

@@ -315,11 +315,11 @@ pub(crate) enum SequencerCommand {
         /// The piano roll's time selection `(start, end)`, if any.
         span: Option<(i32, i32)>,
     },
-    /// Quantize every note in the lead clip's window, whatever is selected in
-    /// it (`QuantizeClipEdit`, undoable). Refused with a footer line when
-    /// there is no lead clip, or when a marquee with a tick range holds
-    /// anything but that clip. Bound to `Q` in the Arranger.
-    QuantizeClip {
+    /// Quantize the notes starting in the marquee, on its tracks, or with no
+    /// marquee spanning time every note in the lead clip's window, whatever
+    /// is selected in a clip (`QuantizeRangeEdit`, undoable). With no such
+    /// note a footer line says so. Bound to `Q` in the Arranger.
+    QuantizeRange {
         /// The marquee selection, if any.
         time_bounds: Option<TimeSelectionRect>,
     },
