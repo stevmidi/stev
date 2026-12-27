@@ -168,8 +168,8 @@ impl EventHandlers {
                 );
             }
 
-            SequencerCommand::MergeClips { rect } => {
-                self.merge_clips_workflow(sequencer, undo_record, *rect);
+            SequencerCommand::MergeClips { time_bounds } => {
+                self.merge_clips_workflow(sequencer, undo_record, *time_bounds);
             }
 
             SequencerCommand::CopyClips { start, end } => {
@@ -1821,6 +1821,15 @@ mod tests {
         (h, clip_id, note_id)
     }
 
+    /// Adds a note past the window of [`harness_with_clip`]'s clip.
+    fn add_hidden_note(h: &mut Harness, clip_id: Uuid) {
+        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
+            clip.add_event(note_on(2000));
+            clip.add_event(note_off(2100));
+            clip.sort_events_by_tick();
+        });
+    }
+
     /// The wheel lane's `Delete`: one undo step that returns the span to
     /// rest, undone and redone whole; a span already at rest records none.
     #[test]
@@ -2207,19 +2216,14 @@ mod tests {
         assert_eq!(statuses(&h), ["Quantized the clip at the cursor"]);
     }
 
-    /// `⌘J` on the lead clip (the clip view's, and the arranger's with no
-    /// marquee): what the window hides goes, in place, as one undo step, and
+    /// The crop of the lead clip: what the window hides goes, in place, as one undo step, and
     /// the footer says so; with nothing hidden or no clip at the cursor it
     /// says that and records nothing.
     #[test]
     fn crop_takes_the_lead_clip_and_says_what_it_did() {
         let (mut h, clip_id, _) = harness_with_clip();
         let shown = note_ons(&h, clip_id);
-        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
-            clip.add_event(note_on(2000));
-            clip.add_event(note_off(2100));
-            clip.sort_events_by_tick();
-        });
+        add_hidden_note(&mut h, clip_id);
         let before = note_ons(&h, clip_id);
         let mut record = Record::new();
         statuses(&h);
@@ -2254,11 +2258,7 @@ mod tests {
     #[test]
     fn a_crop_and_its_undo_reframe_the_clip_view() {
         let (mut h, clip_id, _) = harness_with_clip();
-        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
-            clip.add_event(note_on(2000));
-            clip.add_event(note_off(2100));
-            clip.sort_events_by_tick();
-        });
+        add_hidden_note(&mut h, clip_id);
         let mut record = Record::new();
         let mut reframes = |h: &mut Harness, command| {
             h.ui_events.try_iter().for_each(drop);
@@ -2282,28 +2282,30 @@ mod tests {
         assert_eq!(reframes(&mut h, quantize), 0);
     }
 
-    /// `⌘J` with a marquee over exactly the lead clip crops it in place, as
-    /// with no marquee; a wider marquee merges it into a new clip.
+    /// The arranger's `⌘J` with no marquee spanning time, or one over
+    /// exactly the lead clip, crops it in place; a wider marquee merges it
+    /// into a new clip.
     #[test]
-    fn merging_exactly_the_lead_clip_crops_it_in_place() {
+    fn a_merge_with_only_the_lead_clip_crops_it_in_place() {
         let (mut h, clip_id, _) = harness_with_clip();
         let shown = note_ons(&h, clip_id);
-        h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
-            clip.add_event(note_on(2000));
-            clip.add_event(note_off(2100));
-            clip.sort_events_by_tick();
-        });
-        let merge = |end| SequencerCommand::MergeClips {
-            rect: rect(0, end, 0, 0),
+        add_hidden_note(&mut h, clip_id);
+        let merge = |end: Option<i32>| SequencerCommand::MergeClips {
+            time_bounds: end.map(|end| rect(0, end, 0, 0)),
         };
         let mut record = Record::new();
 
-        run_command(&mut h, &mut record, merge(1920));
-        assert_eq!(h.sequencer.selected_clip_id(), Some(clip_id));
-        assert_eq!(note_ons(&h, clip_id), shown);
-        assert_eq!(record.len(), 1);
+        // No marquee, a track-only one, and one over exactly the clip.
+        for end in [None, Some(0), Some(1920)] {
+            run_command(&mut h, &mut record, merge(end));
+            assert_eq!(h.sequencer.selected_clip_id(), Some(clip_id));
+            assert_eq!(note_ons(&h, clip_id), shown);
+            assert_eq!(record.len(), 1);
+            run_command(&mut h, &mut record, SequencerCommand::Undo);
+        }
 
-        run_command(&mut h, &mut record, merge(3840));
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        run_command(&mut h, &mut record, merge(Some(3840)));
         assert_ne!(h.sequencer.selected_clip_id(), Some(clip_id));
         assert_eq!(record.len(), 2);
     }

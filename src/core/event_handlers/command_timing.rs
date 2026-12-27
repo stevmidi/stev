@@ -210,7 +210,7 @@ const CASES: &[Case] = &[
         name: "MergeClips (all)",
         setup: none,
         command: |h| SequencerCommand::MergeClips {
-            rect: everything(h),
+            time_bounds: Some(everything(h)),
         },
     },
     Case {

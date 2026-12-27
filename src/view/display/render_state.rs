@@ -109,7 +109,7 @@ pub(super) struct RenderState {
     pub(super) clip_grid: PaneGrid,
     /// The clip view's home framing, in event ticks: the lead clip's reach
     /// (window, notes kept outside it, headroom) when it was opened
-    /// (`frame_clip_home`), held through edits so editing edges never moves
+    /// or last cropped (`frame_clip_home`), held through edits so editing edges never moves
     /// the view — only the shading changes. `None` outside a clip view.
     /// `220-capture-without-pending-view.md`.
     pub(super) clip_home_span: Option<(i32, i32)>,
@@ -121,9 +121,9 @@ pub(super) struct RenderState {
     /// framing.
     pub(super) clip_drag_span: Option<(i32, i32)>,
     /// The clip view's vertical home framing: the lead clip's note range,
-    /// padded, when it was opened (`latch_clip_home_notes`). The row height
-    /// comes from it and the pane height alone, so edits never re-fit the
-    /// view. `None` outside a clip view.
+    /// padded, when it was opened or last cropped (`latch_clip_home_notes`).
+    /// The row height comes from it and the pane height alone, so no other
+    /// edit re-fits the view. `None` outside a clip view.
     pub(super) clip_home_notes: Option<(u8, u8)>,
     /// The piano roll's vertical scroll: the view's centre in row units
     /// (`NoteAreaGeom::framed`), so the centre pitch holds when a resize

@@ -65,10 +65,10 @@ impl Display {
         clip_scroll_range(span_start, span_end, ppt, self.content_w())
     }
 
-    /// Frames a freshly opened clip (`ClipEntered`, `LeadClipChanged`): its
+    /// Frames a clip just opened or cropped (`frame_clip_afresh`): its
     /// whole reach across the width and its note range down the height
     /// (`latch_clip_home_notes`), frozen as the home framing until the user
-    /// zooms, scrolls or opens another clip. The event shapes must already
+    /// zooms, scrolls, crops the clip or opens another. The event shapes must already
     /// be rebuilt.
     pub(super) fn frame_clip_home(&mut self) {
         self.latch_clip_home_notes();

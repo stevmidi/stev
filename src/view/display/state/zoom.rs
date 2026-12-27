@@ -275,8 +275,8 @@ impl Display {
     }
 
     /// Back home, with the frozen home framing and the `Z` history dropped: on
-    /// every clip entry and exit, lead-clip change and project load (home is
-    /// the piano roll's starting framing, not a preference, and another
+    /// every clip entry and exit, lead-clip change, crop and project load (home
+    /// is the piano roll's starting framing, not a preference, and another
     /// clip's framings mean nothing here). The caller frames the new clip
     /// (`frame_clip_home`) where a clip view is showing.
     pub(in crate::view::display) fn reset_clip_zoom(&mut self) {

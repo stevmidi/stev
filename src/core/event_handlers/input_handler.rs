@@ -116,9 +116,9 @@ impl EventHandlers {
 
             InputEvent::Action(Action::MuteNotes) => self.handle_mute(),
 
-            // Crop the lead clip to its window, whatever is selected. The
-            // arranger's `⌘J` (`Merge`) is view-local: it merges the marquee,
-            // and with none sends this.
+            // Crop the open clip to its window, whatever is selected; the
+            // arranger's `⌘J` (`Merge`) goes through `Display`, for the
+            // marquee.
             InputEvent::Action(Action::CropClip) => {
                 self.send_sequencer(SequencerCommand::CropClip);
             }
@@ -544,8 +544,10 @@ impl EventHandlers {
             InputEvent::DuplicateClipsInSelection { rect } => {
                 self.send_sequencer(SequencerCommand::DuplicateClips { rect: *rect });
             }
-            InputEvent::MergeClipsInSelection { rect } => {
-                self.send_sequencer(SequencerCommand::MergeClips { rect: *rect });
+            InputEvent::MergeClipsInSelectionOrCrop { time_bounds } => {
+                self.send_sequencer(SequencerCommand::MergeClips {
+                    time_bounds: *time_bounds,
+                });
             }
             InputEvent::CopyClipsInSelection { start, end } => {
                 self.send_sequencer(SequencerCommand::CopyClips {

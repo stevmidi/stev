@@ -480,13 +480,12 @@ pub(crate) enum InputEvent {
         /// The marquee selection driving the track/tick span duplicated.
         rect: TimeSelectionRect,
     },
-    /// **⌘+J** — "Merge Clips": bake the marquee into one clip per
-    /// marqueed track (`PasteClipsEdit::merging`). The view only sends this
-    /// with a marquee spanning time; without one it sends
-    /// `Action::CropClip`, for the clip at the cursor.
-    MergeClipsInSelection {
-        /// The marquee selection driving the track/tick span merged.
-        rect: TimeSelectionRect,
+    /// **⌘+J** in the Arranger — "Merge Clips": bake the marquee into one
+    /// clip per marqueed track, or with none crop the clip at the cursor to
+    /// its window. The handler decides which (`merge_clips_workflow`).
+    MergeClipsInSelectionOrCrop {
+        /// The marquee selection, if any.
+        time_bounds: Option<TimeSelectionRect>,
     },
     /// Copy the time selection into the session clipboard: the portion of
     /// every clip on every track intersecting it. Like

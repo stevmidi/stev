@@ -311,15 +311,20 @@ impl EventHandlers {
         }
     }
 
-    /// `⌘J` over a marquee (`SequencerCommand::MergeClips`): one merged clip
-    /// per marqueed track. A marquee over exactly the lead clip has nothing
-    /// to merge and crops it in place, as with no marquee.
+    /// The arranger's `⌘J` (`SequencerCommand::MergeClips`): one merged clip
+    /// per marqueed track. With no marquee spanning time, or one over exactly
+    /// the lead clip, there is nothing to merge and it crops that clip in
+    /// place.
     pub(super) fn merge_clips_workflow(
         &self,
         sequencer: &mut Sequencer,
         undo_record: &mut Record<UndoStep>,
-        rect: TimeSelectionRect,
+        marquee: Option<TimeSelectionRect>,
     ) {
+        let Some(rect) = marquee.filter(TimeSelectionRect::has_tick_range) else {
+            self.crop_clip_workflow(sequencer, undo_record);
+            return;
+        };
         let is_lead_exactly = sequencer.lead_clip().is_some_and(|lead| {
             (lead.start_tick(), lead.end_tick()) == (rect.start, rect.end)
                 && sequencer
@@ -335,9 +340,10 @@ impl EventHandlers {
         }
     }
 
-    /// `⌘J` in the clip view, and in the arranger with no marquee
-    /// (`SequencerCommand::CropClip`) or one over exactly the lead clip: crops
-    /// the lead clip to its window. The footer says so, or why nothing
+    /// `⌘J` in the clip view (`SequencerCommand::CropClip`), and in the
+    /// arranger with nothing to merge
+    /// ([`merge_clips_workflow`](Self::merge_clips_workflow)): crops the lead
+    /// clip to its window. The footer says so, or why nothing
     /// changed: the arranger doesn't show what a window hides.
     pub(super) fn crop_clip_workflow(
         &self,

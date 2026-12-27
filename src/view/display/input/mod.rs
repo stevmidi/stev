@@ -1677,16 +1677,12 @@ impl Display {
             // marquee into one clip per marqueed track. With no marquee
             // spanning time it crops the clip at the cursor, as the clip
             // view's ⌘+J does.
-            InputEvent::Action(Action::Merge) => {
-                let event = self
-                    .gesture
-                    .time_selection
-                    .filter(TimeSelectionRect::has_tick_range)
-                    .map_or(InputEvent::Action(Action::CropClip), |rect| {
-                        InputEvent::MergeClipsInSelection { rect }
-                    });
-                self.input_event_tx.send(event).is_ok()
-            }
+            InputEvent::Action(Action::Merge) => self
+                .input_event_tx
+                .send(InputEvent::MergeClipsInSelectionOrCrop {
+                    time_bounds: self.gesture.time_selection,
+                })
+                .is_ok(),
             // The exact opposite of ⌘+I: same no-single-clip-fallback
             // shape (a duration-driven op is meaningless without a real time
             // selection), but closes the gap instead of opening one. Bound to
