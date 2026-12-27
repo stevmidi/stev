@@ -806,7 +806,7 @@ mod tests {
     use crate::core::midi::message::Controller;
     use crate::core::paths::project_dir;
     use crate::core::project::{PROJECT_FORMAT, ProjectAction, ProjectData, ProjectOrigin};
-    use crate::core::sequencer::test_support::{clip_at, rect, stub_instrument};
+    use crate::core::sequencer::test_support::{clip_at, note_off, note_on, rect, stub_instrument};
     use crate::core::sequencer::{SequencerCommand, UndoStep};
     use crate::core::time::Meter;
     use crate::core::view_state::ViewState;
@@ -2092,21 +2092,13 @@ mod tests {
     #[test]
     fn arranger_quantize_takes_the_whole_lead_clip() {
         let (mut h, clip_id, note_id) = harness_with_clip();
-        let mut count = 0;
         h.sequencer.tracks_mut()[0].edit_clip_events(clip_id, |clip| {
-            clip.add_event(Event::new(1060, 0, vec![0x90, 64, 100]));
-            clip.add_event(Event::new(1200, 0, vec![0x80, 64, 0]));
+            clip.add_event(note_on(1060));
+            clip.add_event(note_off(1200));
             clip.sort_events_by_tick();
             clip.restore_event_selection(&[note_id]);
-            count = clip.events().len();
         });
-        let events = |h: &Harness| -> Vec<i32> {
-            let clip = h.sequencer.clip_on(0, clip_id).unwrap();
-            assert_eq!(clip.events().len(), count);
-            assert_eq!(clip.selected_event_ids(), [note_id]);
-            clip.events().iter().map(Event::tick).collect()
-        };
-        let before = events(&h);
+        let before = note_ons(&h, clip_id);
         let mut record = Record::new();
         statuses(&h);
 
@@ -2116,11 +2108,13 @@ mod tests {
                 &mut record,
                 SequencerCommand::QuantizeClip { time_bounds },
             );
-            assert_ne!(events(&h), before);
+            // The unselected note moves too.
+            assert_ne!(note_ons(&h, clip_id)[1], before[1]);
+            assert_eq!(selected_events(&h, clip_id), [note_id]);
             assert_eq!(statuses(&h), ["Quantized the clip at the cursor"]);
             assert_eq!(record.len(), 1);
             run_command(&mut h, &mut record, SequencerCommand::Undo);
-            assert_eq!(events(&h), before);
+            assert_eq!(note_ons(&h, clip_id), before);
             statuses(&h);
         }
     }

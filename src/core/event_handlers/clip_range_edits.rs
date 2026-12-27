@@ -294,12 +294,10 @@ impl EventHandlers {
         };
         if let Some(rect) = marquee.filter(TimeSelectionRect::has_tick_range) {
             let covered: Vec<Uuid> = sequencer.clip_ids_in(rect).map(|(_, id)| id).collect();
-            let refusal = if covered.iter().any(|&id| id != lead) {
-                Some("The marquee covers more than the clip at the cursor")
-            } else if covered.is_empty() {
-                Some("The marquee isn't over the clip at the cursor")
-            } else {
-                None
+            let refusal = match covered.as_slice() {
+                [id] if *id == lead => None,
+                [] => Some("The marquee isn't over the clip at the cursor"),
+                _ => Some("The marquee covers more than the clip at the cursor"),
             };
             if let Some(refusal) = refusal {
                 self.send_status_ui_event(refusal.to_owned());
