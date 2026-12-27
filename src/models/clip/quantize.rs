@@ -59,6 +59,13 @@ impl Clip {
         }
     }
 
+    /// Whether [`quantize`](Self::quantize) over the `NoteOn`s at
+    /// `candidate_indices` would move any of them: not one that is already on
+    /// the grid, or close enough to it to be left alone.
+    pub(crate) fn would_quantize(&self, candidate_indices: &[usize]) -> bool {
+        !self.quantize_nudges(candidate_indices).is_empty()
+    }
+
     /// [`quantize`](Self::quantize) over the
     /// [`note_ons_played_in`](Self::note_ons_played_in) `[start, end)`,
     /// whatever is selected. Bound to `Q` in the arranger
@@ -89,11 +96,25 @@ impl Clip {
             .collect()
     }
 
-    /// The vote and the pull of [`quantize`](Self::quantize), over the
-    /// `NoteOn`s at `candidate_indices` — whichever notes the caller scoped.
+    /// Quantizes the `NoteOn`s at `candidate_indices` — whichever notes the
+    /// caller scoped.
     fn quantize_candidates(&mut self, candidate_indices: Vec<usize>) {
-        if candidate_indices.is_empty() {
+        let nudges = self.quantize_nudges(&candidate_indices);
+        if nudges.is_empty() {
             return;
+        }
+        let pairing = self.pair_note_events();
+        for (idx, nudge) in nudges {
+            self.nudge_note_pair(idx, nudge, &pairing);
+        }
+        self.sort_events_by_tick();
+    }
+
+    /// The vote and the pull of [`quantize`](Self::quantize): each of the
+    /// `NoteOn`s at `candidate_indices` that moves, with how far.
+    fn quantize_nudges(&self, candidate_indices: &[usize]) -> Vec<(usize, i32)> {
+        if candidate_indices.is_empty() {
+            return Vec::new();
         }
 
         let straight = time::sixteenth_straight_ticks();
@@ -125,8 +146,8 @@ impl Clip {
                 (triplet, false)
             };
 
-        let pairing = self.pair_note_events();
-        for idx in candidate_indices {
+        let mut nudges = Vec::new();
+        for &idx in candidate_indices {
             let tick = self.events[idx].tick();
             let nearest = if use_swung {
                 nearest_swung_grid_tick(tick, self.swing_pct)
@@ -142,12 +163,11 @@ impl Clip {
             }
 
             let nudge = ((signed_delta as f32) * strength).round() as i32;
-            if nudge == 0 {
-                continue;
+            if nudge != 0 {
+                nudges.push((idx, nudge));
             }
-            self.nudge_note_pair(idx, nudge, &pairing);
         }
-        self.sort_events_by_tick();
+        nudges
     }
 
     /// Analyses the NoteOn events in this clip and stores the detected swing percentage

@@ -79,11 +79,11 @@ pub(crate) use edit::{
     DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, EditResult,
     InsertCaptureEdit, InsertNotesEdit, InsertSilenceEdit, LandRideEdit, MoveClipEdit,
     MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit, NudgeNotesEdit, PassRefusal, PassStep,
-    PasteClipsEdit, PasteLead, QuantizeEventsEdit, QuantizeRangeEdit, RemoveTrackEdit,
-    RenameTrackEdit, ReplaceClipNotesEdit, ResizeClipEdit, RetimeClipEdit, RetimeRefusal,
-    SequencerEdit, SetKnobParamEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit, SetTempoMapEdit,
-    SetTrackOutputEdit, SplitClipsEdit, StepOutput, TempoGesture, TransposeClipsEdit, UndoStep,
-    ViewSnapshot, top_step,
+    PasteClipsEdit, PasteLead, QuantizeEventsEdit, QuantizeRangeEdit, QuantizeRefusal,
+    RemoveTrackEdit, RenameTrackEdit, ReplaceClipNotesEdit, ResizeClipEdit, RetimeClipEdit,
+    RetimeRefusal, SequencerEdit, SetKnobParamEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
+    SetTempoMapEdit, SetTrackOutputEdit, SplitClipsEdit, StepOutput, TempoGesture,
+    TransposeClipsEdit, UndoStep, ViewSnapshot, top_step,
 };
 pub(crate) use export::ExportRefusal;
 pub(crate) use instrument_event::ClipInstrumentEvent;

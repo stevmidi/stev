@@ -67,6 +67,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Fixed
 
+- `Q` over notes that are already on the grid no longer adds an undo step that
+  changes nothing; the footer says so instead.
 - Merging clips (`⌘J` in the arranger) and exporting a clip as MIDI lost a note
   held into a clip from before its start, such as the rest of a note split in
   two, though it plays. Both keep it now, from the clip's start.

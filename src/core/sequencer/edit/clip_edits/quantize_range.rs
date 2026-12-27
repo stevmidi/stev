@@ -11,6 +11,15 @@ use super::clip_notes::ClipNotesEditState;
 // QuantizeRange
 // ---------------------------------------------------------------------------
 
+/// Why a range has nothing to quantize.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuantizeRefusal {
+    /// No note starts in it.
+    NoNotes,
+    /// Notes start in it, and none of them would move.
+    OnGrid,
+}
+
 /// The notes that start inside a marquee, on its tracks, quantized clip by
 /// clip (`Clip::quantize_played_in`): each clip votes its own grid over its
 /// notes in the range, as its swing is its own. Whatever is selected in a
@@ -19,22 +28,33 @@ use super::clip_notes::ClipNotesEditState;
 pub(crate) struct QuantizeRangeEdit {
     /// The range, in arrangement ticks.
     range: (i32, i32),
-    /// The clips with a note starting in it, and their events from before.
+    /// The clips with a note in it that moves, and their events from before.
     state: ClipNotesEditState,
 }
 
 impl QuantizeRangeEdit {
-    /// Builds the edit for `rect`. `None` when no note starts in it.
-    pub(crate) fn from_rect(sequencer: &Sequencer, rect: TimeSelectionRect) -> Option<Self> {
+    /// Builds the edit for `rect`, or says why there is nothing to do there.
+    pub(crate) fn from_rect(
+        sequencer: &Sequencer,
+        rect: TimeSelectionRect,
+    ) -> Result<Self, QuantizeRefusal> {
+        let mut refusal = QuantizeRefusal::NoNotes;
         let targets: Vec<_> = sequencer
             .clip_ids_in(rect)
             .filter(|&(track_idx, id)| {
-                sequencer
-                    .clip_on(track_idx, id)
-                    .is_some_and(|clip| !clip.note_ons_played_in(rect.start, rect.end).is_empty())
+                sequencer.clip_on(track_idx, id).is_some_and(|clip| {
+                    let notes = clip.note_ons_played_in(rect.start, rect.end);
+                    if !notes.is_empty() {
+                        refusal = QuantizeRefusal::OnGrid;
+                    }
+                    clip.would_quantize(&notes)
+                })
             })
             .collect();
-        (!targets.is_empty()).then(|| Self {
+        if targets.is_empty() {
+            return Err(refusal);
+        }
+        Ok(Self {
             range: (rect.start, rect.end),
             state: ClipNotesEditState::new(targets),
         })
@@ -141,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn is_none_with_no_note_starting_in_the_range() {
+    fn refuses_a_range_with_no_note_starting_in_it() {
         let mut sequencer = test_sequencer();
         sequencer.tracks_mut()[0].add_clip(&clip_with_notes(0, 1920, &[100]));
         for empty in [
@@ -149,7 +169,26 @@ mod tests {
             rect(0, 1920, 1, 1),
             rect(3840, 5760, 0, 0),
         ] {
-            assert!(QuantizeRangeEdit::from_rect(&sequencer, empty).is_none());
+            let refused = QuantizeRangeEdit::from_rect(&sequencer, empty).err();
+            assert_eq!(refused, Some(QuantizeRefusal::NoNotes));
         }
+    }
+
+    /// Notes already on the grid are no edit, and a clip of them beside one
+    /// that moves is left out of it.
+    #[test]
+    fn leaves_out_what_is_already_on_the_grid() {
+        let mut sequencer = test_sequencer();
+        sequencer.tracks_mut()[0].add_clip(&clip_with_notes(0, 1920, &[0, 960]));
+        let marquee = rect(0, 3840, 0, 0);
+        let refused = QuantizeRangeEdit::from_rect(&sequencer, marquee).err();
+        assert_eq!(refused, Some(QuantizeRefusal::OnGrid));
+
+        sequencer.tracks_mut()[0].add_clip(&clip_with_notes(1920, 1920, &[100]));
+        let mut edit = QuantizeRangeEdit::from_rect(&sequencer, marquee).unwrap();
+        let EditResult::ClipNotesChanged { clips } = edit.edit(&mut sequencer) else {
+            panic!("expected ClipNotesChanged");
+        };
+        assert_eq!(clips.len(), 1);
     }
 }

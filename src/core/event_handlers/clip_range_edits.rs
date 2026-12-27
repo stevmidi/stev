@@ -17,7 +17,7 @@ use undo::Record;
 use crate::core::agent::span_label;
 use crate::core::input_event::{CLIP_CLIPBOARD_SENTINEL, TimeSelectionRect};
 use crate::core::sequencer::{
-    CropClipEdit, DeleteInRangeEdit, PasteClipsEdit, PasteLead, QuantizeRangeEdit,
+    CropClipEdit, DeleteInRangeEdit, PasteClipsEdit, PasteLead, QuantizeRangeEdit, QuantizeRefusal,
     TransposeClipsEdit, UndoStep,
 };
 
@@ -315,18 +315,27 @@ impl EventHandlers {
             self.send_status_ui_event("No clip at the cursor to quantize".to_owned());
             return;
         };
-        let edit = QuantizeRangeEdit::from_rect(sequencer, rect);
-        let quantized = self.record_edit(sequencer, undo_record, edit);
-        let message = match (quantized, marquee.is_some()) {
-            (true, true) => {
+        let edit = match QuantizeRangeEdit::from_rect(sequencer, rect) {
+            Ok(edit) => edit,
+            Err(refusal) => {
+                let message = match refusal {
+                    QuantizeRefusal::OnGrid => "Already on the grid",
+                    QuantizeRefusal::NoNotes if marquee.is_some() => "No notes in the marquee",
+                    QuantizeRefusal::NoNotes => "No notes in the clip at the cursor",
+                };
+                self.send_status_ui_event(message.to_owned());
+                return;
+            }
+        };
+        if self.record_edit(sequencer, undo_record, Some(edit)) {
+            let message = if marquee.is_some() {
                 let span = span_label(rect.start, rect.end, sequencer.meter());
                 format!("Quantized {span}")
-            }
-            (true, false) => "Quantized the clip at the cursor".to_owned(),
-            (false, true) => "No notes in the marquee".to_owned(),
-            (false, false) => "No notes in the clip at the cursor".to_owned(),
-        };
-        self.send_status_ui_event(message);
+            } else {
+                "Quantized the clip at the cursor".to_owned()
+            };
+            self.send_status_ui_event(message);
+        }
     }
 
     /// The arranger's `⌘J` (`SequencerCommand::MergeClips`): one merged clip

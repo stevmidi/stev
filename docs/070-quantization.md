@@ -15,6 +15,8 @@ Quantization logic lives in `src/models/clip/quantize.rs`.
   - A note played just ahead of the marquee's start is outside it, as in the clip view; start the marquee earlier to take it.
   - This reverses an earlier decision: a marquee `Q` over several clips (`QuantizeInRangeEdit`) was once removed because keeping track of what it would move got too complicated. "What starts inside moves, nothing else" is the rule that keeps it simple; don't add exceptions to it.
 
+- **A press that would move nothing is no edit** (2026-12-27): when every candidate is on the grid, or close enough to be left alone (`Clip::would_quantize`), neither pane records an undo step, and the footer says "Already on the grid". A step that changes nothing would make the next `⌘Z` look dead, drop what could be redone, and end the `,`/`.` passes of a take just captured. In the arranger a clip with nothing to move is left out of the step (`QuantizeRefusal`).
+
 - **Notes only**: quantize moves `NoteOn`/`NoteOff` pairs and leaves every other event — a recorded pitch bend or mod-wheel move (`090`) — where it was played. Without a controller lane to see them that is the honest choice; a fork adding lanes decides whether they follow.
 
 ## Swing

@@ -63,7 +63,7 @@ pub(crate) use move_clip::MoveClipEdit;
 pub(crate) use move_range::MoveRangeEdit;
 pub(crate) use mute_in_range::MuteInRangeEdit;
 pub(crate) use paste::PasteClipsEdit;
-pub(crate) use quantize_range::QuantizeRangeEdit;
+pub(crate) use quantize_range::{QuantizeRangeEdit, QuantizeRefusal};
 pub(crate) use resize_clip::ResizeClipEdit;
 pub(crate) use retime_clip::{RetimeClipEdit, RetimeRefusal};
 pub(crate) use split::SplitClipsEdit;

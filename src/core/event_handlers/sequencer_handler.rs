@@ -353,14 +353,20 @@ impl EventHandlers {
             }
 
             SequencerCommand::QuantizeEvents { span } => {
-                // With only a time selection, and no note in it, there is
-                // nothing to quantize: never the whole clip instead.
-                if span.is_some()
-                    && let Some(clip) = sequencer.selected_clip()
-                    && clip.quantize_targets(*span).is_empty()
-                {
-                    self.send_status_ui_event("No notes in the time selection".to_owned());
-                    return;
+                // A press that would move nothing records no undo step. With
+                // only a time selection and no note in it, that is never the
+                // whole clip instead.
+                if let Some(clip) = sequencer.selected_clip() {
+                    let notes = clip.quantize_targets(*span);
+                    if !clip.would_quantize(&notes) {
+                        let message = match (notes.is_empty(), span) {
+                            (false, _) => "Already on the grid",
+                            (true, Some(_)) => "No notes in the time selection",
+                            (true, None) => "No notes in the clip",
+                        };
+                        self.send_status_ui_event(message.to_owned());
+                        return;
+                    }
                 }
                 self.record_edit(
                     sequencer,
@@ -2217,6 +2223,37 @@ mod tests {
         );
     }
 
+    /// Notes already on the grid: neither pane's `Q` records a step, and
+    /// what could be redone still can.
+    #[test]
+    fn quantize_on_the_grid_records_nothing() {
+        let (mut h, clip_id, _) = harness_with_clip();
+        add_note(&mut h, clip_id, 100);
+        let mut record = Record::new();
+        let arranger = || SequencerCommand::QuantizeRange { time_bounds: None };
+        run_command(&mut h, &mut record, arranger());
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        let off_grid = note_ons(&h, clip_id)[1];
+        // Only the note that starts on the grid.
+        let on_grid = [
+            SequencerCommand::QuantizeEvents {
+                span: Some((0, 50)),
+            },
+            SequencerCommand::QuantizeRange {
+                time_bounds: Some(rect(0, 50, 0, 0)),
+            },
+        ];
+        statuses(&h);
+
+        for quantize in on_grid {
+            run_command(&mut h, &mut record, quantize);
+        }
+
+        assert_eq!(statuses(&h), ["Already on the grid"; 2]);
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        assert_ne!(note_ons(&h, clip_id)[1], off_grid);
+    }
+
     /// The reason for the arranger's `Q`: a take just captured is the lead
     /// clip, so the press right after the `/` quantizes it.
     #[test]
@@ -2225,6 +2262,9 @@ mod tests {
         let mut record = Record::new();
         h.sequencer.handle_midi_input(&[0x90, 60, 100], 0);
         h.sequencer.handle_midi_input(&[0x80, 60, 0], 400);
+        // Off the grid, so there is something to move.
+        h.sequencer.handle_midi_input(&[0x90, 62, 100], 1060);
+        h.sequencer.handle_midi_input(&[0x80, 62, 0], 1400);
         run_command(
             &mut h,
             &mut record,

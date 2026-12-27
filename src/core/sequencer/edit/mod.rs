@@ -50,8 +50,8 @@ pub(crate) use automation_edits::{ClearAutomationSpanEdit, LandRideEdit};
 pub(crate) use clip_edits::{
     CommitClipEdit, CreateClipsEdit, DeleteInRangeEdit, DeleteTimeEdit, DuplicateClipsEdit,
     DuplicateTimeEdit, InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit,
-    PasteClipsEdit, QuantizeRangeEdit, ResizeClipEdit, RetimeClipEdit, RetimeRefusal,
-    SplitClipsEdit, TransposeClipsEdit,
+    PasteClipsEdit, QuantizeRangeEdit, QuantizeRefusal, ResizeClipEdit, RetimeClipEdit,
+    RetimeRefusal, SplitClipsEdit, TransposeClipsEdit,
 };
 pub(crate) use event_edits::{
     ClearControllerSpanEdit, CropClipEdit, DeleteSelectedEventsEdit, DragEventsVelocityEdit,
