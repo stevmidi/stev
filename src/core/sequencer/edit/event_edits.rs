@@ -781,7 +781,7 @@ impl ClearControllerSpanEdit {
 // refuses a clip with nothing hidden, so no empty step enters the record.
 // ---------------------------------------------------------------------------
 
-/// The clip view's `⌘+J`, and the arranger's with no marquee: the lead clip
+/// The clip view's `⌘+J`, and the arranger's with only one clip to act on: it is
 /// cropped to its window ([`Clip::cropped_events`]). It sounds as it did and stays as it is — its
 /// place, length, swing, mute and event ticks — with what the window hid
 /// gone, so `[`/`]` can't bring it back; `undo()` does. `⌘+J` over a
@@ -796,11 +796,17 @@ pub(crate) struct CropClipEdit {
 }
 
 impl CropClipEdit {
-    /// The crop of the selected clip. `None` with no clip, or when its
-    /// window hides nothing.
-    pub(crate) fn from_sequencer(sequencer: &Sequencer) -> Option<Self> {
-        let cropped = sequencer.selected_clip()?.cropped_events()?;
-        let state = ClipEventsEditState::from_selected_clip(sequencer)?;
+    /// The crop of `clip_id` on `track_idx`. `None` when that clip isn't
+    /// there, or its window hides nothing.
+    pub(crate) fn new(sequencer: &Sequencer, track_idx: usize, clip_id: Uuid) -> Option<Self> {
+        let clip = sequencer.clip_on(track_idx, clip_id)?;
+        let cropped = clip.cropped_events()?;
+        let state = ClipEventsEditState {
+            track_idx,
+            clip_id,
+            selected_event_ids: clip.selected_event_ids(),
+            pre_events: None,
+        };
         let kept: HashSet<Uuid> = cropped.iter().map(Event::id).collect();
         let mut kept_selection = state.selected_event_ids.clone();
         kept_selection.retain(|id| kept.contains(id));
@@ -1312,13 +1318,18 @@ mod tests {
         );
     }
 
+    fn crop_of_lead(sequencer: &Sequencer) -> Option<CropClipEdit> {
+        let track_idx = sequencer.selected_track_index()?;
+        CropClipEdit::new(sequencer, track_idx, sequencer.selected_clip_id()?)
+    }
+
     /// The crop drops the hidden note, keeps the selection's notes that are
     /// left, and undo and redo put each state back; with nothing hidden
     /// there is no edit.
     #[test]
     fn a_crop_drops_the_hidden_notes_until_undone() {
         let (mut sequencer, note_60_id, _) = sequencer_with_two_notes();
-        assert!(CropClipEdit::from_sequencer(&sequencer).is_none());
+        assert!(crop_of_lead(&sequencer).is_none());
 
         let clip = sequencer.selected_clip_mut().unwrap();
         let late = Event::new(1200, 0, vec![0x90, 67, 90]);
@@ -1330,7 +1341,7 @@ mod tests {
         let ids = |clip: &Clip| clip.events().iter().map(Event::id).collect::<Vec<_>>();
         let before = ids(clip);
 
-        let mut edit = CropClipEdit::from_sequencer(&sequencer).unwrap();
+        let mut edit = crop_of_lead(&sequencer).unwrap();
         for _ in 0..2 {
             let EditResult::EventsModified {
                 selected_event_ids, ..

@@ -14,7 +14,7 @@
 use egui::Pos2;
 use uuid::Uuid;
 
-use crate::core::{input_event::TimeSelectionRect, view_state::Pane};
+use crate::core::{input_event::TimeSelectionRect, keymap::Action, view_state::Pane};
 use crate::models::clip::ClipEdge;
 
 use super::input::{AutomationMark, EdgeArming};
@@ -263,6 +263,14 @@ impl GestureState {
         self.note_drag.is_some() || self.velocity_drag.is_some()
     }
 
+    /// Whether `action` does nothing for now: `⌘J` and undo/redo while the
+    /// mouse holds notes. A crop, or taking one back, frames the clip view
+    /// afresh, which would move the grid under the held pointer and the notes
+    /// with it.
+    pub(super) fn blocks_action(&self, action: Action) -> bool {
+        self.holds_notes() && matches!(action, Action::CropClip | Action::Undo | Action::Redo)
+    }
+
     /// The tick an automation-lane press landed on while its button is held
     /// (`AutomationMark::anchor`): `Some` exactly while a stretch is being
     /// dragged.
@@ -296,6 +304,7 @@ impl GestureState {
 #[cfg(test)]
 mod tests {
     use super::GestureState;
+    use crate::core::keymap::Action;
     use crate::view::display::pointer_state::VelocityDrag;
 
     #[test]
@@ -321,6 +330,12 @@ mod tests {
         assert!(velocity.holds_notes());
         assert!(!marquee.holds_notes());
         assert!(!GestureState::default().holds_notes());
+
+        for action in [Action::CropClip, Action::Undo, Action::Redo] {
+            assert!(velocity.blocks_action(action));
+            assert!(!marquee.blocks_action(action));
+        }
+        assert!(!velocity.blocks_action(Action::TogglePlayback));
     }
 
     #[test]

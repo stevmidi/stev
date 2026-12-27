@@ -373,7 +373,7 @@ impl EventHandlers {
                 self.quantize_clip_workflow(sequencer, undo_record, *time_bounds);
             }
 
-            SequencerCommand::CropClip => self.crop_clip_workflow(sequencer, undo_record),
+            SequencerCommand::CropClip => self.crop_lead_clip_workflow(sequencer, undo_record),
 
             SequencerCommand::ClearControllerSpan {
                 controller,
@@ -2250,6 +2250,46 @@ mod tests {
                 "No clip at the cursor to crop",
             ]
         );
+    }
+
+    /// A marquee over exactly one clip crops it wherever the cursor is, as
+    /// one drawn right to left leaves it on the clip's end: the clip keeps its
+    /// id and mute, and on the selected track it becomes the lead, as a
+    /// merged clip does. Undo puts the old lead back and redo the new one.
+    /// On another track the lead stays.
+    #[test]
+    fn merging_exactly_one_clip_crops_it_wherever_the_cursor_is() {
+        let (mut h, clip_id, _) = harness_with_clip();
+        let shown = note_ons(&h, clip_id);
+        add_hidden_note(&mut h, clip_id);
+        h.sequencer.clip_on_mut(0, clip_id).unwrap().set_muted(true);
+        h.sequencer.set_cursor_tick(1920);
+        h.handlers
+            .sync_clip_selection_to_cursor_workflow(&mut h.sequencer);
+        assert_eq!(h.sequencer.selected_clip_id(), None);
+        let merge = || SequencerCommand::MergeClips {
+            time_bounds: Some(rect(0, 1920, 0, 0)),
+        };
+        let mut record = Record::new();
+        statuses(&h);
+
+        run_command(&mut h, &mut record, merge());
+        assert_eq!(statuses(&h), ["Cropped the clip to its window"]);
+        assert_eq!(note_ons(&h, clip_id), shown);
+        assert!(h.sequencer.clip_on(0, clip_id).unwrap().is_muted());
+        assert_eq!(h.sequencer.selected_clip_id(), Some(clip_id));
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(h.sequencer.selected_clip_id(), None);
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        assert_eq!(h.sequencer.selected_clip_id(), Some(clip_id));
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+
+        let other_track = h.sequencer.track_id_by_index(1).unwrap();
+        h.sequencer.select_track(Some(other_track));
+        run_command(&mut h, &mut record, merge());
+        assert_eq!(note_ons(&h, clip_id), shown);
+        assert_eq!(h.sequencer.selected_track_index(), Some(1));
+        assert_eq!(h.sequencer.selected_clip_id(), None);
     }
 
     /// The crop, its undo and its redo each have the clip view frame the

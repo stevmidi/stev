@@ -23,6 +23,15 @@ use crate::core::sequencer::{
 
 use super::*;
 
+/// The clip `rect` covers, with its track, when it is the only one and spans
+/// exactly the tick range.
+fn only_clip_spanning(sequencer: &Sequencer, rect: TimeSelectionRect) -> Option<(usize, Uuid)> {
+    let mut covered = sequencer.clip_ids_in(rect);
+    let (track_idx, clip_id) = covered.next().filter(|_| covered.next().is_none())?;
+    let clip = sequencer.clip_on(track_idx, clip_id)?;
+    ((clip.start_tick(), clip.end_tick()) == (rect.start, rect.end)).then_some((track_idx, clip_id))
+}
+
 /// The three UI buckets a range carve produces — trimmed originals (id kept),
 /// new right-hand pieces, and clips cleared whole. Groups the `carve_*` fields
 /// of `EditResult::ClipsPasted`/`ClipsUnpasted` so the paste workflows stay
@@ -312,9 +321,10 @@ impl EventHandlers {
     }
 
     /// The arranger's `⌘J` (`SequencerCommand::MergeClips`): one merged clip
-    /// per marqueed track. With no marquee spanning time, or one over exactly
-    /// the lead clip, there is nothing to merge and it crops that clip in
-    /// place.
+    /// per marqueed track. With no marquee spanning time there is nothing to
+    /// merge and it crops the lead clip; a marquee over exactly one clip
+    /// crops that one, lead or not (a marquee drawn right to left leaves the
+    /// cursor on the clip's end, outside it).
     pub(super) fn merge_clips_workflow(
         &self,
         sequencer: &mut Sequencer,
@@ -322,18 +332,11 @@ impl EventHandlers {
         marquee: Option<TimeSelectionRect>,
     ) {
         let Some(rect) = marquee.filter(TimeSelectionRect::has_tick_range) else {
-            self.crop_clip_workflow(sequencer, undo_record);
+            self.crop_lead_clip_workflow(sequencer, undo_record);
             return;
         };
-        let is_lead_exactly = sequencer.lead_clip().is_some_and(|lead| {
-            (lead.start_tick(), lead.end_tick()) == (rect.start, rect.end)
-                && sequencer
-                    .clip_ids_in(rect)
-                    .map(|(_, id)| id)
-                    .eq([lead.id()])
-        });
-        if is_lead_exactly {
-            self.crop_clip_workflow(sequencer, undo_record);
+        if let Some(clip) = only_clip_spanning(sequencer, rect) {
+            self.crop_clip_workflow(sequencer, undo_record, clip);
         } else {
             let edit = PasteClipsEdit::merging(sequencer, rect);
             self.record_edit(sequencer, undo_record, edit);
@@ -341,22 +344,35 @@ impl EventHandlers {
     }
 
     /// `⌘J` in the clip view (`SequencerCommand::CropClip`), and in the
-    /// arranger with nothing to merge
-    /// ([`merge_clips_workflow`](Self::merge_clips_workflow)): crops the lead
-    /// clip to its window. The footer says so, or why nothing
-    /// changed: the arranger doesn't show what a window hides.
-    pub(super) fn crop_clip_workflow(
+    /// arranger with no marquee: crops the lead clip to its window.
+    pub(super) fn crop_lead_clip_workflow(
         &self,
         sequencer: &mut Sequencer,
         undo_record: &mut Record<UndoStep>,
     ) {
-        let edit = CropClipEdit::from_sequencer(sequencer);
+        let lead = sequencer
+            .selected_track_index()
+            .zip(sequencer.selected_clip_id());
+        match lead {
+            Some(clip) => self.crop_clip_workflow(sequencer, undo_record, clip),
+            None => self.send_status_ui_event("No clip at the cursor to crop".to_owned()),
+        }
+    }
+
+    /// Crops a clip, given with its track, to its window. The footer says so,
+    /// or that nothing changed: the arranger doesn't show what a window
+    /// hides.
+    fn crop_clip_workflow(
+        &self,
+        sequencer: &mut Sequencer,
+        undo_record: &mut Record<UndoStep>,
+        (track_idx, clip_id): (usize, Uuid),
+    ) {
+        let edit = CropClipEdit::new(sequencer, track_idx, clip_id);
         let message = if self.record_edit(sequencer, undo_record, edit) {
             "Cropped the clip to its window"
-        } else if sequencer.selected_clip_id().is_some() {
-            "Nothing outside the clip's window to crop"
         } else {
-            "No clip at the cursor to crop"
+            "Nothing outside the clip's window to crop"
         };
         self.send_status_ui_event(message.to_owned());
     }

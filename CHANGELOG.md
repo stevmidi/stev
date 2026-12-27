@@ -60,6 +60,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- Undo and redo do nothing while the mouse holds a note, as the arrow keys
+  already did. `Esc` still cancels the drag.
 - Projects saved by this version need Stev 0.25 or later.
 
 ### Fixed

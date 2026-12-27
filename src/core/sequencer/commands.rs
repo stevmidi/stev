@@ -151,8 +151,8 @@ pub(crate) enum SequencerCommand {
     /// Consolidate): bakes the marquee into one clip per marqueed track,
     /// spanning exactly its tick range, carving what it replaces.
     /// No-ops if the marquee overlaps no clip or the merge would change
-    /// nothing. With no marquee spanning time, or one over exactly the lead
-    /// clip, it crops that clip in place, as [`CropClip`](Self::CropClip).
+    /// nothing. With no marquee spanning time, it crops the lead clip in place, as
+    /// [`CropClip`](Self::CropClip), and with one over exactly one clip, that clip.
     MergeClips {
         /// The marquee selection, if any.
         time_bounds: Option<TimeSelectionRect>,

@@ -285,6 +285,13 @@ impl EventHandlers {
                     clip.restore_event_selection(&selected_event_ids);
                 }
 
+                // A crop's clip on the selected track is the lead after it,
+                // as a merged clip is: a marquee can name one the cursor is
+                // outside of.
+                if cropped && sequencer.selected_track_index() == Some(track_idx) {
+                    self.select_clip_workflow(sequencer, Some((track_idx, clip_id)));
+                }
+
                 // An event edit, or its undo or redo, on a clip that isn't
                 // the lead (the agent bridge's `replace_clip_notes`, or ⌘Z
                 // after the lead moved on): the clip panel shows another

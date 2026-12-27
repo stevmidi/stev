@@ -94,8 +94,8 @@ pub(super) fn cum_height_from_top(note: u8, row_h: f32) -> f32 {
 
 /// The note range a clip opens on: its notes padded by half an octave each
 /// side (clamped to 0..127), or C2..B5 for an empty clip. Saved as the
-/// vertical home framing when the clip opens (`Display::latch_clip_home_notes`),
-/// so an edit never re-fits the view.
+/// vertical home framing when the clip opens or is cropped
+/// (`Display::latch_clip_home_notes`), so no other edit re-fits the view.
 pub(super) fn home_note_range(notes: impl IntoIterator<Item = u8>) -> (u8, u8) {
     match min_max(notes) {
         Some((lo, hi)) => (lo.saturating_sub(6), hi.saturating_add(6).min(127)),
