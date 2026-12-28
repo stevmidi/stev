@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-28
+
 ### Added
 
 - Tempo sections: a project can change tempo along the timeline. `S` starts a
