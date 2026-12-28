@@ -625,7 +625,7 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - On a VST3 track, a live key and a clip note of the same pitch now double up where the plugin allows it, as in a DAW: neither cuts the other.
 - CLAP plugins that accept native note events (Surge XT, Repro-5 and Repro-1 among them) now get them, with note ids, so clip and live notes of the same pitch can stay apart there too. Plugins that only take MIDI, such as Vital and the TAL synths, are unchanged.
 - A transport stop, a jump or a loop wrap always ends the clip's sounding notes on plugin tracks, even a pitch you are holding on the keyboard. Your own note plays on if the plugin keeps the two apart, and ends with the clip's if not. Other live notes are untouched, as before.
-- Linux and Windows support is off the roadmap. They still build in CI, and a port from someone who will use and maintain it is welcome (`CONTRIBUTING.md`, `docs/260-porting.md`).
+- Linux and Windows support is off the roadmap. They still build in CI, and a port from someone who will use and maintain it is welcome (`CONTRIBUTING.md`, `docs/archive/260-porting.md`).
 
 ### Fixed
 
@@ -948,7 +948,7 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - **`⇧Tab` steps back through the rows of Settings → MIDI**; it used to
   step forward, like `Tab`.
 - **Commands go through one keymap** (`src/core/keymap.rs`), the groundwork
-  for rebinding them in Settings (`docs/320-keyboard-shortcuts.md`). The
+  for rebinding them in Settings (`docs/archive/320-keyboard-shortcuts.md`). The
   default keys are unchanged, but a key now needs its exact modifiers: a
   stray one that used to be ignored is a different chord, so `⌘\`, `⇧Space`
   or `⌘⌫` (carve) no longer do anything. Layouts that type `\`, `/`, `[`,
@@ -1267,7 +1267,7 @@ play freely, and keep what you just played.
 
 Developed and tested on macOS. Linux and Windows build and pass the tests in
 CI but are untested, and have MIDI Out only: no plugin host
-(`docs/260-porting.md`).
+(`docs/archive/260-porting.md`).
 
 ---
 

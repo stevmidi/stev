@@ -16,7 +16,7 @@ Arranger Navigation). **Phase 3 landed 2026-09-23** (bare `Z` / `X`,
 `zoom_arranger_to_fit` / `zoom_arranger_back` in `state/zoom.rs`, `ZoomHistory`
 in `render_state.rs`). Phase 4 not started; its clip-view half (adaptive
 grid, plus zoom and `Z`/`X` in the piano roll) is designed in
-`200-clip-view-zoom.md`. The *Current architecture*
+`archive/200-clip-view-zoom.md`. The *Current architecture*
 section below describes the pre-phase-1 code; read it as history.
 
 Phase-1 deviations from this brief, deliberate:
@@ -389,7 +389,7 @@ a preference, a scroll position is not) — but re-clamp `scroll_x` against it.
    snap mentions, `010`'s `+`/`-` line.
 3. **Zoom to selection / history** *(done 2026-09-23 — bare `Z` / `X`, see
    Status)*.
-4. **Optional, later** *(clip-view half now briefed in `200-clip-view-zoom.md`)*: run the clip views' fixed bar/beat/16th grid through
+4. **Optional, later** *(clip-view half now briefed in `archive/200-clip-view-zoom.md`)*: run the clip views' fixed bar/beat/16th grid through
    the same `grid_tiers` with `snap_floor = 1/16` (or 1/32) so the two views
    share one grid rule instead of two hard-coded ones; beat sub-labels; a
    fixed-grid toggle (Ableton ⌘5) if adaptive ever annoys — every DAW offers

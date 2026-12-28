@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Stev.app's Info.plist. scripts/macos/bundle.sh replaces @VERSION@ with
      Cargo.toml's version. The .stev type is declared here and opened by
-     src/view/appkit.rs (docs/330-macos-app.md, phase 4). -->
+     src/view/appkit.rs (docs/archive/330-macos-app.md, phase 4). -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>

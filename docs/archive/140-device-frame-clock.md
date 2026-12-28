@@ -213,7 +213,7 @@ session. This is an accumulating *offset*, not jitter.
    compares the two) but becomes a real, accumulating offset the moment a second
    timeline is involved. None of `midi-seq`'s current features do this — which is
    exactly why the work is deferred. **The likely route in for this project:**
-   `120-daw-track-sync.md` already runs a virtual MCU port to Logic, but for
+   `archive/120-daw-track-sync.md` already runs a virtual MCU port to Logic, but for
    *track selection only* — no transport, no MTC, no MIDI clock. Extend that to
    running the two transports together, or add MIDI clock out, and this brief
    becomes live on that day rather than on a symptom.

@@ -5,7 +5,7 @@ full-window view you enter and leave into a **panel** that can dock below
 the arranger, Ableton-style (Live's detail view). The panel always shows the
 clip under the arranger cursor on the selected track. The clip view as it
 stands today is documented in `020-views-and-state.md` § Views,
-`030-ui-design.md` and `200-clip-view-zoom.md`. Read those first.
+`030-ui-design.md` and `archive/200-clip-view-zoom.md`. Read those first.
 
 **Status:** brief written 2026-09-24, with every decision below settled with
 the user the same day. **Phase 1 implemented 2026-09-24** on

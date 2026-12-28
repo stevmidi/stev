@@ -90,7 +90,7 @@ impl EventHandlers {
             // (the arranger cursor stays put). In `Arranger` it is the play /
             // stop toggle. One global action whose meaning follows the pane,
             // so the clip view's arm must come first: a global action and a
-            // scoped one can't share a default chord (`docs/320`).
+            // scoped one can't share a default chord (`docs/archive/320`).
             InputEvent::Action(Action::PlayFromCursor)
                 if matches!(
                     self.clip_context(),

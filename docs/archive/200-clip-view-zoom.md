@@ -1,7 +1,7 @@
 # Clip view zoom (design brief, phases 1–3 implemented)
 
 This is the design brief for horizontal zoom in the piano roll (`Clip` /
-`ClipEdit`). It carries `190-arranger-zoom.md` phase 4 into the clip views.
+`ClipEdit`). It carries `archive/190-arranger-zoom.md` phase 4 into the clip views.
 Phases 1–3 are implemented (see Status); the rest of this brief is the
 plan they were built from. Read `190` first: this brief reuses its
 mechanisms (anchored zoom, `grid_tiers`, the `Z`/`X` fit and history) and
