@@ -192,6 +192,9 @@ impl EventHandlers {
 
             SequencerCommand::SelectClipSpan { track_idx, clip_id } => {
                 self.select_clip_span_workflow(sequencer, *track_idx, *clip_id);
+                // From the press alone: clip moves and imports run the
+                // workflow too, and those are edits.
+                self.send_arranger_cursor_moved_ui_event();
             }
 
             SequencerCommand::MoveClip {

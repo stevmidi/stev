@@ -80,6 +80,13 @@ impl EventHandlers {
             .ok();
     }
 
+    /// Fans out [`UiEvent::ArrangerCursorMoved`], and wakes the view: a
+    /// click on the cursor's own place changes nothing else on screen.
+    pub(super) fn send_arranger_cursor_moved_ui_event(&self) {
+        self.ui_event_tx.send(UiEvent::ArrangerCursorMoved).ok();
+        self.request_repaint();
+    }
+
     /// Fans out [`UiEvent::EventsUpdated`].
     pub(super) fn send_events_updated_ui_event(&self, clip_view: ClipView) {
         self.ui_event_tx

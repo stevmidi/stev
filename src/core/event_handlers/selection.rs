@@ -257,6 +257,18 @@ impl EventHandlers {
         sequencer.sync_selected_clip_cursor_with_arranger();
     }
 
+    /// After the user moved the arranger cursor: the lead clip and its cursor
+    /// follow ([`sync_clip_selection_to_cursor_workflow`]), then the clip
+    /// view is told. For the user's own moves only: an edit, an undo or a
+    /// project load that leaves the cursor somewhere re-syncs the lead clip
+    /// without this (`750-clip-view-state.md` decision 12).
+    ///
+    /// [`sync_clip_selection_to_cursor_workflow`]: Self::sync_clip_selection_to_cursor_workflow
+    pub(super) fn follow_user_cursor_move_workflow(&self, sequencer: &mut Sequencer) {
+        self.sync_clip_selection_to_cursor_workflow(sequencer);
+        self.send_arranger_cursor_moved_ui_event();
+    }
+
     /// A click in a track's lane: the cursor first, so the lead clip is
     /// picked once, at the click, and announced with its cursor already there
     /// (the clip view opens a zoomed-in clip centred on it).
@@ -268,7 +280,7 @@ impl EventHandlers {
     ) {
         sequencer.set_cursor_tick(tick);
         self.select_track_workflow(sequencer, track_idx);
-        self.sync_clip_selection_to_cursor_workflow(sequencer);
+        self.follow_user_cursor_move_workflow(sequencer);
     }
 
     /// The arranger clip band press: puts the cursor on the clip's start,
@@ -401,9 +413,14 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use crossbeam_channel::Receiver;
+    use undo::Record;
     use uuid::Uuid;
 
-    use crate::core::event_handlers::test_harness::{add_clip, harness};
+    use crate::core::event_handlers::test_harness::{
+        Harness, add_clip, harness, muted_metronome, run_command, transport,
+    };
+    use crate::core::sequencer::{SequencerCommand, UndoStep};
+    use crate::core::transport::TransportCommand;
     use crate::core::view_state::{Pane, ViewState};
     use crate::view::display::UiEvent;
 
@@ -586,6 +603,145 @@ mod tests {
         h.handlers
             .cycle_selected_track_workflow(&mut h.sequencer, -1);
         assert_eq!(h.sequencer.selected_track_index(), Some(last));
+    }
+
+    /// Runs a transport command through the handlers.
+    fn run_transport(h: &mut Harness, cmd: TransportCommand) {
+        let mut transport = transport(h);
+        h.handlers.handle_transport_command(
+            &cmd,
+            &mut transport,
+            &mut h.sequencer,
+            &muted_metronome(),
+        );
+    }
+
+    /// How many `ArrangerCursorMoved`s were sent since the last call, every
+    /// other event dropped.
+    fn cursor_moves(h: &Harness) -> usize {
+        h.ui_events
+            .try_iter()
+            .filter(|event| matches!(event, UiEvent::ArrangerCursorMoved))
+            .count()
+    }
+
+    /// The user's arranger cursor moves each tell the clip view once: the
+    /// arrows, a click (on the cursor's own place too), a stopped marker
+    /// recall and a band press (`750-clip-view-state.md` decision 12).
+    #[test]
+    fn the_users_arranger_cursor_moves_tell_the_clip_view() {
+        let mut h = harness();
+        let mut record: Record<UndoStep> = Record::new();
+        let (clip_id, _) = add_clip(&mut h.sequencer, 0);
+        h.sequencer.markers_mut().set(1, 960);
+
+        for (name, cmd) in [
+            ("arrow", TransportCommand::MoveCursor { ticks: 240 }),
+            (
+                "click",
+                TransportCommand::SetCursorAndSelectClip { tick: 480 },
+            ),
+            (
+                "same spot",
+                TransportCommand::SetCursorAndSelectClip { tick: 480 },
+            ),
+            ("marker", TransportCommand::RecallMarker { number: 1 }),
+        ] {
+            run_transport(&mut h, cmd);
+            assert_eq!(cursor_moves(&h), 1, "{name}");
+        }
+        for cmd in [
+            SequencerCommand::PlaceCursorOnTrack {
+                track_idx: 0,
+                tick: 480,
+            },
+            SequencerCommand::SelectClipSpan {
+                track_idx: 0,
+                clip_id,
+            },
+        ] {
+            run_command(&mut h, &mut record, cmd);
+            assert_eq!(cursor_moves(&h), 1);
+        }
+    }
+
+    /// The view hears of a move onto another clip after that clip and its
+    /// cursor are in place, so it centres the new one.
+    #[test]
+    fn a_cursor_move_is_told_after_the_lead_clip_it_changes() {
+        let mut h = harness();
+        add_clip(&mut h.sequencer, 1920);
+
+        run_transport(
+            &mut h,
+            TransportCommand::SetCursorAndSelectClip { tick: 2400 },
+        );
+
+        let order: Vec<_> = h
+            .ui_events
+            .try_iter()
+            .filter_map(|event| match event {
+                UiEvent::LeadClipChanged { .. } => Some("lead"),
+                UiEvent::ArrangerCursorMoved => Some("cursor"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, ["lead", "cursor"]);
+        assert_eq!(h.sequencer.selected_clip_cursor_tick(), Some(480));
+    }
+
+    /// An edit, its undo and its redo move the cursor without telling the
+    /// clip view, and so does a cursor move inside it.
+    #[test]
+    fn edits_and_clip_cursor_moves_dont_tell_the_clip_view() {
+        let mut h = harness();
+        let mut record: Record<UndoStep> = Record::new();
+        let (clip_id, _) = add_clip(&mut h.sequencer, 0);
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::SelectClipSpan {
+                track_idx: 0,
+                clip_id,
+            },
+        );
+        cursor_moves(&h);
+
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::MoveClip {
+                track_idx: 0,
+                clip_id,
+                to_track_idx: 0,
+                to_start_tick: 3840,
+            },
+        );
+        assert_eq!(h.sequencer.cursor_tick(), 3840);
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(h.sequencer.cursor_tick(), 0);
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        assert_eq!(h.sequencer.cursor_tick(), 3840);
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::CommitClipClickByTicks(480),
+        );
+        assert_eq!(cursor_moves(&h), 0);
+    }
+
+    /// Running, a marker recall jumps playback and leaves the cursor, so the
+    /// clip view hears nothing.
+    #[test]
+    fn a_running_marker_recall_doesnt_tell_the_clip_view() {
+        let mut h = harness();
+        add_clip(&mut h.sequencer, 0);
+        h.sequencer.markers_mut().set(1, 960);
+        h.running.store(true, Ordering::Relaxed);
+
+        run_transport(&mut h, TransportCommand::RecallMarker { number: 1 });
+
+        assert_eq!(cursor_moves(&h), 0);
     }
 
     /// Moving off every clip announces "no lead clip".

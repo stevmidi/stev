@@ -173,6 +173,7 @@ impl Display {
                     self.clear_event_marquee();
                     self.clear_clip_time_spans();
                 }
+                UiEvent::ArrangerCursorMoved => self.follow_arranger_cursor(),
                 UiEvent::EventsUpdated { clip_view } => {
                     self.lead_clip_time = Some(ClipTimeAtomics::of(&clip_view));
                     // Refresh arranger thumbnail before events are consumed.

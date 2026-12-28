@@ -4,7 +4,8 @@
 //! toward the cursor (unless a manual trackpad scroll suspended it);
 //! `sync_clip_scroll` only keeps the clip view valid — it never zooms or
 //! scrolls on the user's behalf, and edits leave it still
-//! (`220-capture-without-pending-view.md`). See `030-ui-design.md`,
+//! (`220-capture-without-pending-view.md`); an arranger cursor move centres it
+//! (`follow_arranger_cursor`, `zoom.rs`). See `030-ui-design.md`,
 //! `archive/200-clip-view-zoom.md`.
 
 use crate::core::time::px_per_beat_to_ppt;
@@ -211,8 +212,9 @@ impl Display {
 
     /// Per-frame clip-view scroll, run before the frame's scroll snapshot. The
     /// app never zooms or scrolls the clip view on the user's behalf
-    /// (`220-capture-without-pending-view.md`): no cursor-follow, no re-fit
-    /// after an edit. This only keeps the view valid — a zoom back at the
+    /// (`220-capture-without-pending-view.md`): no re-fit after an edit, no
+    /// following the clip cursor or the playhead (an arranger cursor move is
+    /// the user's, and arrives as an event: `follow_arranger_cursor`). This only keeps the view valid — a zoom back at the
     /// home scale becomes home again (`clip_zoom_state`), a scale that changed
     /// without the user (a window resize at home) keeps the same tick at the
     /// left edge, and the scroll stays within `clip_scroll_span`, which edits
@@ -532,7 +534,8 @@ pub(super) fn clip_scroll_range(
 /// `[scroll_x, scroll_x + viewport_w]`, then clamp into
 /// `min_scroll_x..=max_scroll_x` (the lower bound is bar 1). The caller passes
 /// two structural grid units, so an unclamped page always lands on a visible
-/// bar line. The clip view doesn't follow (`220`).
+/// bar line. The clip view doesn't page: an arranger cursor move centres it
+/// (`Display::follow_arranger_cursor`).
 fn followed_scroll_x(
     mut scroll_x: f32,
     cursor_tick: f32,

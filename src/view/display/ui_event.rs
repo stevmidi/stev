@@ -180,6 +180,12 @@ pub(crate) enum UiEvent {
         /// Full render snapshot of the new lead clip, if any.
         clip_view: Option<ClipView>,
     },
+    /// The user moved the arranger cursor (or clicked where it stands), and
+    /// the lead clip's cursor has followed: the clip view centres on it
+    /// (`750-clip-view-state.md` decision 9). Sent after the
+    /// `LeadClipChanged` of a move onto another clip. Never sent for an edit,
+    /// an undo or a redo, wherever they leave the cursor.
+    ArrangerCursorMoved,
     /// An event joined the selection.
     EventSelected {
         /// Id of the event that was selected.

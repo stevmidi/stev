@@ -396,6 +396,26 @@ impl Display {
         });
     }
 
+    /// The user moved the arranger cursor (`UiEvent::ArrangerCursorMoved`):
+    /// centres the clip view on the lead clip's cursor, which has followed
+    /// it, in time only and at once (`750-clip-view-state.md` decisions 9–11).
+    /// At home it stays while the cursor is in view. A no-op with the clip
+    /// view hidden or showing no clip.
+    pub(in crate::view::display) fn follow_arranger_cursor(&mut self) {
+        if !self.is_pane_visible(Pane::Clip) || self.lead_clip_time.is_none() {
+            return;
+        }
+        self.in_pane(Pane::Clip, |d| {
+            let cursor_tick = d.cursor_tick_atomic().load(Ordering::Relaxed);
+            let ppt = px_per_beat_to_ppt(d.clip_px_per_beat());
+            let cursor_px = cursor_tick as f32 * ppt - d.render.clip_scroll_x;
+            let at_home = d.render.clip_px_per_beat.is_none();
+            if cursor_move_centres(at_home, cursor_px, d.content_w()) {
+                d.centre_clip_on_cursor();
+            }
+        });
+    }
+
     /// What the clip view shows right now, as a restorable framing — the home
     /// scale standing in for `None`.
     fn clip_framing(&self) -> Framing {
@@ -476,6 +496,16 @@ impl Display {
             Pane::Clip => self.in_pane(Pane::Clip, Self::zoom_clip_back),
         }
     }
+}
+
+/// Whether an arranger cursor move centres the clip view, the cursor now
+/// `cursor_px` from the left edge of a `viewport_w`-wide view: always when
+/// zoomed, so where the cursor lands on screen is known in advance; at home
+/// only when it is out of view, since the scroll range reaches past the home
+/// framing and centring would shift a clip that was never zoomed
+/// (`750-clip-view-state.md` decisions 9 and 10).
+fn cursor_move_centres(at_home: bool, cursor_px: f32, viewport_w: f32) -> bool {
+    !at_home || !(0.0..=viewport_w).contains(&cursor_px)
 }
 
 /// What clip-view `Z` frames: the hull of the selected notes' `[start, end)`
@@ -688,9 +718,9 @@ fn zoom_anchor_tick(
 mod tests {
     use super::{
         Framing, centred_scroll_x, clip_fit_framing, clip_zoom_state, clip_zoom_to_fit_range,
-        default_arranger_px_per_beat, fit_framing, fit_px_per_beat, min_arranger_px_per_beat,
-        retimed_framing, zoom_anchor_tick, zoom_to_fit_range, zoomed_clip_state,
-        zoomed_px_per_beat, zoomed_scroll_x,
+        cursor_move_centres, default_arranger_px_per_beat, fit_framing, fit_px_per_beat,
+        min_arranger_px_per_beat, retimed_framing, zoom_anchor_tick, zoom_to_fit_range,
+        zoomed_clip_state, zoomed_px_per_beat, zoomed_scroll_x,
     };
     use crate::core::config::{
         ARRANGER_MIN_PX_PER_BEAT, ARRANGER_ZOOM_OUT_HEADROOM, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
@@ -830,6 +860,21 @@ mod tests {
             zoom_anchor_tick(None, 100.0, scroll_x, ppt, viewport_w),
             1200.0
         );
+    }
+
+    /// Zoomed, every arranger cursor move centres the clip view, the cursor
+    /// in view or not; at home only one that leaves the view.
+    #[test]
+    fn a_cursor_move_centres_a_zoomed_clip_and_leaves_home_alone_in_view() {
+        for cursor_px in [-1.0, 0.0, 400.0, 1000.0, 1001.0] {
+            assert!(cursor_move_centres(false, cursor_px, 1000.0));
+        }
+        for in_view in [0.0, 400.0, 1000.0] {
+            assert!(!cursor_move_centres(true, in_view, 1000.0));
+        }
+        for out_of_view in [-1.0, 1001.0] {
+            assert!(cursor_move_centres(true, out_of_view, 1000.0));
+        }
     }
 
     #[test]

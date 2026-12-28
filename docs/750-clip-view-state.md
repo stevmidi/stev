@@ -1,6 +1,6 @@
 # The Clip View Keeps Its View and Follows the Cursor
 
-**Status: agreed 2026-12-28. Phase 1 built and hand-tested 2026-12-28; phase 2 not built. Issue: #69.** A clip's zoom and vertical scroll are remembered while Stev runs, so leaving a clip and coming back shows it as it was left. Where it is scrolled to in time isn't remembered: the arranger cursor decides that. A zoomed-in clip opens centred on the cursor, and moving the cursor in the arranger centres the clip view on it. Two phases.
+**Status: agreed 2026-12-28. Phase 1 built and hand-tested 2026-12-28; phase 2 built and hand-tested 2026-12-28. Issue: #69.** A clip's zoom and vertical scroll are remembered while Stev runs, so leaving a clip and coming back shows it as it was left. Where it is scrolled to in time isn't remembered: the arranger cursor decides that. A zoomed-in clip opens centred on the cursor, and moving the cursor in the arranger centres the clip view on it. Two phases.
 
 ## Background
 
@@ -81,6 +81,7 @@ The clip view doesn't follow the cursor either. An arranger cursor move already 
 ### Changes while building
 
 - **The bookkeeping is a type of its own** (`kept_clip_views.rs`, `KeptClipViews`): the kept views and which clip the fields on screen belong to. A clip owns them only while the clip view shows it. Hidden, or with a take on screen, nothing owns them, so nothing is kept from them and what was kept waits. `Shift+Tab` from the arranger hides the panel without a `ClipExited`, so every hide goes through `hide_clip_panel`, which keeps the view first.
+- **A lane click is a command of its own** (`SequencerCommand::PlaceCursorOnTrack`, added after phase 1), so it sends phase 2's event too. The three cursor-only paths (`MoveCursor`, `set_cursor_workflow`, the lane click) share `follow_user_cursor_move_workflow`: re-sync the lead clip, then `UiEvent::ArrangerCursorMoved`. The view answers in `follow_arranger_cursor`.
 
 ### Docs the build owes
 

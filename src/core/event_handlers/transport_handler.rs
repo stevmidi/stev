@@ -145,7 +145,7 @@ impl EventHandlers {
                 transport.move_cursor(*ticks);
                 // A cursor move places the lane's hand (`570` § 2).
                 sequencer.place_performance_lane_hand();
-                self.sync_clip_selection_to_cursor_workflow(sequencer);
+                self.follow_user_cursor_move_workflow(sequencer);
             }
             TransportCommand::SetCursorAndSelectClip { tick } => {
                 self.set_cursor_workflow(*tick, transport, sequencer);
@@ -199,7 +199,7 @@ impl EventHandlers {
 impl EventHandlers {
     /// Places the arranger cursor at `tick`, as a click in the lanes or a
     /// stopped marker recall does: the lane's hand is placed around it
-    /// (`570` § 2) and the lead clip follows it.
+    /// (`570` § 2), and the lead clip and the clip view follow it.
     pub(super) fn set_cursor_workflow(
         &self,
         tick: i32,
@@ -208,7 +208,7 @@ impl EventHandlers {
     ) {
         transport.set_cursor_tick(tick);
         sequencer.place_performance_lane_hand();
-        self.sync_clip_selection_to_cursor_workflow(sequencer);
+        self.follow_user_cursor_move_workflow(sequencer);
     }
 }
 
