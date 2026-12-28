@@ -310,7 +310,7 @@ impl Display {
     }
 
     /// The bundles whose scan failed, with why — empty until the scan
-    /// delivers (`docs/660-plugin-rescan.md`).
+    /// delivers (`docs/archive/660-plugin-rescan.md`).
     pub(super) fn plugin_scan_failures(&self) -> &[FailedPlugin] {
         self.instruments
             .plugin_catalog
@@ -329,7 +329,7 @@ impl Display {
     /// `"plugin-catalog-scan"` thread, trying the failures again and picking
     /// up what was installed since (and VST3 plugins updated since). The
     /// browser keeps the old list, the Plugins row's arrow turning, until the
-    /// new one arrives in one piece (`docs/660-plugin-rescan.md` decisions 8
+    /// new one arrives in one piece (`docs/archive/660-plugin-rescan.md` decisions 8
     /// to 10).
     pub(super) fn rescan_plugins(&mut self) {
         if !self.plugin_rescan_available() {

@@ -1,5 +1,5 @@
 //! The arranger's automation lane under the pointer and the keyboard
-//! (`KeyFocus::AutomationLane`, `730-track-automation.md` decision 31). A
+//! (`KeyFocus::AutomationLane`, `archive/730-track-automation.md` decision 31). A
 //! press in the lane gives it the keyboard and drops the arranger's marquee,
 //! so the `Delete` that follows can't be mistaken for one on clips; a drag
 //! marks a stretch of the shown knob's curve, snapped to the arranger grid.

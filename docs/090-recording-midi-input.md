@@ -17,7 +17,7 @@ capture covers it. Key files: `src/core/midi/input.rs`,
   input — the sostenuto and soft pedals, a hardware controller's other CCs, aftertouch,
   program change — is played live (thru and the plugin tap) and never recorded. While the
   performance lane is armed its octave buttons (CC28/CC29) go to the sequencer too, for the
-  lane's handler, never the capture buffer (`570-lane-octave-buttons.md` § 3). The one thing
+  lane's handler, never the capture buffer (`archive/570-lane-octave-buttons.md` § 3). The one thing
   the buffer takes while armed is the release of a note it holds open
   (`Sequencer::record_release_while_armed`): a key pressed on a track and let go on the lane.
   A port that closes (unplugged, or another picked) releases its held notes, everywhere
@@ -27,7 +27,7 @@ capture covers it. Key files: `src/core/midi/input.rs`,
   notes: `Controller` (`core/midi/message.rs`), pitch bend or a CC by number; only the two wheels and the pedal have a rest (`Controller::rest`,
   listed in `Controller::RESTING`): bend centred, the mod wheel and the pedal at 0.
 - **A knob's parameter, turned by hand**, kept beside the buffer rather than in it
-  (`730-track-automation.md`): it lands on the track, not in a clip. A turn is
+  (`archive/730-track-automation.md`): it lands on the track, not in a clip. A turn is
   not MIDI, so it doesn't come through the router: `Display` sends `HoldKnob` at the
   turn's start, `SetKnobValue` per move and `ReleaseKnob` at its end, whether the turn is
   a drag on Stev's knob or the control in the plugin's editor (`knob_panel.rs`,
@@ -73,7 +73,7 @@ capture covers it. Key files: `src/core/midi/input.rs`,
   controller the take didn't move is left alone; a wheel off its rest where the take's
   window starts counts as a move there (`Clip::carry_resting_onto`), for new clips too.
 - **A take's knob turns land on the track where they were heard**
-  (`730-track-automation.md` decisions 8–14, `TakenRide::land`), in the same undo step as its
+  (`archive/730-track-automation.md` decisions 8–14, `TakenRide::land`), in the same undo step as its
   notes: each grip replaces what the track had from the hold to the release and nothing more,
   nothing is written back after it, and a parameter's first ride also writes the value from
   before it at tick 0.

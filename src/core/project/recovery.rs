@@ -80,7 +80,7 @@ pub(crate) fn recovery_path() -> PathBuf {
 }
 
 /// What a copy says of itself, read before the copy is: its project's format
-/// (`620-stable-project-file.md` decision 5).
+/// (`archive/620-stable-project-file.md` decision 5).
 #[derive(Deserialize)]
 struct CopyHeader {
     /// The project's.
@@ -88,12 +88,12 @@ struct CopyHeader {
 }
 
 /// Why a copy wasn't offered: what the `RECOVERY` notice says
-/// (`archive/410-crash-recovery.md` decision 15, `620-stable-project-file.md`
+/// (`archive/410-crash-recovery.md` decision 15, `archive/620-stable-project-file.md`
 /// decision 12).
 #[derive(Debug)]
 pub(crate) enum RecoveryReadError {
     /// A newer Stev wrote it, `saved_by` when the copy says, and it was
-    /// kept as `name` beside where it was (`620-stable-project-file.md`
+    /// kept as `name` beside where it was (`archive/620-stable-project-file.md`
     /// decision 6).
     Kept {
         /// The name it is kept under.
@@ -153,7 +153,7 @@ impl fmt::Display for RecoveryReadError {
 /// checked as a project file's is, an older one migrated. A copy in a newer
 /// format, left by a newer Stev before a crash, is renamed out of the way,
 /// never deleted and never onto another file: this Stev would write over it
-/// at its first unsaved change (`620-stable-project-file.md` decision 6).
+/// at its first unsaved change (`archive/620-stable-project-file.md` decision 6).
 pub(crate) fn read_recovery_copy(path: &Path) -> Result<Option<RecoveryCopy>, RecoveryReadError> {
     let json = match fs::read_to_string(path) {
         Ok(json) => json,

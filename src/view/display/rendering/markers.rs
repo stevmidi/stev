@@ -1,4 +1,4 @@
-//! Painting the arranger's marker strip (`600-markers.md` decision 2): a
+//! Painting the arranger's marker strip (`archive/600-markers.md` decision 2): a
 //! band of its own right under the timeline strip, in the ruler's
 //! `bg_timeline` with no seam between them, closed off underneath by the
 //! lanes' groove seam, with a quiet `Marker` label in the track column
@@ -7,7 +7,7 @@
 //! has one (`2 Chorus`), standing on the strip's floor beside the cursor
 //! triangle (`marker_strip_floor`); the marker selected while the strip has the
 //! keyboard is drawn in `accent`, and one held in a drag where it would
-//! land. A tempo section marker (`740-tempo-sections.md` decision 3) is a pole
+//! land. A tempo section marker (`archive/740-tempo-sections.md` decision 3) is a pole
 //! on its bar line and its tempo beside it (`93.00`), unfilled and under the
 //! numbered flags, so it reads apart from them and covers none; selected, it
 //! is filled and on top as they are. The lanes' grid lines run through the strip under the flags;

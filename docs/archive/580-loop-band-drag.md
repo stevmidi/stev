@@ -30,7 +30,7 @@ How the region changes today, all through the transport thread, none of it an un
 
 **7. It does not touch whether looping is on** (decided with the user 2026-11-25). A drag, of an edge or the body, moves bounds and nothing else: with looping off the band stays dimmed (`draw_region`'s `loop_dim`) and the drag changes where it would loop, turned on later with `⌘L`. This differs from `⌘L` over a marquee, which re-enables looping, deliberately: that command is "loop *this*", a drag is "adjust the loop I have".
 
-**8. The sole-clip rule still wins on the next clip edit.** While the project has one clip the loop *is* that clip and follows its edges (`clip_resized_workflow`, `220`). A drag detaches it, and the next edit of that clip's edges snaps the loop back onto the clip. That is the rule as written ("edits to the only clip move the loop") and keeping it means no state remembering "the user moved this loop". With two or more clips a dragged loop stays put, unless it lies exactly on a clip whose edge then moves (`740-tempo-sections.md` decision 13).
+**8. The sole-clip rule still wins on the next clip edit.** While the project has one clip the loop *is* that clip and follows its edges (`clip_resized_workflow`, `220`). A drag detaches it, and the next edit of that clip's edges snaps the loop back onto the clip. That is the rule as written ("edits to the only clip move the loop") and keeping it means no state remembering "the user moved this loop". With two or more clips a dragged loop stays put, unless it lies exactly on a clip whose edge then moves (`archive/740-tempo-sections.md` decision 13).
 
 **9. While playing.** The drag works running or stopped. A body drag lands the whole loop somewhere else under the playhead: the playhead keeps running, and if it is now outside the loop it runs on until it meets a loop boundary (the same as an end dragged behind it). An end dragged in behind the playhead leaves it running on past the end until it next passes a loop boundary or is stopped, as for `[`/`]` and the clip edge drag (`220` § Playback during edits); a start dragged past the playhead is the same case mirrored. `SetRegion`'s clock phase sync (`150`) is the one that runs on every change today, which is fine at the rate of one per grid step. While the performance lane is selected the loop does not wrap (`110`) and the band is dimmed; it can still be dragged, and it takes effect when the lane is deselected. While an audio export runs the transport belongs to it (`audio_export_transport_command`): a drag is dropped there like every transport command.
 
@@ -40,7 +40,7 @@ How the region changes today, all through the transport thread, none of it an un
 - **No ⌥-drag copy** of the band: there is one loop.
 - **No keyboard twin.** The region has no key of its own on purpose (`020` § Plain `+/-`...: only `⌘L` mutates it); `[`/`]` are the clip's edges.
 - **No snap to clip edges or the cursor**, only the grid.
-- **No autoscroll** while dragging off the edge of the view, as with the other edge drags. *Replaced 2026-12-18 by `720-drag-autoscroll.md`: the band, edge or body, auto-scrolls in time held near or past an edge of the arranger.*
+- **No autoscroll** while dragging off the edge of the view, as with the other edge drags. *Replaced 2026-12-18 by `archive/720-drag-autoscroll.md`: the band, edge or body, auto-scrolls in time held near or past an edge of the arranger.*
 - **No change to the clip view's window band**, which stays a preview-and-commit gesture on a clip edit.
 
 ## Open questions

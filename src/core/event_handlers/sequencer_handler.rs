@@ -1279,7 +1279,7 @@ mod tests {
 
     /// A template saved by a newer Stev is refused in a dialog naming the
     /// version that saved it, and the open project stays
-    /// (`620-stable-project-file.md` decision 3).
+    /// (`archive/620-stable-project-file.md` decision 3).
     #[test]
     fn a_newer_file_is_refused_in_a_notice() {
         let mut h = harness();

@@ -343,7 +343,7 @@ pub(crate) enum SequencerCommand {
     },
     /// `Delete` in a knob's lane: removes `param`'s moves on the track
     /// `track_idx` in `start..end`, so the value before them holds
-    /// (`ClearAutomationSpanEdit`, undoable — `730-track-automation.md`
+    /// (`ClearAutomationSpanEdit`, undoable — `archive/730-track-automation.md`
     /// decision 21). Nothing is recorded when there are none.
     ClearAutomationSpan {
         /// The track.
@@ -537,7 +537,7 @@ pub(crate) enum SequencerCommand {
     /// The hand took hold of knob `knob` of `track_idx`: playback lets go of
     /// its parameter until [`ReleaseKnob`](Self::ReleaseKnob)
     /// (`archive/400-parameter-knobs.md` decision 6), and while running a ride
-    /// begins from where it stood (`730-track-automation.md` decision 11).
+    /// begins from where it stood (`archive/730-track-automation.md` decision 11).
     HoldKnob {
         /// The knob's track.
         track_idx: usize,
@@ -629,7 +629,7 @@ pub(crate) enum SequencerCommand {
     /// Enter in the arranger or the clip view: fit the tempo to the
     /// section's only clip, or give the lead clip of several a section of its
     /// own at the fitted tempo (`RetimeClipEdit::fit_tempo`,
-    /// `740-tempo-sections.md` decision 13); a no-op on whole bars.
+    /// `archive/740-tempo-sections.md` decision 13); a no-op on whole bars.
     FitTempo,
     /// `[`/`]`: move a clip edge to the cursor, undoably (`ResizeClipEdit`).
     /// In the arranger an arrangement trim at the arranger cursor, on the
@@ -807,17 +807,17 @@ pub(crate) enum SequencerCommand {
     },
     /// `⌘⌥1`–`⌘⌥9`: set marker `number` at the arranger cursor, moving it
     /// there if it is set elsewhere (`SetMarkerEdit`, undoable;
-    /// `600-markers.md` decision 3). Nothing when it is there already.
+    /// `archive/600-markers.md` decision 3). Nothing when it is there already.
     SetMarker {
         /// The marker's slot, `1..=MAX_MARKER`.
         number: u8,
     },
     /// `S`: a tempo section marker on the bar at or before the arranger
     /// cursor, at the tempo in effect there (`SetTempoMapEdit`, undoable;
-    /// `740-tempo-sections.md` decision 2). Nothing where one already is.
+    /// `archive/740-tempo-sections.md` decision 2). Nothing where one already is.
     AddTempoSection,
     /// The marker strip: a drag's drop or a `Delete` on the tempo section
-    /// marker at `tick` (`SetTempoMapEdit`, undoable; `740-tempo-sections.md`
+    /// marker at `tick` (`SetTempoMapEdit`, undoable; `archive/740-tempo-sections.md`
     /// decisions 3 and 9). Nothing when it changes nothing.
     ChangeTempoSection {
         /// Where the section starts.
@@ -826,7 +826,7 @@ pub(crate) enum SequencerCommand {
         change: SectionChange,
     },
     /// The marker strip: a drag's drop, a rename or a `Delete` on marker
-    /// `number` (`SetMarkerEdit`, undoable; `600-markers.md` decisions 7
+    /// `number` (`SetMarkerEdit`, undoable; `archive/600-markers.md` decisions 7
     /// and 8). Nothing when it changes nothing.
     ChangeMarker {
         /// The marker's slot.
@@ -842,10 +842,10 @@ pub(crate) enum SequencerCommand {
     /// running waits for the next beat (on) or jumps at once (off), from the
     /// next press. A toggle, flipped here, so two quick clicks never both
     /// read the same state in the view. Saved with the project, not an undo
-    /// step (`610-launch-quantize.md` § Turning it off).
+    /// step (`archive/610-launch-quantize.md` § Turning it off).
     TogglePerformanceLaneLaunchQuantize,
     /// The settings modal picked the keyboard's size: the lane's hand is
-    /// placed afresh for it (`570-lane-octave-buttons.md` § 2). Settings,
+    /// placed afresh for it (`archive/570-lane-octave-buttons.md` § 2). Settings,
     /// not the project: the view saves it.
     SetKeybedSize(KeybedSize),
 

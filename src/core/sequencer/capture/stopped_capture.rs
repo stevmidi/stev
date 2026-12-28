@@ -167,7 +167,7 @@ impl Sequencer {
 
     /// The detected phrase window as a new clip keeps it, with no marquee:
     /// a section's first clip (the project's, with no section markers,
-    /// `740-tempo-sections.md` decision 5) keeps its exact detected window —
+    /// `archive/740-tempo-sections.md` decision 5) keeps its exact detected window —
     /// its tempo changes only when Enter fits it (`RetimeClipEdit`), and the
     /// length it ends up with *is* the tempo, so rounding it here would throw
     /// away what the user sets by ear. Every later clip is nearest whole bars
@@ -1128,7 +1128,7 @@ mod tests {
         );
     }
 
-    // --- Tempo sections (740-tempo-sections.md) ---
+    // --- Tempo sections (archive/740-tempo-sections.md) ---
 
     /// A section's first take keeps its exact window, as a project's first
     /// clip does, and Enter fits that section's tempo alone (decision 5).

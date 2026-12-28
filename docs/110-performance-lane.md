@@ -47,7 +47,7 @@ launch quantize, nothing else. Key files:
   key 0 a C (`key_pitch_class`), with no names and no octave of their own:
   which note plays a key depends on where the hand is. A press,
   running or stopped, jumps by **the player's hand** (`Hand`,
-  `570-lane-octave-buttons.md`): the notes the keyboard sends at its home
+  `archive/570-lane-octave-buttons.md`): the notes the keyboard sends at its home
   octave (`KeybedSize::home_low`: 36–84 on a 49-key keybed, 48–72 on 25;
   the keyboard's own octave is assumed at home) laid unbroken along the
   timeline from a C, note `n` on key `n + shift`. **Placed by whole octaves
@@ -182,7 +182,7 @@ launch quantize, nothing else. Key files:
   it starts the transport). Stopped, or running with playback's next tick on
   a beat (`is_on_beat`), it jumps at once: `jump_and_chase(target_tick)`,
   starting the transport if stopped. **Launch quantize**
-  (`610-launch-quantize.md`): running off a beat, the press waits
+  (`archive/610-launch-quantize.md`): running off a beat, the press waits
   (`PerformanceLane::jump_now` says whether to jump now or wait), and the tick pump lands it when
   playback is about to play the next beat (`play_tick` → `land_due_jump`,
   synchronously, as a loop wrap re-anchors, through `Transport::land_jump`
@@ -230,7 +230,7 @@ launch quantize, nothing else. Key files:
   and the plugin tap as any CC (an Arturia plugin still gets them). Neither
   reaches the capture buffer: armed the lane handler takes them, and the
   sequencer pump drops one arriving after the lane was left
-  (`570-lane-octave-buttons.md` § 3).
+  (`archive/570-lane-octave-buttons.md` § 3).
 - **NoteOff**: does nothing. Deliberately not `transport.stop()`: the
   transport keeps playing past the release, so the performer stops it
   themselves (Play/spacebar) when the performance is over; and no loop wrap
@@ -239,8 +239,8 @@ launch quantize, nothing else. Key files:
   instead of a clip capture: the run rendered (`Sequencer::render_performance`)
   and inserted at the arranger cursor (`DuplicateTimeEdit::capturing`, Paste
   Time's edit, which copies no knob automation and moves what is later on along,
-  `730-track-automation.md` decision 20, and places tempo section markers so the run
-  keeps the tempos it was heard at, `740-tempo-sections.md` decision 15), one undo step, nothing selected, the clipboard untouched; the
+  `archive/730-track-automation.md` decision 20, and places tempo section markers so the run
+  keeps the tempos it was heard at, `archive/740-tempo-sections.md` decision 15), one undo step, nothing selected, the clipboard untouched; the
   footer names it (`Captured 6 bars at bar 13`) or says there was nothing to
   keep (`520` decision 1).
 
@@ -322,7 +322,7 @@ launch quantize, nothing else. Key files:
   saying what a press does now (`HoveredControl::LaunchQuantize`). A click
   turns it on or off (`InputEvent::TogglePerformanceLaneLaunchQuantize`) and,
   as a key-length segment, does nothing else.
-- **The lit hand** (`570-lane-octave-buttons.md` § 4): the keys the
+- **The lit hand** (`archive/570-lane-octave-buttons.md` § 4): the keys the
   player's hand is on get a fainter wash over their span above the strip
   (`KEYBED_WINDOW_WASH`, under a held key's), armed only, as held keys are:
   the keys `SharedAtomics::performance_lane_hand` puts the home notes on, the

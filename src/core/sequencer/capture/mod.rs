@@ -23,7 +23,7 @@
 //!   into a new clip (the running `/`, and `,`/`.` after it,
 //!   `archive/540-earlier-pass.md`).
 //! - `ride.rs` — the knob moves of a take, kept beside the buffer and landed
-//!   on the track (`730-track-automation.md`).
+//!   on the track (`archive/730-track-automation.md`).
 //! - `window.rs` — the pure `calculate_*` helpers that derive bar-aligned
 //!   capture / phrase windows (`100-running-capture.md`, `040-phrase-detection.md`).
 //! - `phrase_tokens.rs` — phrase-token detection: where the last phrase starts.
@@ -126,7 +126,7 @@ pub(crate) enum MarqueeRefusal {
     /// punch-in has nowhere to land (decision 9).
     OutsideClip,
     /// The take is knob moves alone, none of them inside the marquee
-    /// (`730-track-automation.md` decision 14).
+    /// (`archive/730-track-automation.md` decision 14).
     NoKnobTurned,
 }
 
@@ -162,7 +162,7 @@ pub(crate) enum CaptureFraming {
         /// The span that lands.
         span: (i32, i32),
         /// The marquee uncut, which limits the knob moves
-        /// (`730-track-automation.md` decision 14).
+        /// (`archive/730-track-automation.md` decision 14).
         marquee: (i32, i32),
         /// The arrangement tick the footer counts bars from, as the
         /// framing pane's ruler does.
@@ -194,7 +194,7 @@ impl CaptureFraming {
     }
 
     /// The marquee itself, in arrangement ticks, whatever it frames: the
-    /// span knob moves land inside (`730-track-automation.md` decision 14).
+    /// span knob moves land inside (`archive/730-track-automation.md` decision 14).
     pub(crate) fn marquee(self) -> Option<(i32, i32)> {
         match self {
             Self::Unframed => None,
@@ -403,7 +403,7 @@ impl Sequencer {
     /// ([`kick_live_meter`](Self::kick_live_meter)).
     /// The performance lane's octave buttons are never taken: one sent while
     /// the lane was armed can arrive after it was left
-    /// (`570-lane-octave-buttons.md` § 3).
+    /// (`archive/570-lane-octave-buttons.md` § 3).
     pub(crate) fn handle_midi_input(&mut self, message: &[u8], tick: i32) -> bool {
         if is_lane_octave_button(message) {
             return false;
@@ -483,7 +483,7 @@ impl Sequencer {
     /// `100-running-capture.md` § Notes held into a take.
     pub(crate) fn begin_running_take(&mut self, start_tick: i32) {
         // Playback starts again from somewhere else: a jump or a stop left
-        // waiting for the beat (`610-launch-quantize.md` decision 5) is over.
+        // waiting for the beat (`archive/610-launch-quantize.md` decision 5) is over.
         self.performance_lane_mut().cancel_waiting();
         let held = self.capture_clip.open_note_ons();
         let first_on = held.iter().map(Event::tick).min().unwrap_or(0);
@@ -594,7 +594,7 @@ impl Sequencer {
     /// latch to the window's end. Either way never past the clip's end.
     ///
     /// `ride` is the knob moves of the same take: without a note, the pass is
-    /// the one holding the last move of either (`730-track-automation.md`).
+    /// the one holding the last move of either (`archive/730-track-automation.md`).
     ///
     /// `punch_in` is a span of arrangement ticks inside the clip
     /// ([`CaptureFraming::PunchIn`]) when a marquee frames the `/` (`archive/470-marquee-capture.md` decision 9): the window is
@@ -1214,7 +1214,7 @@ mod tests {
     }
 
     /// A lane octave button sent while the lane was armed and taken after
-    /// it was left is never recorded (`570-lane-octave-buttons.md` § 3); a
+    /// it was left is never recorded (`archive/570-lane-octave-buttons.md` § 3); a
     /// CC with a rest beside it is.
     #[test]
     fn a_lane_octave_button_is_never_recorded() {
@@ -2495,7 +2495,7 @@ mod tests {
         assert!(take_after_wheel(&[[0xB0, 14, 64]]).is_empty());
     }
 
-    // --- Knob moves (`730-track-automation.md`) ---
+    // --- Knob moves (`archive/730-track-automation.md`) ---
 
     /// The parameter on knob 0 of the selected track.
     const CUTOFF: PluginParam = test_param(714);

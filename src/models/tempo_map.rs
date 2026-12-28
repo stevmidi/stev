@@ -1,4 +1,4 @@
-//! The arrangement's tempo map (`740-tempo-sections.md`): the tempo the
+//! The arrangement's tempo map (`archive/740-tempo-sections.md`): the tempo the
 //! project starts at and the section markers that change it along the
 //! timeline. A [`TempoChange`] holds its tempo from its tick on, until the
 //! next one; the stretch from one to the next is a *section*, the first one
@@ -15,7 +15,7 @@ use std::iter;
 use crate::core::time::{Meter, ticks_to_nanos};
 
 /// A change to one section marker from the marker strip
-/// (`740-tempo-sections.md` decisions 3 and 9), applied by
+/// (`archive/740-tempo-sections.md` decisions 3 and 9), applied by
 /// [`TempoMap::change`]: what the strip's drag and `Delete` send, each one
 /// undo step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

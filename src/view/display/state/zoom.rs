@@ -64,7 +64,7 @@ impl Display {
     /// The arranger's view width at full zoom-out, in ticks: the content
     /// width at the zoom-out floor (`min_arranger_px_per_beat` — the song
     /// with its headroom, never under the default 32-bar view). The span the
-    /// overview maps (`590-arranger-overview.md`).
+    /// overview maps (`archive/590-arranger-overview.md`).
     pub(in crate::view::display) fn arranger_zoom_out_view_ticks(&self) -> f32 {
         self.arranger_zoom_out_view_ticks_for(self.arranger_last_content_tick())
     }
@@ -100,7 +100,7 @@ impl Display {
 
     /// `zoom_arranger_by` about a given (fractional) `anchor_tick`, kept on
     /// its screen pixel — the overview's vertical drag, whose anchor is the
-    /// tick it holds the view by (`590-arranger-overview.md`), not a pointer
+    /// tick it holds the view by (`archive/590-arranger-overview.md`), not a pointer
     /// over the lanes.
     pub(in crate::view::display) fn zoom_arranger_about(&mut self, factor: f32, anchor_tick: f32) {
         if !self.is_pane_visible(Pane::Arranger) || !factor.is_finite() || factor <= 0.0 {
@@ -350,7 +350,7 @@ impl Display {
     /// as it is now (`apply_clip_framing`). With an empty history it shows
     /// the whole clip: home across, and the rows fitted to its notes, the one
     /// place they are (`fit_clip_rows`). A clip keeps its view when it is
-    /// left, so reopening one doesn't reset it (`750-clip-view-state.md`
+    /// left, so reopening one doesn't reset it (`archive/750-clip-view-state.md`
     /// decision 8). A no-op outside `Clip`.
     pub(in crate::view::display) fn zoom_clip_back(&mut self) {
         if !self.is_pane_visible(Pane::Clip) {
@@ -400,7 +400,7 @@ impl Display {
 
     /// The user moved the arranger cursor (`UiEvent::ArrangerCursorMoved`):
     /// centres the clip view on the lead clip's cursor, which has followed
-    /// it, in time only and at once (`750-clip-view-state.md` decisions 9–11).
+    /// it, in time only and at once (`archive/750-clip-view-state.md` decisions 9–11).
     /// At home it stays while the cursor is in view. A no-op with the clip
     /// view hidden or showing no clip.
     pub(in crate::view::display) fn follow_arranger_cursor(&mut self) {
@@ -504,7 +504,7 @@ impl Display {
 /// zoomed, so where the cursor lands on screen is known in advance; at home
 /// only when it is out of view, since the scroll range reaches past the home
 /// framing and centring would shift a clip that was never zoomed
-/// (`750-clip-view-state.md` decisions 9 and 10). A cursor within
+/// (`archive/750-clip-view-state.md` decisions 9 and 10). A cursor within
 /// [`EDGE_SLACK_PX`] of an edge is in view.
 fn cursor_move_centres(at_home: bool, cursor_px: f32, viewport_w: f32) -> bool {
     !at_home || !(-EDGE_SLACK_PX..=viewport_w + EDGE_SLACK_PX).contains(&cursor_px)
@@ -1070,7 +1070,7 @@ mod tests {
     #[test]
     fn the_overviews_reach_never_moves_zs_framing() {
         // The scroll clamp also reaches the overview's end (`reach_tick`,
-        // `590-arranger-overview.md`). `Z` centres a selection that counts
+        // `archive/590-arranger-overview.md`). `Z` centres a selection that counts
         // toward the content extent, so its scroll never needs that reach:
         // a huge one frames every selection exactly as none does.
         let content_w = 1700.0;

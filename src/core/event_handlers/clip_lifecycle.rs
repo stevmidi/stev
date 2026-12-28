@@ -27,7 +27,7 @@ impl EventHandlers {
     /// (`archive/470-marquee-capture.md`), frames a new clip instead of the loop or
     /// punches in a running insert. Knob moves of the same pass land on the
     /// track in the same step, and running with nothing for a clip they land
-    /// alone (`LandRideEdit`, `730-track-automation.md` decisions 8–9). A
+    /// alone (`LandRideEdit`, `archive/730-track-automation.md` decisions 8–9). A
     /// frame that can't be used is refused with a footer line, otherwise the
     /// footer names the span captured or punched in. It is never cleared:
     /// the view keeps it.
@@ -108,7 +108,7 @@ impl EventHandlers {
         }
         if !into_lead_clip && !running {
             // Loop over the take, the lead clip since the commit, so it can
-            // be judged and trimmed by ear (`740-tempo-sections.md` decision
+            // be judged and trimmed by ear (`archive/740-tempo-sections.md` decision
             // 13). A marquee's take is as long as it was asked to be: only as
             // its section's first clip.
             let span = match framing {
@@ -628,7 +628,7 @@ mod tests {
 
     /// `,`/`.` step a ride with its notes, each pass landed over the
     /// automation from before the commit, so passes never stack, and one
-    /// undo takes it all back (`730-track-automation.md` decision 16). The
+    /// undo takes it all back (`archive/730-track-automation.md` decision 16). The
     /// view hears of every change.
     #[test]
     fn a_step_lands_the_ride_of_its_own_pass() {
@@ -723,7 +723,7 @@ mod tests {
 
     /// The loop goes over a stopped take after the song and turns on, as
     /// over a project's first clip, and no tempo section is placed
-    /// (`740-tempo-sections.md` decision 13).
+    /// (`archive/740-tempo-sections.md` decision 13).
     #[test]
     fn a_stopped_take_after_the_song_is_looped() {
         let mut h = harness();

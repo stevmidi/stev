@@ -1,7 +1,7 @@
 //! Landing a captured take's controller moves in a clip — pitch bend, the
 //! mod wheel and the sustain pedal — by the latch rule of
 //! `archive/370-wheel-capture.md` § Decisions 5–7. A knob's parameter moves
-//! land on the track instead (`730-track-automation.md`).
+//! land on the track instead (`archive/730-track-automation.md`).
 //!
 //! A take's notes are added to the clip, same-pitch overlaps resolved as the
 //! piano roll resolves them. Its controllers *replace*: for each

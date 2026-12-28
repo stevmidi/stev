@@ -356,7 +356,7 @@ pub(crate) struct SharedAtomics {
     /// § Step 1b).
     pub(crate) performance_lane_key_length: Arc<AtomicU8>,
     /// Whether a performance-lane press while running waits for the next
-    /// beat (launch quantize, `610-launch-quantize.md`), else jumps at once.
+    /// beat (launch quantize, `archive/610-launch-quantize.md`), else jumps at once.
     /// Written by the `"sequencer"` thread
     /// (`Sequencer::set_performance_lane_launch_quantize`), the atomic being
     /// the source of truth as `performance_lane_key_length` is; read by the
@@ -367,7 +367,7 @@ pub(crate) struct SharedAtomics {
     /// keybed size and where its notes land along the timeline. Written by
     /// the `"sequencer"` thread, placed around the cursor and moved an octave
     /// by the keyboard's previous/next buttons; read by the press handler and
-    /// by the view to light it (`570-lane-octave-buttons.md` § 4).
+    /// by the view to light it (`archive/570-lane-octave-buttons.md` § 4).
     pub(crate) performance_lane_hand: Arc<AtomicU32>,
     /// Free-running musical tick counter. Written by the `"clock"` thread; held
     /// to `clock_tick ≡ playback_tick (mod region_length)` — *not* absolute

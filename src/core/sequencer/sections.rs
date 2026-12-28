@@ -1,4 +1,4 @@
-//! Tempo sections on the `Sequencer` (`740-tempo-sections.md`): which clips
+//! Tempo sections on the `Sequencer` (`archive/740-tempo-sections.md`): which clips
 //! a section holds, and its only clip, the section's tempo reference. Every
 //! rule that `220-capture-without-pending-view.md` gave the project's only
 //! clip reads a section's only clip through here: the stopped `/`'s exact
@@ -52,7 +52,7 @@ impl Sequencer {
     }
 
     /// The section markers that give `clip`, which shares its section, one of
-    /// its own, placed on a copy of the tempo map, for Enter to fit (`740-tempo-sections.md` decision 13): one
+    /// its own, placed on a copy of the tempo map, for Enter to fit (`archive/740-tempo-sections.md` decision 13): one
     /// on the bar line at or before its start (none on bar 1, nor where the
     /// section starts there already), and one on the bar line at or before
     /// the next clip to start in the section, on any track, which keeps the

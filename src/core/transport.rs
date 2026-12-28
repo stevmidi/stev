@@ -147,7 +147,7 @@ pub(crate) enum TransportCommand {
         /// Absolute (arrangement) tick to start from.
         tick: i32,
     },
-    /// `1`–`9`: recall marker `number` (`600-markers.md` decision 4).
+    /// `1`–`9`: recall marker `number` (`archive/600-markers.md` decision 4).
     /// Stopped, the cursor moves to it as any cursor move does; running,
     /// playback jumps to it as a lane press does, on a beat (`610`), the
     /// cursor left where it is, the loop ignored. An unset marker leaves both and
@@ -295,7 +295,7 @@ impl Transport {
 
     /// Moves playback to `tick` with no [`TransportEvent`]: for a jump the
     /// tick pump lands itself and re-anchors synchronously, as a loop wrap
-    /// is (`EventHandlers::land_due_jump`, `610-launch-quantize.md`). The
+    /// is (`EventHandlers::land_due_jump`, `archive/610-launch-quantize.md`). The
     /// event would re-anchor a second time, after the target's first tick
     /// had played.
     pub(crate) fn land_jump(&mut self, tick: i32) {

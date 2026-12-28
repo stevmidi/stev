@@ -1,4 +1,4 @@
-//! The knob half of the capture buffer (`730-track-automation.md`): what the
+//! The knob half of the capture buffer (`archive/730-track-automation.md`): what the
 //! hand did to the knobs while the transport ran, and how `/` lands it in a
 //! track's [`Automation`].
 //!

@@ -14,7 +14,7 @@ pub(super) enum LaneCurve {
     /// A resting controller's moves, the lead clip's own.
     Controller(Controller),
     /// A knob's parameter: the selected track's automation, the stretch of
-    /// it under the lead clip (`730-track-automation.md`).
+    /// it under the lead clip (`archive/730-track-automation.md`).
     Param(PluginParam),
 }
 

@@ -1073,7 +1073,7 @@ impl Display {
         );
 
         // A row of choices, the one in use the cursor: ↑/↓ or a click pick
-        // another, applied at once (`560-performance-lane-reach.md` § 3).
+        // another, applied at once (`archive/560-performance-lane-reach.md` § 3).
         let focused = focus == MidiSettingsFocus::Keybed;
         let section = layout.keybed;
         Self::draw_settings_header(painter, section, "KEYBED (KEYS)", focused);

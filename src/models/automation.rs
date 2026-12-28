@@ -1,4 +1,4 @@
-//! A track's automation (`730-track-automation.md`): the recorded moves of
+//! A track's automation (`archive/730-track-automation.md`): the recorded moves of
 //! the plugin parameters its knobs drive, at arrangement ticks. The track
 //! owns them, not its clips, so duplicating or moving a clip never touches
 //! them.

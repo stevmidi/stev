@@ -261,7 +261,7 @@ impl EventHandlers {
     /// follow ([`sync_clip_selection_to_cursor_workflow`]), then the clip
     /// view is told. For the user's own moves only: an edit, an undo or a
     /// project load that leaves the cursor somewhere re-syncs the lead clip
-    /// without this (`750-clip-view-state.md` decision 12).
+    /// without this (`archive/750-clip-view-state.md` decision 12).
     ///
     /// [`sync_clip_selection_to_cursor_workflow`]: Self::sync_clip_selection_to_cursor_workflow
     pub(super) fn follow_user_cursor_move_workflow(&self, sequencer: &mut Sequencer) {
@@ -627,7 +627,7 @@ mod tests {
 
     /// The user's arranger cursor moves each tell the clip view once: the
     /// arrows, a click (on the cursor's own place too), a stopped marker
-    /// recall and a band press (`750-clip-view-state.md` decision 12).
+    /// recall and a band press (`archive/750-clip-view-state.md` decision 12).
     #[test]
     fn the_users_arranger_cursor_moves_tell_the_clip_view() {
         let mut h = harness();

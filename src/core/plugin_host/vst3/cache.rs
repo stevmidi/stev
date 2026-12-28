@@ -37,8 +37,8 @@ use super::module::module_file;
 /// mtime (`archive/630-windows-vst3-host.md` decision 12).
 /// 3: a failure kept with its reason (`failure`), not a `failed` flag; a
 /// plugin that threw while it was scanned, cached as an effect by version 2,
-/// is scanned again (`docs/660-plugin-rescan.md`).
-/// 4: each class keeps its vendor (`docs/690-plugin-vendor-folders.md`
+/// is scanned again (`docs/archive/660-plugin-rescan.md`).
+/// 4: each class keeps its vendor (`docs/archive/690-plugin-vendor-folders.md`
 /// decision 8); a version-3 cache has none, so every bundle is scanned again.
 const CACHE_VERSION: u32 = 4;
 
@@ -166,7 +166,7 @@ impl ScanCache {
     }
 
     /// Forgets every bundle whose scan failed, so this scan tries them again:
-    /// a Rescan from the browser (`docs/660-plugin-rescan.md` decision 9).
+    /// a Rescan from the browser (`docs/archive/660-plugin-rescan.md` decision 9).
     /// Good entries are kept, since one only goes stale when its plugin
     /// changes, and that already rescans it.
     pub(super) fn clear_failures(&mut self) {

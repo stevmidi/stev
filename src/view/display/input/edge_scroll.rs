@@ -1,4 +1,4 @@
-//! The drag auto-scroll (`720-drag-autoscroll.md`): a drag held in a zone
+//! The drag auto-scroll (`archive/720-drag-autoscroll.md`): a drag held in a zone
 //! just inside an edge of the arranger or the clip view, or past the edge,
 //! scrolls the view that way each frame — in time for every drag that
 //! places something in time, across tracks or pitches too for the moves

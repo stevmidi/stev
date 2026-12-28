@@ -80,7 +80,7 @@ pub(crate) struct SettingsData {
     #[serde(default = "default_audio_buffer_frames")]
     pub(crate) audio_buffer_frames: u32,
     /// How many keys the player's keyboard has: the performance lane's
-    /// hand, its width and home notes (`570-lane-octave-buttons.md` § 1),
+    /// hand, its width and home notes (`archive/570-lane-octave-buttons.md` § 1),
     /// read through
     /// [`KeybedSize::from_keys`]. Absent before the setting existed: 49.
     #[serde(default = "default_keybed_keys")]

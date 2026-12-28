@@ -12,16 +12,16 @@
 //! The lane's keys run on along the timeline from bar 1, a keyboard of
 //! them, key 0 a C ([`key_pitch_class`], which the arranger draws them
 //! from, `archive/510-performance-lane-keyboard.md`; unnamed,
-//! `570-lane-octave-buttons.md` § 4). [`Hand`] is the player's hand on
+//! `archive/570-lane-octave-buttons.md` § 4). [`Hand`] is the player's hand on
 //! the lane: the notes a keyboard of a [`KeybedSize`] from settings sends
 //! at its home octave, laid along the timeline by whole octaves around the
 //! arranger cursor and moved an octave by the keyboard's previous/next
-//! buttons (`570-lane-octave-buttons.md`); it maps a pressed note to its key.
+//! buttons (`archive/570-lane-octave-buttons.md`); it maps a pressed note to its key.
 //! [`key_tick`] is where a key starts (one [`KeyLength`] of the project's
 //! meter per key: a bar, half a bar or a beat). A press while running off a
 //! beat waits for the next one ([`is_on_beat`]) and lands on its key's start,
 //! so a key always starts from the same place and the beat never breaks
-//! (`610-launch-quantize.md`), unless launch quantize is turned off, which the
+//! (`archive/610-launch-quantize.md`), unless launch quantize is turned off, which the
 //! lane's handler decides (`610` § Turning it off).
 
 use crate::core::time::{Meter, snap_to_grid};
@@ -39,14 +39,14 @@ pub(crate) struct PerformanceLane {
     /// never loses a performance. Replaced by the next run, used up by `/`.
     kept: Option<Take>,
     /// A lane press or a marker recall while running, off a beat: it jumps
-    /// on playback's next beat (`610-launch-quantize.md`). The latest wins.
+    /// on playback's next beat (`archive/610-launch-quantize.md`). The latest wins.
     waiting: Option<WaitingJump>,
     /// `Space` while armed, off a beat: playback runs on to the next beat
     /// and stops there (`archive/550-phase-jumps.md` § The stop on the beat).
     stop_pending: bool,
 }
 
-/// A jump waiting for playback's next beat (`610-launch-quantize.md`).
+/// A jump waiting for playback's next beat (`archive/610-launch-quantize.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct WaitingJump {
     /// Where it jumps: a key's start, or a marker.
@@ -175,7 +175,7 @@ impl PerformanceLane {
     /// jump now. On a beat of `meter` it jumps now, dropping a jump that was
     /// waiting, as the latest wins; off one it waits for the next beat
     /// ([`land_due_jump`](Self::land_due_jump)), replacing a waiting one
-    /// (`610-launch-quantize.md` decisions 4 and 8). A press means the
+    /// (`archive/610-launch-quantize.md` decisions 4 and 8). A press means the
     /// performance isn't over, so it drops a waiting stop either way (the
     /// jump now does so in [`press`](Self::press)); a recall joins no run.
     pub(crate) fn jump_now(
@@ -239,7 +239,7 @@ impl PerformanceLane {
     /// ([`take_due_stop`](Self::take_due_stop)); a second press while it
     /// waits stops at once (`archive/550-phase-jumps.md` § The stop on the
     /// beat). A waiting jump is dropped either way: the stop ends the
-    /// performance (`610-launch-quantize.md` decision 5).
+    /// performance (`archive/610-launch-quantize.md` decision 5).
     pub(crate) fn stop_now(&mut self, meter: Meter, playback_tick: i32, armed: bool) -> bool {
         self.waiting = None;
         let wait =
@@ -275,7 +275,7 @@ impl PerformanceLane {
     /// starts the next one. `None` with neither, or nothing in the run that
     /// lasts a tick.
     ///
-    /// Every press landed on its key's start (`610-launch-quantize.md`
+    /// Every press landed on its key's start (`archive/610-launch-quantize.md`
     /// decision 7), so the first key starts at 0 and every stretch sits on
     /// the grid it was heard on.
     pub(crate) fn take_run(&mut self) -> Option<Take> {
@@ -309,12 +309,12 @@ impl Run {
 /// The pitch class of key `key_index` (0 for a C), counted along the
 /// timeline from bar 1, key 0 a C: what makes it a white or black key in
 /// the lane's strip. A key has no octave of its own: which note plays it
-/// depends on where the hand is placed ([`Hand`], `570-lane-octave-buttons.md`).
+/// depends on where the hand is placed ([`Hand`], `archive/570-lane-octave-buttons.md`).
 pub(crate) fn key_pitch_class(key_index: i32) -> u8 {
     key_index.rem_euclid(12) as u8
 }
 
-/// How many keys the player's keyboard has (`560-performance-lane-reach.md`
+/// How many keys the player's keyboard has (`archive/560-performance-lane-reach.md`
 /// § 3): a setting, not the project's, since it describes the hardware.
 /// Assumed to start on a C. What a [`Hand`] spans.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -365,7 +365,7 @@ impl KeybedSize {
 
     /// The lowest note the keyboard sends at its home octave, a C: centred
     /// on C3 (note 60) to the octave below, so a 49-key keybed sends notes
-    /// 36–84 and a 25-key one 48–72 (`570-lane-octave-buttons.md` § 1).
+    /// 36–84 and a 25-key one 48–72 (`archive/570-lane-octave-buttons.md` § 1).
     pub(crate) fn home_low(self) -> i32 {
         let octaves = (i32::from(self.keys()) - 1) / 12;
         60 - 12 * (octaves / 2)
@@ -381,10 +381,10 @@ impl KeybedSize {
 }
 
 /// Keys in an octave: the step the hand moves by
-/// (`570-lane-octave-buttons.md`).
+/// (`archive/570-lane-octave-buttons.md`).
 const OCTAVE_KEYS: i32 = 12;
 
-/// The player's hand on the lane (`570-lane-octave-buttons.md`): the notes
+/// The player's hand on the lane (`archive/570-lane-octave-buttons.md`): the notes
 /// the keyboard sends at its home octave ([`KeybedSize::home_low`], the
 /// keyboard's own octave left at home), laid unbroken along the timeline
 /// from a C, note `n` on key `n + shift`. Placed by whole octaves around the
@@ -575,7 +575,7 @@ pub(crate) fn is_on_beat(meter: Meter, playback_tick: i32) -> bool {
 /// Whether `playback_tick` is as far into a beat of `meter` as `target`.
 /// A lane press or a marker recall while running jumps to `target` when
 /// playback is, and waits until it is, so the target plays from its exact
-/// tick and the beat never breaks (`610-launch-quantize.md` decision 8): a
+/// tick and the beat never breaks (`archive/610-launch-quantize.md` decision 8): a
 /// key starts on a beat, so it lands on one; a marker a 16th past a beat
 /// lands a 16th past one.
 pub(crate) fn in_beat_phase(meter: Meter, playback_tick: i32, target: i32) -> bool {

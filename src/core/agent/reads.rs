@@ -252,7 +252,7 @@ pub(super) fn range_text(start: i32, end: i32, meter: Meter) -> String {
 }
 
 /// A tempo section as the reads name it, by where it runs: `9 → 17`, or
-/// `17 → end` for the last one (`740-tempo-sections.md`).
+/// `17 → end` for the last one (`archive/740-tempo-sections.md`).
 fn section_range(start: i32, end: Option<i32>, meter: Meter) -> String {
     match end {
         Some(end) => range_text(start, end, meter),
@@ -1170,7 +1170,7 @@ mod tests {
         );
     }
 
-    /// Bars 1–4 at 120, 5–8 at 100, from 9 at 60 (`740-tempo-sections.md`).
+    /// Bars 1–4 at 120, 5–8 at 100, from 9 at 60 (`archive/740-tempo-sections.md`).
     fn with_sections() -> Sequencer {
         let mut sequencer = sequencer(Vec::new());
         sequencer.set_section_tempo(0, 500_000);

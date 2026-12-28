@@ -293,7 +293,7 @@ impl Display {
         (controls, cells)
     }
 
-    /// The well's `GRID` cell (`710-grid-density-and-snap.md` decision 15):
+    /// The well's `GRID` cell (`archive/710-grid-density-and-snap.md` decision 15):
     /// the snap value of the pane with the keyboard (`snap_label`), where
     /// `⌘1`–`⌘4` act and every press lands (a press in the other pane moves
     /// the keyboard there first). The value the zoom and density chose, as

@@ -250,7 +250,7 @@ impl ClipStep {
 /// (`archive/540-earlier-pass.md`). Only the clip's events and swing change, through
 /// [`Sequencer::edit_clip_events`], so the old pass's sounding notes are
 /// released, and the track's automation with the pass's knob moves
-/// (`730-track-automation.md` decision 16). Built by the commit it steps, it
+/// (`archive/730-track-automation.md` decision 16). Built by the commit it steps, it
 /// merges into it (`SequencerEdit::merge`); its own undo, for a step that
 /// stays on its own, puts back what was there before.
 pub(crate) struct PassStepEdit {

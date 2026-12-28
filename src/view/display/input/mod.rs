@@ -8,7 +8,7 @@
 //! focus; `automation_lane.rs` the arranger's automation lane, its drag and
 //! its keys; `midi_drag.rs` and `plugin_drag.rs` the drags of a `.mid` file and
 //! of a plugin out of the browser; `edge_scroll.rs` the auto-scroll of a drag
-//! held near an edge (`720-drag-autoscroll.md`). See
+//! held near an edge (`archive/720-drag-autoscroll.md`). See
 //! `020-views-and-state.md`.
 
 use egui::Key;
@@ -58,7 +58,7 @@ enum TrackHeaderKey {
 }
 
 /// The note keys' step off the grid: snap off (`⌘4`), or `⌘` with it on
-/// (`710-grid-density-and-snap.md` § Changes while building). Fixed, as a
+/// (`archive/710-grid-density-and-snap.md` § Changes while building). Fixed, as a
 /// key has no pointer to take a position from; about the smallest nudge
 /// you hear, where a single tick is too fine to use. A drag off the grid
 /// takes the pointer's raw tick instead (`Display::pointer_grid_ticks`).
@@ -132,7 +132,7 @@ impl Display {
     }
 
     /// Whether `(x, y)` is on the arranger's overview strip, above its
-    /// timeline strip (`590-arranger-overview.md`), across the whole pane
+    /// timeline strip (`archive/590-arranger-overview.md`), across the whole pane
     /// width (the track column's corner is the strip's too, so a press
     /// there can't fall through to the lanes). Always `false` in the clip view.
     pub(super) fn is_mouse_on_overview(&self, x: f32, y: f32) -> bool {
@@ -142,7 +142,7 @@ impl Display {
     }
 
     /// Whether `(x, y)` is on the arranger's marker strip, under its
-    /// timeline strip (`600-markers.md` decision 2), across the whole pane
+    /// timeline strip (`archive/600-markers.md` decision 2), across the whole pane
     /// width (the track column's corner beside it too, so a press there
     /// can't fall through to the lanes). Always `false` in the clip view.
     pub(super) fn is_mouse_on_marker_strip(&self, x: f32, y: f32) -> bool {
@@ -226,7 +226,7 @@ impl Display {
         let is_clip_events_view = self.active_pane() == Pane::Clip;
 
         // The automation lane under the tracks: nothing of the arranger's
-        // reaches into it (`730-track-automation.md` decision 31).
+        // reaches into it (`archive/730-track-automation.md` decision 31).
         if arranger && self.is_mouse_on_automation_lane(x, y) {
             self.handle_automation_lane_press(x);
             return true;
@@ -259,7 +259,7 @@ impl Display {
         }
 
         // The arranger's overview strip: scrolls and zooms the view, and
-        // nothing else (`590-arranger-overview.md`). Its corner over the
+        // nothing else (`archive/590-arranger-overview.md`). Its corner over the
         // track column does nothing.
         if self.is_mouse_on_overview(x, y) {
             if self.content_x_on_screen(x) {
@@ -270,7 +270,7 @@ impl Display {
 
         // The arranger's loop band: an edge drags that loop bound, the body
         // the whole loop; a body click still plays from it, on the release
-        // (`580-loop-band-drag.md`).
+        // (`archive/580-loop-band-drag.md`).
         if let Some(handle) = self.region_handle_at(x, y) {
             self.begin_region_drag(handle, x, y);
             return true;
@@ -293,7 +293,7 @@ impl Display {
         // held for a drag, or a click that recalls a numbered one on release; the
         // `MARKERS` label gives the strip the keyboard; a press anywhere
         // else in it plays from there, as the ruler above does
-        // (`600-markers.md` decisions 6–8).
+        // (`archive/600-markers.md` decisions 6–8).
         if self.is_mouse_on_marker_strip(x, y) {
             self.handle_marker_strip_press(x, y);
             return true;
@@ -960,7 +960,7 @@ impl Display {
                 true
             }
             // ⌘⌥A — the arranger's automation lane, shown or hidden and
-            // nothing else (`730-track-automation.md` decision 28).
+            // nothing else (`archive/730-track-automation.md` decision 28).
             // View-local layout state, like ⌘⌥E.
             InputEvent::Action(Action::ToggleAutomationLane) => {
                 self.toggle_automation_lane();
@@ -1056,7 +1056,7 @@ impl Display {
             }
             // `⌘1` narrows and `⌘2` widens the grid of the pane with the
             // keyboard, as the zoom keys act on it. View-local (the density
-            // is `Display` state, never saved): `710-grid-density-and-snap.md`.
+            // is `Display` state, never saved): `archive/710-grid-density-and-snap.md`.
             InputEvent::Action(action @ (Action::NarrowGrid | Action::WidenGrid))
                 if self.timeline_pane_shown() =>
             {

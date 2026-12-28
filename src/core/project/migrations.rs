@@ -1,5 +1,5 @@
 //! The steps that bring an older project file's JSON to the next format
-//! (`620-stable-project-file.md` decision 7), one function each, listed in
+//! (`archive/620-stable-project-file.md` decision 7), one function each, listed in
 //! [`MIGRATIONS`](super::format). A step reads the file as it stood when its
 //! format was current, so it names keys as strings and touches no DTO: those
 //! move on, and the step must not.
@@ -13,7 +13,7 @@ use crate::models::knobs::plugin_tag;
 type SoundedMove = (u64, i64, f64);
 
 /// Format 2 to 3: the parameter moves leave the clips for their track
-/// (`730-track-automation.md` decision 24). What a clip played goes where it
+/// (`archive/730-track-automation.md` decision 24). What a clip played goes where it
 /// sounded: the moves inside its window, after the value in force at its
 /// start. What it never played is dropped: moves outside the window, muted
 /// ones, all of a muted clip's, and those of a parameter no knob of the track

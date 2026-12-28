@@ -68,7 +68,7 @@ pub(crate) struct InsertCaptureEdit {
     /// ([`Clip::land_take`]).
     wheel_end: i32,
     /// The knob moves that land on the track with it
-    /// (`730-track-automation.md` decision 8).
+    /// (`archive/730-track-automation.md` decision 8).
     ride: Option<RideLanding>,
     /// `true` until the first `edit()` has cleared the capture buffer.
     consume_capture: bool,

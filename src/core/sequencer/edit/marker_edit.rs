@@ -1,5 +1,5 @@
 //! [`SetMarkerEdit`]: a change to the arrangement's markers as one undo step
-//! (`600-markers.md` decision 10). It replaces the whole list, before and
+//! (`archive/600-markers.md` decision 10). It replaces the whole list, before and
 //! after: at nine entries there is nothing to gain from anything finer.
 
 use crate::models::markers::{MarkerChange, Markers};

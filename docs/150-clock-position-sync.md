@@ -125,7 +125,7 @@ flag and the clock channel. Every clock command originates from `Transport`;
   parked at the cursor while the clock keeps free-running as the coordinate live
   capture and the metronome are counting in; aligning to a parked playback
   position would drag that coordinate backwards mid-phrase.
-  Tempo sections (`740-tempo-sections.md`) leave this untouched: the clock
+  Tempo sections (`archive/740-tempo-sections.md`) leave this untouched: the clock
   reads the live section's tempo from the shared atomic at each firing
   (`Sequencer::publish_tempo`) and still counts one tick per firing, so both
   counters cross a section marker on the same tick.

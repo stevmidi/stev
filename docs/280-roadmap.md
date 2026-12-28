@@ -8,7 +8,7 @@ What Stev may do next, and what it won't. It picks up where the release plan (`a
 
 ## Platforms
 
-**Stev is a macOS app, on Apple Silicon and Intel, and nothing else** (decided 2026-12-11, `640-macos-only.md`; it reverses the Windows goal of 2026-12-10). The author makes music on macOS, and that is where Stev's bugs are found; a platform the author doesn't use would always be the version used least and tested last. The Linux and Windows code was removed, not left untested; the last commit with it is tagged `cross-platform-final`, and `build.rs` stops a build for any other target with one line. The release is a universal app (`archive/330-macos-app.md`); CI builds and tests on Apple Silicon, and Intel is checked by hand.
+**Stev is a macOS app, on Apple Silicon and Intel, and nothing else** (decided 2026-12-11, `archive/640-macos-only.md`; it reverses the Windows goal of 2026-12-10). The author makes music on macOS, and that is where Stev's bugs are found; a platform the author doesn't use would always be the version used least and tested last. The Linux and Windows code was removed, not left untested; the last commit with it is tagged `cross-platform-final`, and `build.rs` stops a build for any other target with one line. The release is a universal app (`archive/330-macos-app.md`); CI builds and tests on Apple Silicon, and Intel is checked by hand.
 
 **Forks welcome, ports not taken in-tree.** Someone who wants Stev elsewhere is welcome to fork it, from `cross-platform-final` or from `main`, under the same licence and under a name of its own: the licences grant the code, not the name. Pull requests that add Linux or Windows support are closed with a pointer here (`CONTRIBUTING.md`).
 
@@ -73,7 +73,7 @@ Mirrored in the README's *Not planned* list, so nobody expects these. Some may c
 - mixing: built-in EQ, compression or other effects, effect plugins, sends, a mixer panel (Stev arranges, a DAW mixes: § Principle; the hand-off is a stem export)
 - MIDI clock / Ableton Link / external sync
 - notation
-- a richer browser: search, tags, favourites, preview playback, sample/preset categories (the browser has a Projects category of folders, `.stev` and `.mid` files, and a flat Plugins category)
+- a richer browser: search, tags, favourites, preview playback, sample/preset categories (the browser has a Projects category of folders, `.stev` and `.mid` files, and a Plugins category of vendor folders)
 - richer piano-roll editing: a draw/pencil mode, paint-drag, erase gestures, ⌥-drag duplicate, unsnapped drawing, drawing velocity in the velocity panel, Shift-click to add to the selection, drawing clips in the arranger
 - more than 16 tracks, track reordering, track groups/folders
 - DAW integration: Mackie Control or other control-surface sync (removed 2026-10-07; `archive/120-daw-track-sync.md`)

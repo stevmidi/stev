@@ -214,7 +214,7 @@ impl Display {
     /// ([`menu_action`](Self::menu_action)). While a project dialog, a field
     /// or a non-settings overlay has the keyboard (`keyboard_taken`), a
     /// clicked Settings item or command does nothing — the menu can't end
-    /// those (`700-menu-expansion.md` decision 6).
+    /// those (`archive/700-menu-expansion.md` decision 6).
     pub(super) fn take_app_menu_request(&mut self, raw_input: &mut RawInput) {
         let Some(request) = take_app_menu_request() else {
             return;
@@ -282,7 +282,7 @@ impl Display {
 
     /// Makes `size` the keyboard's size: the tab shows it at once, and the
     /// sequencer places the performance lane's hand for it and saves it
-    /// (`570-lane-octave-buttons.md` § 2). Nothing when it is the size
+    /// (`archive/570-lane-octave-buttons.md` § 2). Nothing when it is the size
     /// already.
     pub(super) fn set_keybed_size(&mut self, size: KeybedSize) {
         if size == self.settings.midi.keybed_size {

@@ -135,7 +135,7 @@ pub(crate) trait InstrumentVoice: Send {
 
     /// Queues a move of parameter `id` to `value` (normalized) at sample
     /// `time` within the next processed block — a track's recorded knob turn
-    /// (`730-track-automation.md`). Must clear [`VoiceMix::sleeping`], as
+    /// (`archive/730-track-automation.md`). Must clear [`VoiceMix::sleeping`], as
     /// [`queue_midi`](Self::queue_midi) does.
     fn queue_param(&mut self, id: ParamId, value: f64, time: u32);
 

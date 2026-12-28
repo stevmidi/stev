@@ -37,7 +37,7 @@
 //! Window menu follows, with Plugin Editor on the fixed `⌘P`
 //! (`PLUGIN_EDITOR`), which closes the plugin editor in front or hands `⌘P`
 //! on the same way, and a Help menu last, with Keyboard Shortcuts and the
-//! system's search field. See `650-menu-bar.md` and `700-menu-expansion.md`.
+//! system's search field. See `archive/650-menu-bar.md` and `archive/700-menu-expansion.md`.
 //!
 //! A `.stev` double-clicked in Finder, or dropped on the Dock icon, arrives
 //! as the open-documents Apple Event, which winit doesn't pass on.
@@ -406,7 +406,7 @@ enum MenuEntry {
     Separator,
 }
 
-/// The File menu's items, in order. See `700-menu-expansion.md`.
+/// The File menu's items, in order. See `archive/700-menu-expansion.md`.
 const FILE_ITEMS: [MenuEntry; 9] = [
     MenuEntry::Fixed("New", NEW_PROJECT),
     MenuEntry::Command("New Project Folder", Action::NewProjectFolder),
@@ -502,7 +502,7 @@ fn key_equivalent(chord: Chord) -> Option<(char, NSEventModifierFlags)> {
 /// The chord a command's menu item shows of `chords` (the action's in the
 /// keymap): the first held with ⌘ or ⌃ that a menu can show. A plain key
 /// never: as a key equivalent AppKit would match it before a plugin editor
-/// or a text field sees it (`700-menu-expansion.md` decision 4).
+/// or a text field sees it (`archive/700-menu-expansion.md` decision 4).
 fn menu_shortcut(chords: &[Chord]) -> Option<Chord> {
     chords
         .iter()
@@ -707,7 +707,7 @@ fn chosen_by_key() -> Option<Press> {
 /// Every File and View item's action ([`entries_menu`]): hands on the chord
 /// the item shows, chosen by that key or clicked, so the input chain decides
 /// as for the key typed; a command clicked with no chord shown (unbound, or
-/// only on a plain key) is run as itself (`700-menu-expansion.md` decisions
+/// only on a plain key) is run as itself (`archive/700-menu-expansion.md` decisions
 /// 5 and 6). A held key's repeats are dropped.
 extern "C-unwind" fn menu_item_chosen(_this: &AnyObject, _cmd: Sel, sender: Option<&AnyObject>) {
     if chosen_by_key() == Some(Press::Repeat) {

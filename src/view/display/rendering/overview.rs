@@ -1,4 +1,4 @@
-//! The arranger's overview strip (`590-arranger-overview.md`): the whole
+//! The arranger's overview strip (`archive/590-arranger-overview.md`): the whole
 //! arrangement in miniature above the timeline — every clip a block in its
 //! track colour, blended into the strip — with the part on screen told by
 //! tone, not an outline: the strip's background lifted under it and its

@@ -175,7 +175,7 @@ pub(super) fn draw_plus(painter: &Painter, centre: Pos2, half: f32, stroke: Stro
 /// `tracks_top()` has the scroll applied, so it can lie above `lanes_top`.
 pub(super) struct ArrangerLayout {
     /// Top y of the marker strip, right under the timeline strip
-    /// (`600-markers.md` decision 2).
+    /// (`archive/600-markers.md` decision 2).
     pub(super) markers_top: f32,
     /// Height of the marker strip.
     pub(super) markers_h: f32,
@@ -231,7 +231,7 @@ impl ArrangerLayout {
 
     /// [`track_at`](Self::track_at) inside the viewport only: `None` below
     /// it too, where a lane scrolled down runs on under the automation lane
-    /// (`730-track-automation.md` decision 31). The bottom is the viewport's,
+    /// (`archive/730-track-automation.md` decision 31). The bottom is the viewport's,
     /// never the last lane's, so its last pixel row still hits.
     pub(super) fn track_in_viewport_at(&self, y: f32) -> Option<usize> {
         let (_, bottom) = self.lanes_y_span();
@@ -1390,7 +1390,7 @@ impl Display {
     /// now. Here rather than in the resize alone: the hover line is
     /// re-derived on every move of that drag too (`refresh_hovers`). With
     /// snap off the edges go too, and the pointer's raw tick is taken
-    /// (`710-grid-density-and-snap.md` decision 11).
+    /// (`archive/710-grid-density-and-snap.md` decision 11).
     pub(super) fn track_snapped_tick_at(&self, x: f32, track_idx: usize) -> i32 {
         if !self.pointer_snaps() {
             return self.screen_x_to_tick(x);
@@ -1838,7 +1838,7 @@ impl eframe::App for Display {
         } else if self.gesture.clip_move_hover.is_some() {
             ctx.set_cursor_icon(CursorIcon::Grab);
         }
-        // The loop band (`580-loop-band-drag.md`): the resize arrows on an
+        // The loop band (`archive/580-loop-band-drag.md`): the resize arrows on an
         // edge, the open hand on the body and the closed one from its press,
         // as the clip band's.
         // (The hover is cleared while a drag is held.)
@@ -1851,12 +1851,12 @@ impl eframe::App for Display {
             Some(RegionHandle::Body) => ctx.set_cursor_icon(CursorIcon::Grab),
             None => {}
         }
-        // A flag of the marker strip dragged past the latch (`600-markers.md` decision
+        // A flag of the marker strip dragged past the latch (`archive/600-markers.md` decision
         // 8): the closed hand. A click on it never flashes it.
         if self.gesture.marker_drag.is_some_and(|drag| drag.dragging) {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
         }
-        // The overview strip (`590-arranger-overview.md`): the open hand
+        // The overview strip (`archive/590-arranger-overview.md`): the open hand
         // over it, the closed one while it is held.
         if self.gesture.overview_drag.is_some() {
             ctx.set_cursor_icon(CursorIcon::Grabbing);

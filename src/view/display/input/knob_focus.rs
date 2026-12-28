@@ -50,7 +50,7 @@ impl Display {
     /// roll (an unassigned knob has no lane to choose) — the clip pane taking
     /// the keyboard first if the arranger had it, so the lane's own focus
     /// is a click away. The arranger's automation lane shows the knob too
-    /// (`730-track-automation.md` decision 25). The note selection is dropped then, and the
+    /// (`archive/730-track-automation.md` decision 25). The note selection is dropped then, and the
     /// marquee's duplicate span with it, so nothing in the clip view still
     /// looks like the `Delete`'s target. In a take session the lane only
     /// shows: the session's keys stay where they are, and dropping the

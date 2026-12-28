@@ -1,6 +1,6 @@
 # Architecture
 
-**Stev is a macOS app**, on Apple Silicon and Intel; it builds for no other platform (`640-macos-only.md`, `280` § Platforms). The UI is rendered with `egui`/`eframe` (glow backend) and driven by egui's native keyboard/mouse input. Keyboard bindings are catalogued in `010-keybindings.md`. (The project originally targeted a dedicated hardware keypad; that scope was dropped and its notes are archived in `archive/010-keypad.md`, deliberately unindexed.)
+**Stev is a macOS app**, on Apple Silicon and Intel; it builds for no other platform (`archive/640-macos-only.md`, `280` § Platforms). The UI is rendered with `egui`/`eframe` (glow backend) and driven by egui's native keyboard/mouse input. Keyboard bindings are catalogued in `010-keybindings.md`. (The project originally targeted a dedicated hardware keypad; that scope was dropped and its notes are archived in `archive/010-keypad.md`, deliberately unindexed.)
 
 ## Threading Model
 

@@ -19,7 +19,7 @@
 //! one [`tick`](Track::tick) at a time.
 //!
 //! The parameters its knobs drive are the track's own
-//! ([`Automation`], `730-track-automation.md`), whatever the clips do: each
+//! ([`Automation`], `archive/730-track-automation.md`), whatever the clips do: each
 //! tick [`due_param`](Track::due_param) compares the move in force there with
 //! the last one played, so a start, a jump, a loop wrap and an edit under
 //! the playhead need no code of their own.
@@ -424,7 +424,7 @@ impl Track {
     /// Called once per knob and tick. `None` with nothing new to say — on a
     /// MIDI Out track always, and while the hand holds the knob. The moves
     /// passed meanwhile are gone: after the release the value holds until
-    /// the next one (`730-track-automation.md` decisions 5–7, 12).
+    /// the next one (`archive/730-track-automation.md` decisions 5–7, 12).
     pub(crate) fn due_param(&mut self, knob: usize) -> Option<ParamMove> {
         let param = self.knobs[knob]?;
         if !matches!(self.output, TrackOutput::Instrument(_)) {

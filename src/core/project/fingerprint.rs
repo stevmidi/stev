@@ -525,7 +525,7 @@ mod tests {
     fn every_saved_field_is_listed(data: ProjectData) {
         let ProjectData {
             // Neither is hashed: they say how the file was written, not what
-            // the project holds (`620-stable-project-file.md` decision 4).
+            // the project holds (`archive/620-stable-project-file.md` decision 4).
             format: _,
             saved_by: _,
             tempo_us: _,

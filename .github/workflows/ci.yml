@@ -49,7 +49,7 @@ jobs:
     # GitHub's schedule and can fail CI on a day nothing changed. Bump it on
     # purpose when GitHub announces a retirement. macos-26 is Apple Silicon;
     # Intel gets a clippy pass below; its tests run on the Intel development
-    # Mac (docs/640-macos-only.md decision 1).
+    # Mac (docs/archive/640-macos-only.md decision 1).
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5

@@ -29,7 +29,7 @@ use super::guard::{load_entry, watch};
 /// pattern, not a new safety assumption. Never evicted for the process
 /// lifetime: a Rescan finds a CLAP plugin installed while the app runs (a
 /// bundle not yet here), but one updated in place keeps its old code and
-/// descriptors until a restart (`docs/660-plugin-rescan.md` decision 11).
+/// descriptors until a restart (`docs/archive/660-plugin-rescan.md` decision 11).
 static ENTRY_CACHE: LazyLock<Mutex<HashMap<PathBuf, PluginEntry>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 

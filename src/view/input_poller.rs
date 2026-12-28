@@ -210,7 +210,7 @@ pub(super) struct InputPoller {
     /// the next raw motion is dropped, because macOS folds the warp's
     /// distance into the first mouse event after it, which would otherwise
     /// arrive as one large step at the start of the next held drag (the
-    /// arranger overview's, `590-arranger-overview.md`).
+    /// arranger overview's, `archive/590-arranger-overview.md`).
     skip_motion_after_warp: bool,
 }
 

@@ -1,5 +1,5 @@
 //! Stops a build for any target but macOS, with one line saying why
-//! (`docs/640-macos-only.md` decision 3), rather than a wall of `objc2`
+//! (`docs/archive/640-macos-only.md` decision 3), rather than a wall of `objc2`
 //! errors. On macOS, compiles the C++ shims that catch an exception a VST3,
 //! CLAP or AU plugin throws while it loads (`src/core/plugin_host/vst3/guard.rs`,
 //! `src/core/plugin_host/clap/guard.rs`, `src/core/plugin_host/au/guard.rs`).
@@ -10,7 +10,7 @@ fn main() {
     // The target's OS, not the build machine's.
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os != "macos" {
-        println!("cargo::error=Stev builds on macOS only, see `docs/640-macos-only.md`");
+        println!("cargo::error=Stev builds on macOS only, see `docs/archive/640-macos-only.md`");
         return;
     }
     // The shims, and their test throwers in objects of their own in the same

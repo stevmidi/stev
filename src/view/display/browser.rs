@@ -13,7 +13,7 @@
 //! plugin: Enter puts the selected one on the selected track, a drag onto a
 //! track puts it there; after them come the plugins whose scan failed, dim
 //! and inert, the reason in the footer; the Plugins row's refresh button
-//! scans them again (`docs/660-plugin-rescan.md`). The panel replaced the
+//! scans them again (`docs/archive/660-plugin-rescan.md`). The panel replaced the
 //! ⌘O Project modal. `⌘⌥B` toggles it, `⌘O` shows it.
 //!
 //! Its keyboard focus is view-local: while focused it takes the arrows,
@@ -261,7 +261,7 @@ pub(super) enum CategoryButton {
     /// Templates' `+`: save the open project as a template.
     SaveTemplate,
     /// Plugins' refresh arrow: scan every plugin again. No key: it is the
-    /// browser's own, as its rows are (`docs/660-plugin-rescan.md`
+    /// browser's own, as its rows are (`docs/archive/660-plugin-rescan.md`
     /// decision 8).
     Rescan,
 }
@@ -298,7 +298,7 @@ impl BrowserCategory {
     /// Projects' `+` makes a new folder, Templates' `+` saves the open
     /// project as a template, Plugins' refresh arrow scans every plugin
     /// again, while `rescan` (a scan has delivered and none is running;
-    /// `docs/660-plugin-rescan.md`). The one place a button is given its
+    /// `docs/archive/660-plugin-rescan.md`). The one place a button is given its
     /// work — the press, the icon and the footer hint all read it, through
     /// `Display::browser_category_button`. While a scan runs, Plugins'
     /// arrow turns in the button's place, an indicator, not a button
@@ -344,7 +344,7 @@ pub(super) struct BrowserPlugin {
 
 /// A plugin bundle whose scan failed, as the Plugins category lists it after
 /// the plugins: dim and inert, its reason in the footer while it is selected
-/// (`docs/660-plugin-rescan.md` decision 7).
+/// (`docs/archive/660-plugin-rescan.md` decision 7).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct BrowserFailedPlugin {
     /// The bundle's file stem: a bundle that would not load has no class
@@ -385,12 +385,12 @@ impl BrowserFailedPlugin {
 
 /// What the Plugins category lists: the plugins found so far, grouped by
 /// vendor, and the bundles whose scan failed. A running scan shows as the
-/// Plugins row's turning arrow, not as a row (`docs/660-plugin-rescan.md`
+/// Plugins row's turning arrow, not as a row (`docs/archive/660-plugin-rescan.md`
 /// decision 8).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct PluginListing {
     /// Each vendor's name and plugins, by name ignoring case; its plugins
-    /// in the order given (`docs/690-plugin-vendor-folders.md` decision 4).
+    /// in the order given (`docs/archive/690-plugin-vendor-folders.md` decision 4).
     vendors: Vec<(String, Vec<BrowserPlugin>)>,
     /// The plugins naming no vendor, in the order given: listed after the
     /// folders (decision 3).
@@ -401,7 +401,7 @@ pub(super) struct PluginListing {
 
 /// What two vendor names are matched on: their text ignoring case, the
 /// formats having trimmed it (`PluginCatalogEntry::vendor`,
-/// `docs/690-plugin-vendor-folders.md` decision 2).
+/// `docs/archive/690-plugin-vendor-folders.md` decision 2).
 fn vendor_key(vendor: &str) -> String {
     vendor.to_lowercase()
 }
@@ -414,7 +414,7 @@ impl PluginListing {
     /// each spells its name, named by the first spelling in the order given
     /// and every plugin's [`vendor`](BrowserPlugin::vendor) set to it; every
     /// vendor gets a folder, even with one plugin
-    /// (`docs/690-plugin-vendor-folders.md` decisions 1–4).
+    /// (`docs/archive/690-plugin-vendor-folders.md` decisions 1–4).
     pub(super) fn new(plugins: Vec<BrowserPlugin>, failures: Vec<BrowserFailedPlugin>) -> Self {
         // By key, so the folders come out sorted ignoring case.
         let mut vendors: BTreeMap<String, (String, Vec<BrowserPlugin>)> = BTreeMap::new();
@@ -474,7 +474,7 @@ pub(super) enum BrowserItem {
     /// A vendor's folder under Plugins, by the vendor's name as its first
     /// plugin spells it. Expands like a project folder, but is not one: it
     /// can't be renamed, deleted, pasted into, dragged or be the default
-    /// folder (`docs/690-plugin-vendor-folders.md` decision 6).
+    /// folder (`docs/archive/690-plugin-vendor-folders.md` decision 6).
     PluginVendor(String),
     /// An installed instrument plugin. Enter puts it on the selected track;
     /// dragged out of the panel, on the track it is dropped on
@@ -521,7 +521,7 @@ impl BrowserItem {
     /// vendor folder of the same vendor ignoring case, or the same plugin
     /// listed under such a folder. A vendor folder is named by the first
     /// spelling in catalog order, which a plugin added by a running scan can
-    /// change (`docs/690-plugin-vendor-folders.md` decision 2). Any other row
+    /// change (`docs/archive/690-plugin-vendor-folders.md` decision 2). Any other row
     /// is its entry only when equal.
     fn is_same_entry(&self, other: &BrowserItem) -> bool {
         match (self, other) {
@@ -730,7 +730,7 @@ pub(super) struct BrowserTree {
     /// `expanded`, so a project folder and a vendor of the same name never
     /// open together. Never pruned: a folder whose plugins leave the list
     /// and come back opens as it was, and the set holds no more than the
-    /// folders someone opened (`docs/690-plugin-vendor-folders.md`
+    /// folders someone opened (`docs/archive/690-plugin-vendor-folders.md`
     /// decision 5).
     expanded_vendors: HashSet<String>,
     /// The visible rows, derived from the fields above by
@@ -2432,7 +2432,7 @@ mod tests {
     /// case; one folder for each vendor however its formats case it, named
     /// by the first spelling; the plugins naming none loose after the
     /// folders, the failures last; every folder collapsed
-    /// (`docs/690-plugin-vendor-folders.md` decisions 1–5).
+    /// (`docs/archive/690-plugin-vendor-folders.md` decisions 1–5).
     #[test]
     fn plugins_group_into_collapsed_vendor_folders() {
         let tree = tree_with_failures(

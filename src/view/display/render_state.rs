@@ -51,7 +51,7 @@ pub(super) struct RenderState {
     /// The furthest tick a drag's preview reached in the arranger
     /// (`drag_preview_end`), kept past the release so the scroll clamp
     /// doesn't pull the view back before the drop lands, or off a marker
-    /// dropped past the content (`720-drag-autoscroll.md` decision 11).
+    /// dropped past the content (`archive/720-drag-autoscroll.md` decision 11).
     /// Dropped once the content alone holds the view again
     /// (`sync_arranger_scroll`, `kept_drag_end`). `None` with nothing kept.
     pub(super) arranger_drag_end: Option<i32>,
@@ -74,7 +74,7 @@ pub(super) struct RenderState {
     pub(super) clip_panel: ClipPanel,
     /// Whether the arranger's automation lane shows. Hidden at launch, never
     /// saved, changed only by `Action::ToggleAutomationLane`
-    /// (`730-track-automation.md` decision 28).
+    /// (`archive/730-track-automation.md` decision 28).
     pub(super) automation_lane: bool,
     /// The knob (`0..KNOB_COUNT`) whose automation the lane shows: the one
     /// last selected in the knob panel, kept once the panel gives the
@@ -108,7 +108,7 @@ pub(super) struct RenderState {
     pub(super) clip_zoom_history: ZoomHistory,
     /// The arranger's grid density (`⌘1`/`⌘2`) and snap (`⌘4`). View-local
     /// and never saved: `Narrow` with snap on at each launch, kept across
-    /// project loads (`710-grid-density-and-snap.md` decisions 5, 7 and 14).
+    /// project loads (`archive/710-grid-density-and-snap.md` decisions 5, 7 and 14).
     pub(super) arranger_grid: PaneGrid,
     /// The clip view's grid choices, as `arranger_grid`.
     pub(super) clip_grid: PaneGrid,
@@ -123,7 +123,7 @@ pub(super) struct RenderState {
     /// always zoom out to and scroll over, whatever an edit removes.
     pub(super) clip_home_reach: Option<(i32, i32)>,
     /// How far a note drag's auto-scroll has carried the clip view, in event
-    /// ticks (`720-drag-autoscroll.md` decision 9): a note can go anywhere in
+    /// ticks (`archive/720-drag-autoscroll.md` decision 9): a note can go anywhere in
     /// time, so the scroll range (`clip_scroll_span`) widens to let the view
     /// follow it, and stays wide after the release, so the view stays where
     /// the drag left it. `None` until a drag scrolls; dropped with the home
@@ -145,7 +145,7 @@ pub(super) struct RenderState {
     /// changes (held to the zoom's range), captures and crops.
     pub(super) clip_row_h: Option<f32>,
     /// The zoom, row height and vertical scroll of the clips that aren't
-    /// open, for when they are again (`750-clip-view-state.md`).
+    /// open, for when they are again (`archive/750-clip-view-state.md`).
     pub(super) kept_clip_views: KeptClipViews,
     /// The clip view's scale last frame, in pixels per tick, so a scale
     /// change the user didn't make (a window resize at the home framing)
@@ -273,7 +273,7 @@ impl RenderState {
 }
 
 /// The clip view exactly as it stands, set aside while a take session shows
-/// its take in the clip's place (`750-clip-view-state.md` decision 15). Each
+/// its take in the clip's place (`archive/750-clip-view-state.md` decision 15). Each
 /// field is its `RenderState::clip_*` namesake.
 pub(super) struct ClipFraming {
     /// The zoom, `None` at home.

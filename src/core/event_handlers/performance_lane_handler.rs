@@ -2,11 +2,11 @@
 //! performance lane is armed: a `NoteOn` jumps the transport to its key
 //! (`key_tick`, a bar, half a bar or a beat a key), in the player's hand
 //! (`Hand`, placed by octave around the arranger cursor, the keys repeating
-//! along the timeline, `560-performance-lane-reach.md`), and the keyboard's
+//! along the timeline, `archive/560-performance-lane-reach.md`), and the keyboard's
 //! previous/next buttons move that hand an octave
-//! (`570-lane-octave-buttons.md` § 3). A press while running off a beat
+//! (`archive/570-lane-octave-buttons.md` § 3). A press while running off a beat
 //! waits for the next one and lands on its key's start, so the beat never
-//! breaks (`land_due_jump`, `610-launch-quantize.md`); with launch quantize
+//! breaks (`land_due_jump`, `archive/610-launch-quantize.md`); with launch quantize
 //! turned off it jumps at once (`610` § Turning it off). It joins the lane's run
 //! (`archive/520-performance-capture.md` decision 2), which `/` renders into clips
 //! at the arranger cursor (decision 1). A `NoteOff` does
@@ -125,7 +125,7 @@ impl EventHandlers {
     }
 
     /// The jump a lane press or a marker recall left waiting for the beat
-    /// (`610-launch-quantize.md`), landed if playback is about to play one:
+    /// (`archive/610-launch-quantize.md`), landed if playback is about to play one:
     /// that tick plays the target instead. Made **synchronously** in the
     /// tick pump, before the tick reaches the sequencer, as a loop wrap is
     /// (`reanchor_playback`): through the transport's events it would land
@@ -158,7 +158,7 @@ impl EventHandlers {
     /// when the lane was last left, `PerformanceLane::leave`), rendered from the
     /// arrangement as it is now and inserted at the arranger cursor, as
     /// Paste Time inserts, at the tempos it was heard at
-    /// (`740-tempo-sections.md` decision 15), one undo step. Nothing is
+    /// (`archive/740-tempo-sections.md` decision 15), one undo step. Nothing is
     /// selected and the clipboard is untouched. The footer names what landed
     /// and where, or says there was nothing to keep: the run is empty (or
     /// playback moved since, a ruler click or `Space`, and ended it), or it
@@ -270,7 +270,7 @@ mod tests {
     }
 
     /// A press of the note that lands on key `key_index` in the hand as it
-    /// is placed now (`570-lane-octave-buttons.md`): the tests count in
+    /// is placed now (`archive/570-lane-octave-buttons.md`): the tests count in
     /// keys, wherever the cursor puts the hand.
     fn press(h: &mut Harness, transport: &mut Transport, key_index: i32) {
         let note = key_index - h.sequencer.performance_lane_hand().key_index(0);
@@ -312,7 +312,7 @@ mod tests {
     /// (a note every 500 ticks) and one over bar 2 on track 1, the cursor
     /// at `cursor`, after a run of E-2 (bar 2) then C-2 (bar 1) for 200
     /// ticks, a beat a key. C-2 is pressed 300 ticks into a beat, so it waits
-    /// for the next one and E-2 plays its whole beat (`610-launch-quantize.md`).
+    /// for the next one and E-2 plays its whole beat (`archive/610-launch-quantize.md`).
     fn played(cursor: i32) -> (Harness, Transport, Record<UndoStep>) {
         let (mut h, mut transport, record) = armed();
         h.sequencer.tracks_mut()[0].add_clip(&clip_with_marker_notes(0, 7680));
@@ -501,7 +501,7 @@ mod tests {
         );
     }
 
-    /// `610-launch-quantize.md`: running, a press on a beat jumps at once
+    /// `archive/610-launch-quantize.md`: running, a press on a beat jumps at once
     /// to its key's start; off one it waits, and the next beat's tick plays
     /// the key's start, so the key always starts from the same place and the
     /// beat never breaks.
@@ -1039,7 +1039,7 @@ mod tests {
     /// A marker recall while performing moves playback as a ruler click
     /// does, so the run is kept for `/` the same way, up to where the
     /// recall landed: it waits for playback to be as far into a beat as the
-    /// marker (`610-launch-quantize.md` decision 8), and that wait was heard.
+    /// marker (`archive/610-launch-quantize.md` decision 8), and that wait was heard.
     #[test]
     fn a_marker_recall_keeps_the_run_up_to_where_it_landed() {
         // `played` leaves playback 200 ticks into a beat, 1160 into the run.

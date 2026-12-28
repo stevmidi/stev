@@ -187,7 +187,7 @@ fn main() {
         &shared_atomics,
     );
     // The keybed size from settings, before the lane can be selected
-    // (`570-lane-octave-buttons.md` § 1).
+    // (`archive/570-lane-octave-buttons.md` § 1).
     sequencer.set_keybed_size(KeybedSize::from_keys(settings.keybed_keys));
 
     let event_handlers = Arc::new(setup_event_handlers(
@@ -274,7 +274,7 @@ fn main() {
     // the first frame (`archive/410-crash-recovery.md` decision 9); a copy that won't
     // load stays for the next clean quit to delete (decision 15), but for one
     // a newer Stev wrote, which is kept under another name
-    // (`620-stable-project-file.md` decision 6).
+    // (`archive/620-stable-project-file.md` decision 6).
     let offer = lock.as_ref().and_then(|_| {
         read_recovery_copy(&recovery_path()).unwrap_or_else(|e| {
             warn!("Could not read the recovery copy: {e}");

@@ -87,7 +87,7 @@ rebased or squashed when it's merged.
 
 Stev is a macOS app, on Apple Silicon and Intel, and nothing else. The author
 makes music on macOS and can't reproduce bugs on a platform they don't use, so
-the Linux and Windows code was removed (`docs/640-macos-only.md`).
+the Linux and Windows code was removed (`docs/archive/640-macos-only.md`).
 
 **Pull requests that add Linux or Windows support are closed; fork Stev
 instead.** A fork is welcome, from `main` or from the tag

@@ -133,7 +133,7 @@ impl Sequencer {
             // The knobs' parameters first, so a note on the same tick sounds
             // with them: no note themselves, so an unaudible track still
             // sends them, like its wheels, and clips or their mutes have no
-            // say (`730-track-automation.md` decision 7).
+            // say (`archive/730-track-automation.md` decision 7).
             for knob in 0..KNOB_COUNT {
                 let Some(param_move) = track.due_param(knob) else {
                     continue;

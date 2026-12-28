@@ -3,10 +3,10 @@
 //! (reusing [`DeleteInRangeEdit`] verbatim) and then rippling everything at
 //! or after `end` back left by the gap width to remove the gap it left behind.
 //! The markers go the same way: those inside are removed, the later ones
-//! pulled back (`600-markers.md` decision 9), and so does every track's
-//! automation (`730-track-automation.md` decision 19). The tempo section
+//! pulled back (`archive/600-markers.md` decision 9), and so does every track's
+//! automation (`archive/730-track-automation.md` decision 19). The tempo section
 //! markers too, but for the one whose section runs on past the span: it
-//! moves to the cut (`740-tempo-sections.md` decision 10).
+//! moves to the cut (`archive/740-tempo-sections.md` decision 10).
 
 use std::collections::HashSet;
 
@@ -33,9 +33,9 @@ use super::partition_metadata;
 /// freshly split) with `start_tick() >= end` is then shifted *back* by
 /// `end - start`, closing the gap left by the carve. A marker inside
 /// `[start, end)` is removed, and every one at or after `end` shifts back
-/// with the clips (`600-markers.md` decision 9). Each track's knob moves go
+/// with the clips (`archive/600-markers.md` decision 9). Each track's knob moves go
 /// the same way, the value in force at `end` written at the join, so the
-/// music after it sounds as it did (`730-track-automation.md` decision 19).
+/// music after it sounds as it did (`archive/730-track-automation.md` decision 19).
 ///
 /// Shifting is a raw `Clip::set_start_tick` mutation, not a
 /// `remove_clip_by_id`/`add_clip` round-trip — same reasoning as
@@ -63,7 +63,7 @@ pub(crate) struct DeleteTimeEdit {
     markers_before: Option<Markers>,
     /// Likewise each track's automation.
     automation_before: Vec<Automation>,
-    /// Likewise the tempo map (`740-tempo-sections.md` decision 10); `None`
+    /// Likewise the tempo map (`archive/740-tempo-sections.md` decision 10); `None`
     /// when no section marker moved.
     tempo_map_before: Option<TempoMap>,
 }
@@ -459,7 +459,7 @@ mod tests {
     }
 
     /// The markers inside the deleted span go, the later ones move back by
-    /// its length, and the undo puts every one back (`600-markers.md`
+    /// its length, and the undo puts every one back (`archive/600-markers.md`
     /// decision 9).
     #[test]
     fn markers_inside_go_and_later_ones_move_back_until_undone() {
@@ -499,7 +499,7 @@ mod tests {
     }
 
     /// A tempo section cut into starts at the cut and the later ones move
-    /// back; the undo puts them back (`740-tempo-sections.md` decision 10).
+    /// back; the undo puts them back (`archive/740-tempo-sections.md` decision 10).
     #[test]
     fn a_tempo_section_cut_into_starts_at_the_cut_until_undone() {
         let mut sequencer = test_sequencer();

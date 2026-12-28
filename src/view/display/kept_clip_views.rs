@@ -1,6 +1,6 @@
 //! What the clip view remembers of each clip while Stev runs: the zoom, row
 //! height and vertical scroll the user set, kept when the clip is left and
-//! put back when it is opened again (`750-clip-view-state.md`). Never saved.
+//! put back when it is opened again (`archive/750-clip-view-state.md`). Never saved.
 
 use std::collections::HashMap;
 

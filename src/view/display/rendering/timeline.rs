@@ -349,7 +349,7 @@ impl Display {
     }
 
     /// The loop band handle a press at `(x, y)` grabs
-    /// (`580-loop-band-drag.md` point 1): in the arranger, inside the band's
+    /// (`archive/580-loop-band-drag.md` point 1): in the arranger, inside the band's
     /// own `REGION_BAND_H` at the bottom of the timeline strip (above it are
     /// the bar numbers, whose press stays the scrub), an on-screen edge
     /// within `CLIP_EDGE_HIT_PX`, else the body between the bounds
@@ -509,7 +509,7 @@ fn labelled_tick_top(baseline: f32, galley_h: f32, ink_top: f32, ppp: f32) -> f3
 /// `origin` (its bar line at or before it), so a window starting between bar
 /// lines numbers the bar it starts in as 1. Bars before it count down from
 /// 0, on before tick 0 too, where a note dragged before the clip's event
-/// space can sit (`720-drag-autoscroll.md`); the arranger never shows a
+/// space can sit (`archive/720-drag-autoscroll.md`); the arranger never shows a
 /// tick before 0.
 fn ruler_bar_number(tick: i32, origin: i32, bar_ticks: i32) -> i32 {
     tick.div_euclid(bar_ticks) - origin.div_euclid(bar_ticks) + 1

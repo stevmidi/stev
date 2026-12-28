@@ -15,7 +15,7 @@
 //! needed either way.
 //!
 //! How far below the beat the snap goes is the pane's [`GridDensity`]
-//! (`⌘1`/`⌘2`, `710-grid-density-and-snap.md`): it scales the spacing a
+//! (`⌘1`/`⌘2`, `archive/710-grid-density-and-snap.md`): it scales the spacing a
 //! sub-beat rung needs, and nothing else. What the rungs below the beat are
 //! is the pane's [`Subdivision`] (`⌘3`): halves of the beat, or with
 //! triplets on its thirds and their halves. The rungs from the beat up are
@@ -45,7 +45,7 @@ const MIN_SNAP_PX: f32 = 8.0;
 /// [`GridDensity::Narrowest`] — Ableton's "Adaptive: Narrowest": a 2-bar clip
 /// fitted to a ~1300 pt clip view snaps to 64ths, 16 steps a beat, and
 /// zooming in keeps halving the step down to `FINEST_RUNG_TICKS`. Each wider
-/// density doubles it (`710-grid-density-and-snap.md` decision 1), so the
+/// density doubles it (`archive/710-grid-density-and-snap.md` decision 1), so the
 /// default [`GridDensity::Narrow`] is 12 px.
 const PIANO_ROLL_NARROWEST_SUB_BEAT_PX: f32 = 6.0;
 /// The arranger's spacing for the rungs *finer than a beat* (8ths, 16ths) at
@@ -151,7 +151,7 @@ impl GridSurface {
 }
 
 /// How dense the adaptive grid gets below the beat, Ableton's five levels
-/// (`710-grid-density-and-snap.md` decisions 1–7). Each is twice the
+/// (`archive/710-grid-density-and-snap.md` decisions 1–7). Each is twice the
 /// spacing of the next narrower one; the level only moves the sub-beat
 /// threshold, so the beat and bar tiers and the snap floor are the same at
 /// every level. One per pane, `Narrow` at each launch, never saved.
@@ -200,7 +200,7 @@ impl GridDensity {
     /// differs from this one's, else this one: a grid key never moves to a
     /// level that looks the same, so no press is spent where it can't be
     /// seen and none has to be pressed back before the grid moves again
-    /// (`710-grid-density-and-snap.md` § Changes while building).
+    /// (`archive/710-grid-density-and-snap.md` § Changes while building).
     pub(super) fn visible_step(
         self,
         step: isize,
@@ -215,7 +215,7 @@ impl GridDensity {
     }
 }
 
-/// What the ladder's rungs below the beat are (`710-grid-density-and-snap.md`
+/// What the ladder's rungs below the beat are (`archive/710-grid-density-and-snap.md`
 /// decisions 8–10): halves of the beat, or its thirds and their halves.
 /// One per pane, `Straight` at each launch, never saved.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -249,7 +249,7 @@ impl Subdivision {
     }
 }
 
-/// A pane's own grid choices (`710-grid-density-and-snap.md` decisions 5,
+/// A pane's own grid choices (`archive/710-grid-density-and-snap.md` decisions 5,
 /// 7, 10 and 14): its density, its subdivision and whether snap is on. One
 /// per pane, `Narrow` and straight with snap on at each launch, never saved.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -274,7 +274,7 @@ impl Default for PaneGrid {
 }
 
 /// The snap readout's text for a grid of `snap_ticks` in a meter with
-/// `bar_ticks` (`710-grid-density-and-snap.md` decision 15): whole bars
+/// `bar_ticks` (`archive/710-grid-density-and-snap.md` decision 15): whole bars
 /// as `1 Bar`, `2 Bars` …, anything finer as its fraction of a whole note
 /// in lowest terms (`1/16`, `1/4`, and `3/8` for 6/8's dotted-quarter half
 /// bar), as Ableton writes it. A triplet rung, whose fraction's denominator
@@ -1045,7 +1045,7 @@ mod tests {
 
     #[test]
     fn each_density_doubles_the_sub_beat_threshold() {
-        // `710-grid-density-and-snap.md` decision 1: the piano roll's 6, 12,
+        // `archive/710-grid-density-and-snap.md` decision 1: the piano roll's 6, 12,
         // 24, 48, 96 px and the arranger's 8 … 128, narrowest → widest.
         for (surface, narrowest) in [(GridSurface::PianoRoll, 6.0), (GridSurface::Arranger, 8.0)] {
             let thresholds: Vec<f32> = GridDensity::ALL

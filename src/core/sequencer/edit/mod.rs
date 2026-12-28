@@ -808,7 +808,7 @@ sequencer_edit_dispatch!(
 impl SequencerEdit {
     /// Whether an undo or redo of this edit puts back the view around it
     /// ([`UndoStep`]): every edit that changes clips or notes does, as in
-    /// Ableton, and so does a marker edit (`600-markers.md` decision 10);
+    /// Ableton, and so does a marker edit (`archive/600-markers.md` decision 10);
     /// the tempo, the meter, a track's name, its output, a knob's mapping and
     /// its automation alone undo with the view as it is, and a track add or
     /// remove keeps its own selection rule (`050-undo-redo.md` § Track add /

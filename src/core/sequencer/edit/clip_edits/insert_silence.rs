@@ -1,7 +1,7 @@
 //! Undoable "Insert Silence" — open a gap of `amount` ticks at `insert_tick`
 //! across all tracks, splitting any straddling clip, and carry the markers
-//! at or after it along (`600-markers.md` decision 9), and every track's
-//! automation (`730-track-automation.md` decision 19). Reuses
+//! at or after it along (`archive/600-markers.md` decision 9), and every track's
+//! automation (`archive/730-track-automation.md` decision 19). Reuses
 //! [`SplitClipsEdit`].
 
 use std::collections::HashSet;
@@ -27,8 +27,8 @@ use super::split::SplitClipsEdit;
 /// starts exactly at `insert_tick` and moves along with everything else.
 /// Every clip (pre-existing or freshly split) with `start_tick() >=
 /// insert_tick` is then shifted forward by `amount`, and so is every marker
-/// at or after it (`600-markers.md` decision 9) and every knob move: the gap
-/// holds the value before it (`730-track-automation.md` decision 19).
+/// at or after it (`archive/600-markers.md` decision 9) and every knob move: the gap
+/// holds the value before it (`archive/730-track-automation.md` decision 19).
 ///
 /// Shifting is a raw `Clip::set_start_tick` mutation, not a
 /// `remove_clip_by_id`/`add_clip` round-trip: a uniform forward shift of an
@@ -55,7 +55,7 @@ pub(crate) struct InsertSilenceEdit {
     /// Each track's automation as `edit()` found it, which `undo()` puts
     /// back.
     automation_before: Vec<Automation>,
-    /// Likewise the tempo map (`740-tempo-sections.md` decision 10); `None`
+    /// Likewise the tempo map (`archive/740-tempo-sections.md` decision 10); `None`
     /// when no section marker moved.
     tempo_map_before: Option<TempoMap>,
 }
@@ -384,7 +384,7 @@ mod tests {
 
     /// Markers before, at and after the insertion point: the ones at or
     /// after it move along with the clips, and the undo puts them back
-    /// (`600-markers.md` decision 9).
+    /// (`archive/600-markers.md` decision 9).
     #[test]
     fn markers_at_or_after_the_point_move_and_undo_puts_them_back() {
         let mut sequencer = test_sequencer();
@@ -437,7 +437,7 @@ mod tests {
 
     /// Tempo section markers at or after the point move on with the clips,
     /// and one alone is enough to insert; the undo puts them back
-    /// (`740-tempo-sections.md` decision 10).
+    /// (`archive/740-tempo-sections.md` decision 10).
     #[test]
     fn tempo_sections_after_the_point_move_and_undo_puts_them_back() {
         let mut sequencer = test_sequencer();

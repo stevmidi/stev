@@ -46,7 +46,7 @@ pub(super) struct GestureState {
     /// Whether `⌘` is held, taken once a frame before the input is handled
     /// (`Display::ui`): while a gesture that snaps is live
     /// ([`snapping_drag`](Self::snapping_drag)) it inverts the pane's snap
-    /// (`710-grid-density-and-snap.md` decision 13). Read from the frame,
+    /// (`archive/710-grid-density-and-snap.md` decision 13). Read from the frame,
     /// since pressing or releasing it sends no event.
     pub(super) command_held: bool,
     /// A `.mid` dragged in from the file manager or the browser panel, `Some`
@@ -154,7 +154,7 @@ pub(super) struct GestureState {
     pub(super) pointer_grabbed: bool,
     /// Where (canvas space) to put the pointer when a held drag lets it go,
     /// instead of where it was pressed: the overview drag's grab on the
-    /// moved box (`590-arranger-overview.md`). Taken by `sync_pointer_grab`.
+    /// moved box (`archive/590-arranger-overview.md`). Taken by `sync_pointer_grab`.
     pub(super) pointer_release_at: Option<Pos2>,
     /// `(length, velocity)` of the last note created or resized — what the
     /// next double-click draws. `None` until set: a beat at the default
@@ -194,7 +194,7 @@ pub(super) struct GestureState {
     pub(super) window_edge_hover: Option<ClipEdge>,
     /// In-progress drag of the arranger's loop band. `Some` only while the
     /// primary button is held after a press landed on it
-    /// (`region_handle_at`). Arranger only — `580-loop-band-drag.md`.
+    /// (`region_handle_at`). Arranger only — `archive/580-loop-band-drag.md`.
     pub(super) region_drag: Option<RegionDrag>,
     /// Hover-only counterpart of `region_drag`: which part of the loop band
     /// is under the pointer with no button held, for the cursor icon.
@@ -202,15 +202,15 @@ pub(super) struct GestureState {
     /// A press on a marker's or a section marker's flag, held: a drag that
     /// moves it once past the drag latch, else a click, which recalls a
     /// numbered marker on release. `Some` from the press to the release or
-    /// `Esc` — `600-markers.md` decisions 6 and 8, `740-tempo-sections.md`
+    /// `Esc` — `archive/600-markers.md` decisions 6 and 8, `archive/740-tempo-sections.md`
     /// decision 3.
     pub(super) marker_drag: Option<MarkerDrag>,
     /// In-progress drag on the arranger's overview strip: scrolls and zooms
     /// the view, never the cursor. `Some` from the press to the release —
-    /// `590-arranger-overview.md`.
+    /// `archive/590-arranger-overview.md`.
     pub(super) overview_drag: Option<OverviewDrag>,
     /// The edge zones of the held drag the auto-scroll serves: which may
-    /// scroll the view yet (`720-drag-autoscroll.md` decision 6). `Some`
+    /// scroll the view yet (`archive/720-drag-autoscroll.md` decision 6). `Some`
     /// from the drag's first frame to the frame after it ends
     /// (`Display::auto_scroll_drag`).
     pub(super) edge_arming: Option<EdgeArming>,
@@ -286,7 +286,7 @@ impl GestureState {
     }
 
     /// Whether a pointer drag that lands on the grid is live, the drags
-    /// `⌘` takes off the grid (`710-grid-density-and-snap.md` decisions 11
+    /// `⌘` takes off the grid (`archive/710-grid-density-and-snap.md` decisions 11
     /// and 13): the marquees, a wheel-lane or automation span, a note, clip, window-edge,
     /// loop-band or numbered-marker drag. Not a section marker's, which
     /// lands on bar lines whatever the snap, nor the velocity drag, which `⌘` starts

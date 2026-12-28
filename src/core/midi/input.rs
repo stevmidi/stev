@@ -2,7 +2,7 @@
 //! each incoming message out to live MIDI-thru and the instrument-plugin tap,
 //! its note edges and wheel moves to the sequencer (for capture, or the
 //! armed performance lane, which takes the keyboard's previous/next buttons
-//! too, `570-lane-octave-buttons.md` § 3), and its
+//! too, `archive/570-lane-octave-buttons.md` § 3), and its
 //! note edges to the `NoteLogger`. The fan-out itself is a
 //! [`LiveInputRouter`], one per source: the computer keyboard (`Display`'s
 //! note keys, routed on the `"computerkeys"` thread) gets one of its own and so
@@ -526,7 +526,7 @@ mod tests {
     /// The keyboard's previous/next buttons (CC28/CC29) go to the
     /// sequencer only while the lane is armed, silent there; unarmed they
     /// pass to the plugin as any CC, unrecorded
-    /// (`570-lane-octave-buttons.md` § 3).
+    /// (`archive/570-lane-octave-buttons.md` § 3).
     #[test]
     fn the_octave_buttons_go_to_the_sequencer_only_while_armed() {
         let (mut router, midi_in_rx, mut instrument_rx) = test_router(Arc::default());

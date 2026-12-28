@@ -1,6 +1,6 @@
 # Phase Jumps on the Performance Lane
 
-**Archived 2026-11-28: the phase jump was replaced by `610-launch-quantize.md` (a press while running waits for the next beat and lands on its key's start), because the same key started early or late by the press's timing. § The stop on the beat is still as built (`110` § MIDI routing). Status: drafted, built and agreed 2026-11-21 after hand-testing; the § Tuning values stay open to change in use. No issue: it was built the day it was designed (`080` § Design Docs and Issues).** A press on the armed lane still jumps at once, but it lands at the target plus the press's offset from the nearest beat, so the beat never breaks. The metronome stays steady, and a capture's bar lines stay on the grid. This replaces today's jump to the key's start, which isn't kept as an option. Read `110` (the lane) and `520` (the run and its render) first. This also replaces `520` § Launch quantize's "Not now" bullet.
+**Archived 2026-11-28: the phase jump was replaced by `archive/610-launch-quantize.md` (a press while running waits for the next beat and lands on its key's start), because the same key started early or late by the press's timing. § The stop on the beat is still as built (`110` § MIDI routing). Status: drafted, built and agreed 2026-11-21 after hand-testing; the § Tuning values stay open to change in use. No issue: it was built the day it was designed (`080` § Design Docs and Issues).** A press on the armed lane still jumps at once, but it lands at the target plus the press's offset from the nearest beat, so the beat never breaks. The metronome stays steady, and a capture's bar lines stay on the grid. This replaces today's jump to the key's start, which isn't kept as an option. Read `110` (the lane) and `520` (the run and its render) first. This also replaces `520` § Launch quantize's "Not now" bullet.
 
 ## Background
 
@@ -32,7 +32,7 @@ jump to T + offset
 
 It is how the lane plays, not a correction: what is heard is the jump, made at the press, and the capture records exactly that (`520` § Principle). Nothing is snapped afterwards.
 
-**A marker recall jumps the same way** (`600-markers.md` decision 4): `1`–`9` while running lands at the marker plus the press's offset (`recall_marker_workflow`, `event_handlers/markers.rs`, the same `phase_offset` and `Transport::jump_and_chase`), so a marker sounds on a beat of the grid playback was on, and the sustain lift, the clock alignment and the capture follow from the same path. It is no lane press: it adds nothing to the lane's run, and a run it interrupts ends as a ruler click ends it.
+**A marker recall jumps the same way** (`archive/600-markers.md` decision 4): `1`–`9` while running lands at the marker plus the press's offset (`recall_marker_workflow`, `event_handlers/markers.rs`, the same `phase_offset` and `Transport::jump_and_chase`), so a marker sounds on a beat of the grid playback was on, and the sustain lift, the clock alignment and the capture follow from the same path. It is no lane press: it adds nothing to the lane's run, and a run it interrupts ends as a ruler click ends it.
 
 ## Decisions
 

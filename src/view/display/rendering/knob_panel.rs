@@ -124,7 +124,7 @@ impl Display {
             };
             // The gutter's data marker, for a track with moves of the knob's
             // parameter anywhere along it, so a knob that moves on its own is
-            // explained (`730-track-automation.md` decision 30).
+            // explained (`archive/730-track-automation.md` decision 30).
             let marked = self.knob_is_automated(knob);
             // Cut short with an ellipsis when it doesn't fit
             // (`archive/400-parameter-knobs.md` decision 5 — the footer shows the

@@ -165,7 +165,7 @@ impl EventHandlers {
                     // On the armed lane, off a beat, the stop waits for the
                     // next one (`archive/550-phase-jumps.md` § The stop on
                     // the beat). A jump waiting for the beat is dropped
-                    // (`610-launch-quantize.md` decision 5).
+                    // (`archive/610-launch-quantize.md` decision 5).
                     let (meter, tick) = (sequencer.meter(), sequencer.playback_tick());
                     let armed = sequencer.is_performance_lane_armed();
                     if sequencer
@@ -183,7 +183,7 @@ impl EventHandlers {
             }
             TransportCommand::Stop => {
                 // A jump or a stop left waiting for the beat
-                // (`610-launch-quantize.md` decision 5) goes with playback.
+                // (`archive/610-launch-quantize.md` decision 5) goes with playback.
                 sequencer.performance_lane_mut().cancel_waiting();
                 sequencer.reset_capture();
                 transport.stop();
@@ -348,7 +348,7 @@ mod tests {
     /// Through the pump's own tick: a ride begun in the run-in before the
     /// loop and turned again after a wrap lands each turn on the tick it was
     /// heard at, the capture clock running on past the loop's end
-    /// (`730-track-automation.md` decision 8). The `/` takes the last pass,
+    /// (`archive/730-track-automation.md` decision 8). The `/` takes the last pass,
     /// where the value the first turn left is what it started with.
     #[test]
     fn a_ride_through_a_run_in_and_a_wrap_lands_where_it_was_heard() {

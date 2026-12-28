@@ -130,7 +130,7 @@ pub(crate) fn track_colors(sequencer: &Sequencer) -> Vec<usize> {
 }
 
 /// Puts tempo section markers `(tick, tempo_us)` on `sequencer`, its first
-/// tempo kept (`740-tempo-sections.md`).
+/// tempo kept (`archive/740-tempo-sections.md`).
 pub(crate) fn set_sections(sequencer: &mut Sequencer, sections: &[(i32, i32)]) {
     let first = sequencer.tempo_map().first();
     sequencer.set_tempo_map(TempoMap::from_saved(

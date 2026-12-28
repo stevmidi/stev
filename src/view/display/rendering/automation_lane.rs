@@ -1,4 +1,4 @@
-//! Painting the arranger's automation lane (`730-track-automation.md`
+//! Painting the arranger's automation lane (`archive/730-track-automation.md`
 //! decisions 25–31): the strip docked under the tracks that shows one
 //! knob's recorded moves along the arrangement. Its header, in the
 //! track-header column, names the knob and the track with the value in force

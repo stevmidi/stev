@@ -79,7 +79,7 @@ pub(crate) enum Action {
     /// The clip panel between docked and maximized.
     ToggleClipPanelSize,
     /// Show or hide the arranger's automation lane
-    /// (`730-track-automation.md` decision 28).
+    /// (`archive/730-track-automation.md` decision 28).
     ToggleAutomationLane,
     /// Zoom the focused pane in.
     ZoomIn,
@@ -88,15 +88,15 @@ pub(crate) enum Action {
     /// Zoom to the time selection (arranger) or the selected notes (clip).
     ZoomToFit,
     /// Make the focused pane's adaptive grid one level denser
-    /// (`710-grid-density-and-snap.md` decision 6).
+    /// (`archive/710-grid-density-and-snap.md` decision 6).
     NarrowGrid,
     /// Make the focused pane's adaptive grid one level sparser.
     WidenGrid,
     /// Turn the focused pane's triplet grid on or off
-    /// (`710-grid-density-and-snap.md` decision 8).
+    /// (`archive/710-grid-density-and-snap.md` decision 8).
     ToggleTripletGrid,
     /// Turn the focused pane's snap off or on
-    /// (`710-grid-density-and-snap.md` decision 11).
+    /// (`archive/710-grid-density-and-snap.md` decision 11).
     ToggleSnap,
     /// Step back to the framing the last [`ZoomToFit`](Self::ZoomToFit) replaced.
     ZoomBack,
@@ -152,13 +152,13 @@ pub(crate) enum Action {
     /// lane is a click on the knob, `archive/400-parameter-knobs.md` decision 14).
     CycleClipLane,
     /// Set marker *n* (`1..=MAX_MARKER`) at the arranger cursor
-    /// (`SequencerCommand::SetMarker`, `600-markers.md` decision 3).
+    /// (`SequencerCommand::SetMarker`, `archive/600-markers.md` decision 3).
     SetMarker(u8),
     /// Recall marker *n*: the cursor moves there stopped, playback jumps
     /// there running (`TransportCommand::RecallMarker`, decision 4).
     RecallMarker(u8),
     /// Start a tempo section on the bar at the arranger cursor
-    /// (`SequencerCommand::AddTempoSection`, `740-tempo-sections.md`
+    /// (`SequencerCommand::AddTempoSection`, `archive/740-tempo-sections.md`
     /// decision 2).
     AddTempoSection,
 }
@@ -291,11 +291,11 @@ pub(crate) const SAVE_AS: Chord = Chord::cmd(Key::S).shift();
 /// `⌘N`: a new project. Fixed, like [`SAVE`].
 pub(crate) const NEW_PROJECT: Chord = Chord::cmd(Key::N);
 /// The fixed project chords, also the File menu's shortcuts, which work
-/// from a focused plugin editor too (`view/appkit.rs`, `650-menu-bar.md`).
+/// from a focused plugin editor too (`view/appkit.rs`, `archive/650-menu-bar.md`).
 pub(crate) const PROJECT_CHORDS: [Chord; 3] = [SAVE, SAVE_AS, NEW_PROJECT];
 /// `⌘P`: show or hide the selected track's plugin editor. Fixed, like
 /// [`SAVE`]: the Window menu's shortcut (`view/appkit.rs`,
-/// `650-menu-bar.md`).
+/// `archive/650-menu-bar.md`).
 pub(crate) const PLUGIN_EDITOR: Chord = Chord::cmd(Key::P);
 
 /// Whether `key` is a punctuation key, whose logical identity already
@@ -936,7 +936,7 @@ pub(crate) const ACTIONS: &[ActionInfo] = &[
         Scope::Clip,
         &[Chord::plain(Key::W)],
     ),
-    // --- Markers (`600-markers.md`): global, so the digits recall from the
+    // --- Markers (`archive/600-markers.md`): global, so the digits recall from the
     // clip view too (decision 4) ---
     row(
         Action::SetMarker(1),
@@ -1139,7 +1139,7 @@ impl Action {
 
     /// Whether this action, pressed while the marker strip has the keyboard,
     /// takes it back to the pane first and acts there
-    /// (`Display::handle_marker_strip_key`, `600-markers.md` decision 7) —
+    /// (`Display::handle_marker_strip_key`, `archive/600-markers.md` decision 7) —
     /// the track headers' rule for the strip: every pane command but the
     /// strip's own (setting a marker, the digits' twin, and `⌘R`, which
     /// names the selected marker there), the zoom, which only moves the
@@ -1168,7 +1168,7 @@ impl Action {
 
     /// Whether this action, pressed while the arranger's automation lane has
     /// the keyboard, takes it back to the pane first and acts there
-    /// (`Display::handle_automation_lane_key`, `730-track-automation.md`
+    /// (`Display::handle_automation_lane_key`, `archive/730-track-automation.md`
     /// decision 31): the marker strip's rule
     /// ([`leaves_marker_strip`](Self::leaves_marker_strip)), but the marker
     /// keys and `⌘R` are the pane's here. Delete and Select all are caught
@@ -1549,7 +1549,7 @@ mod tests {
 
     /// `⌘1`/`⌘2` step the grid density, `⌘3` toggles triplets and `⌘4`
     /// snap in either pane, and the markers are set with `⌘⌥` and their
-    /// digit (`710-grid-density-and-snap.md` decisions 6, 8, 11 and 16).
+    /// digit (`archive/710-grid-density-and-snap.md` decisions 6, 8, 11 and 16).
     #[test]
     fn the_grid_density_and_marker_chords() {
         let keymap = Keymap::default();

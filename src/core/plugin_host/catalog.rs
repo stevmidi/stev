@@ -81,7 +81,7 @@ pub(crate) struct PluginCatalogEntry {
     pub(crate) name: String,
     /// Who made it, as the plugin says, trimmed; empty when it names no one. The
     /// browser groups the Plugins category by it
-    /// (`690-plugin-vendor-folders.md`).
+    /// (`archive/690-plugin-vendor-folders.md`).
     pub(crate) vendor: String,
 }
 
@@ -94,7 +94,7 @@ impl PluginCatalogEntry {
 }
 
 /// A plugin bundle whose scan failed, as the browser lists it
-/// (`docs/660-plugin-rescan.md` decision 6).
+/// (`docs/archive/660-plugin-rescan.md` decision 6).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FailedPlugin {
     /// Which format's scan failed on it.
@@ -145,7 +145,7 @@ impl PluginCatalog {
 }
 
 /// Which catalog scan is running: the one at launch, or a Rescan from the
-/// browser (`docs/660-plugin-rescan.md` decisions 9 and 10).
+/// browser (`docs/archive/660-plugin-rescan.md` decisions 9 and 10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CatalogScan {
     /// The launch scan: the catalog is sent after each format, so the fast
@@ -160,7 +160,7 @@ pub(crate) enum CatalogScan {
 /// Why a plugin bundle's scan failed: a word for how it failed, chosen by
 /// Stev from how the scan ended (never parsed out of the message), and the
 /// full message for the log. Shared by every format; a VST3 failure is also
-/// cached with its bundle (`vst3::cache`). See `docs/660-plugin-rescan.md`.
+/// cached with its bundle (`vst3::cache`). See `docs/archive/660-plugin-rescan.md`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ScanFailure {
     /// How the scan failed.

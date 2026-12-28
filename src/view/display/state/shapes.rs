@@ -69,7 +69,7 @@ impl Display {
     /// `LeadClipChanged`): its timing, its event shapes (none with no clip —
     /// the pane then reads "No clip at the cursor") and its framing: home,
     /// then what was kept of its view when it was last left
-    /// (`750-clip-view-state.md`). With the clip view hidden, or for a take
+    /// (`archive/750-clip-view-state.md`). With the clip view hidden, or for a take
     /// session's take, home alone: what is kept waits until the clip shows.
     pub(super) fn show_lead_clip(&mut self, clip_view: Option<ClipView>) {
         self.leave_clip_framing();

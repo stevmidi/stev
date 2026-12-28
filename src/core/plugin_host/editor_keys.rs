@@ -16,7 +16,7 @@
 //!   are Stev's whatever has focus: they are the File menu's key
 //!   equivalents (`view/appkit.rs`), which AppKit matches from any key
 //!   window, an editor's too, and hands to `Display` as the key itself. Not
-//!   this module's, then: see `650-menu-bar.md`.
+//!   this module's, then: see `archive/650-menu-bar.md`.
 //!
 //! A key the plugin passed up is queued here as a raw `KeyPressed` with its
 //! real modifiers, and `Display::handle_input_events` adds

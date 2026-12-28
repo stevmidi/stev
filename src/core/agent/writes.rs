@@ -809,7 +809,7 @@ fn replace_clip_notes(
 }
 
 /// `set_tempo`: the live tempo section's tempo (the project's, with one
-/// section), as the BPM chip sets it (`740-tempo-sections.md` decision 8),
+/// section), as the BPM chip sets it (`archive/740-tempo-sections.md` decision 8),
 /// clamped to the app's range. Just an answer, nothing to record, when it is
 /// that tempo already. The reply names the section when there are several.
 fn set_tempo(sequencer: &Sequencer, args: &Value) -> Result<AgentAnswer, String> {

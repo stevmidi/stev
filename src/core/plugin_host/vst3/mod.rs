@@ -100,7 +100,7 @@ pub(super) fn scan_catalog() -> PluginCatalog {
 }
 
 /// Forgets every cached scan failure, so the next scan tries those plugins
-/// again: the browser's Rescan (`docs/660-plugin-rescan.md` decision 9).
+/// again: the browser's Rescan (`docs/archive/660-plugin-rescan.md` decision 9).
 pub(super) fn forget_scan_failures() {
     let mut cache = ScanCache::load();
     cache.clear_failures();

@@ -141,7 +141,7 @@ impl Sequencer {
     /// on whichever track — `None` with none or more than one. While a
     /// section has one clip, the loop region is kept on it
     /// (`EventHandlers::clip_resized_workflow`,
-    /// `220-capture-without-pending-view.md`, `740-tempo-sections.md`
+    /// `220-capture-without-pending-view.md`, `archive/740-tempo-sections.md`
     /// decision 5); with no section markers, the project's only clip.
     pub(crate) fn sole_clip_span(&self, tick: i32) -> Option<(i32, i32)> {
         let (_, clip) = self.section_sole_clip(tick)?;
@@ -319,7 +319,7 @@ impl Sequencer {
     /// `length` fitted into the room a clip starting at `start_tick` on the
     /// selected track has before the next clip and before `section_end`, the
     /// next tempo section marker (a clip past it would play across two
-    /// tempos, `740-tempo-sections.md` decision 7): unchanged when it fits,
+    /// tempos, `archive/740-tempo-sections.md` decision 7): unchanged when it fits,
     /// otherwise floored to the whole bars that fit there, or the bare gap
     /// when not even one bar does. For the stopped capture commit.
     pub(crate) fn fit_length_to_room(

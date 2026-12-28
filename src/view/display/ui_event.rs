@@ -182,7 +182,7 @@ pub(crate) enum UiEvent {
     },
     /// The user moved the arranger cursor (or clicked where it stands), and
     /// the lead clip's cursor has followed: the clip view centres on it
-    /// (`750-clip-view-state.md` decision 9). Sent after the
+    /// (`archive/750-clip-view-state.md` decision 9). Sent after the
     /// `LeadClipChanged` of a move onto another clip. Never sent for an edit,
     /// an undo or a redo, wherever they leave the cursor.
     ArrangerCursorMoved,
@@ -313,14 +313,14 @@ pub(crate) enum UiEvent {
         /// one that left the arrangement.
         instrument: Option<InstrumentRef>,
     },
-    /// The arrangement's markers as they now are (`600-markers.md`): after
+    /// The arrangement's markers as they now are (`archive/600-markers.md`): after
     /// a marker edit, a time edit that carried them, their undos and a
     /// project load. The view draws the marker strip from them.
     MarkersChanged {
         /// Every marker, in tick order.
         markers: Markers,
     },
-    /// The tempo map as it now is (`740-tempo-sections.md`): sent by the
+    /// The tempo map as it now is (`archive/740-tempo-sections.md`): sent by the
     /// `"sequencer"` thread's loop whenever it differs from the last one
     /// sent, whatever changed it. The view draws the section flags from it.
     TempoMapChanged {
@@ -389,7 +389,7 @@ pub(crate) enum UiEvent {
     },
     /// A message too important to pass: a dialog the user closes with OK,
     /// shown once no other project dialog is up. Why a project didn't open,
-    /// or a crash's changes weren't restored (`620-stable-project-file.md`).
+    /// or a crash's changes weren't restored (`archive/620-stable-project-file.md`).
     Notice {
         /// The dialog's title, after what it is about (`OPEN`, `RECOVERY`).
         title: &'static str,

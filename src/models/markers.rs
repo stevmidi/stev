@@ -1,4 +1,4 @@
-//! The arrangement's markers (`600-markers.md`): up to nine places in the
+//! The arrangement's markers (`archive/600-markers.md`): up to nine places in the
 //! song, each a numbered slot recalled by its digit. A [`Marker`] is its
 //! number, its tick and an optional name; [`Markers`] holds them, at most
 //! one per number and one per tick, in tick order. Arrangement data: saved
@@ -8,7 +8,7 @@
 
 use crate::core::config::MARKER_NAME_MAX_CHARS;
 
-/// A change to one marker from the marker strip (`600-markers.md`
+/// A change to one marker from the marker strip (`archive/600-markers.md`
 /// decisions 7 and 8), applied by [`Markers::change`]: what the strip's
 /// drag, rename field and `Delete` send, each one undo step.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub(crate) struct Marker {
 }
 
 /// The arrangement's markers, in tick order, at most one per number and one
-/// per tick (`600-markers.md` decisions 1 and 3).
+/// per tick (`archive/600-markers.md` decisions 1 and 3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Markers {
     /// The markers, sorted by tick.
@@ -100,7 +100,7 @@ impl Markers {
 
     /// Sets marker `number` at `tick` (held to `>= 0`): moves it there if it
     /// is set elsewhere, keeping its name, and replaces any other marker
-    /// already on that tick (`600-markers.md` decision 3). A number outside
+    /// already on that tick (`archive/600-markers.md` decision 3). A number outside
     /// `1..=MAX_MARKER` changes nothing.
     pub(crate) fn set(&mut self, number: u8, tick: i32) {
         if !is_marker_number(number) {
@@ -154,7 +154,7 @@ impl Markers {
 
     /// The marker to select once marker `number` is removed: the one before
     /// it, else the one after it, so `Delete` presses chain leftward
-    /// (`600-markers.md` decision 7). `None` when it is the only one.
+    /// (`archive/600-markers.md` decision 7). `None` when it is the only one.
     pub(crate) fn selected_after_removing(&self, number: u8) -> Option<u8> {
         let at = self
             .list
@@ -166,7 +166,7 @@ impl Markers {
     }
 
     /// Insert time: every marker at or after `at` moves `amount` later,
-    /// as the clips there do (`600-markers.md` decision 9). Returns whether
+    /// as the clips there do (`archive/600-markers.md` decision 9). Returns whether
     /// any moved. `delete_time(at, at + amount)` undoes it exactly: nothing
     /// is left inside the gap.
     pub(crate) fn insert_time(&mut self, at: i32, amount: i32) -> bool {

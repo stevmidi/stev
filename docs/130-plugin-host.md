@@ -293,7 +293,7 @@ methods take a track's position and look the slot up in its `tracks` mirror
   project's meter (`time_signature_*`, with `bar_number` / `bar_start` in its
   bars; positions stay in quarter notes in every meter). So a plugin's
   tempo-synced arpeggiator / delay / LFO follows the sequencer and start/stop.
-  With tempo sections (`740-tempo-sections.md`) the `tempo` atomic holds the
+  With tempo sections (`archive/740-tempo-sections.md`) the `tempo` atomic holds the
   live section's tempo, so a block takes a change at block granularity: one
   straddling a section marker reports the tempo it began in. Blocks are not
   split at a change.
@@ -1162,7 +1162,7 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
     (`PROJECT_CHORDS`) are Stev's whatever has focus, as a DAW's menu
     shortcuts are: AppKit matches them as the File menu's key equivalents from
     any key window, and the item hands its chord to `Display` as the key
-    (`AppMenuRequest::Key`, `650-menu-bar.md`). AppKit offers a key
+    (`AppMenuRequest::Key`, `archive/650-menu-bar.md`). AppKit offers a key
     equivalent to the key window's views first (`performKeyEquivalent:`), so
     a plugin that claims every one would keep these from the menu. Checked
     by hand in Serum 2, Spire, Omnisphere, FM8 and Kontakt 8 (2026-12-11),
@@ -1172,7 +1172,7 @@ shared from there rather than copied (`archive/420-large-projects.md` decision 7
     View menus' commands (Save as Template, the exports, the browser and
     clip-panel toggles) are matched the same way while they hold a ⌘ or ⌃
     chord, so they reach Stev from an editor that keeps their keys
-    (`700-menu-expansion.md`).
+    (`archive/700-menu-expansion.md`).
 
   Either way the key joins the frame's events in
   `Display::handle_input_events`, so dialogs, text fields, overlays and the

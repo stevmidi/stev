@@ -172,7 +172,7 @@ pub(crate) fn start_sequencer_thread(
                 }
                 // Whatever moved the cursor or the playhead, started or
                 // stopped the transport or changed the tempo map, the live
-                // tempo follows (`740-tempo-sections.md` decision 8).
+                // tempo follows (`archive/740-tempo-sections.md` decision 8).
                 // Into another section: the chip shows its tempo.
                 if sequencer.publish_tempo() {
                     event_handlers.request_repaint();

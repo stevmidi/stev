@@ -1,5 +1,5 @@
 //! `EventHandlers` workflows for the arrangement's markers
-//! (`600-markers.md`): the view's mirror of them (`UiEvent::MarkersChanged`)
+//! (`archive/600-markers.md`): the view's mirror of them (`UiEvent::MarkersChanged`)
 //! and a marker's recall. Setting one is an edit (`SetMarkerEdit`, recorded
 //! in `handle_sequencer_command`); the time edits that carry them re-send
 //! the mirror from their `handle_edit_result` arms.
@@ -23,7 +23,7 @@ impl EventHandlers {
     /// Sends `Display` the tempo map when it differs from `shown`, the one
     /// last sent, and keeps it there: from the `"sequencer"` thread's loop,
     /// so whatever changed the map (`S`, a fit, a time edit, an undo, a
-    /// load), the section flags follow (`740-tempo-sections.md`).
+    /// load), the section flags follow (`archive/740-tempo-sections.md`).
     pub(crate) fn sync_tempo_map(&self, sequencer: &Sequencer, shown: &mut TempoMap) {
         if sequencer.tempo_map() == shown {
             return;
@@ -57,10 +57,10 @@ impl EventHandlers {
     }
 
     /// `1`–`9`, or a click on a flag: recalls marker `number`
-    /// (`600-markers.md` decision 4). Stopped, the arranger cursor moves to
+    /// (`archive/600-markers.md` decision 4). Stopped, the arranger cursor moves to
     /// it, as any cursor move: the lane's hand and the lead clip follow, and
     /// the view follows the cursor. Running, playback jumps to it as a lane
-    /// press does (`610-launch-quantize.md` decision 8): at once on a beat,
+    /// press does (`archive/610-launch-quantize.md` decision 8): at once on a beat,
     /// else on the next one (`land_due_jump`), so the marker sounds from its
     /// start and the beat never breaks; the cursor stays. The loop is
     /// not consulted: a jump past its end plays on (`Transport::tick` wraps
@@ -140,7 +140,7 @@ mod tests {
     }
 
     /// Running, a recall off a beat waits for the next one, which plays the
-    /// marker from its start (`610-launch-quantize.md` decision 8); on a
+    /// marker from its start (`archive/610-launch-quantize.md` decision 8); on a
     /// beat it jumps at once. The cursor stays where it was.
     #[test]
     fn a_recall_while_running_jumps_playback_on_the_beat() {

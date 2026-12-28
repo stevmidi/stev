@@ -8,7 +8,7 @@
 //! step rewrites the older files (`format`); a new field must be
 //! `#[serde(default)]` with a neutral default so older projects still parse.
 //! Either way, a change an older Stev would lose or misread bumps
-//! [`PROJECT_FORMAT`] (`620-stable-project-file.md` decision 2).
+//! [`PROJECT_FORMAT`] (`archive/620-stable-project-file.md` decision 2).
 //! The `tick`/`ticks` naming rule applies here too, but changing a name is a
 //! file-format change, not a rename.
 
@@ -232,7 +232,7 @@ pub(crate) struct TrackData {
     #[serde(default, skip_serializing_if = "no_knob_assigned")]
     pub(crate) knobs: Vec<KnobData>,
     /// The recorded moves of the knobs' parameters, in arrangement ticks
-    /// (`Track::automation`, `730-track-automation.md` decision 23, format 3
+    /// (`Track::automation`, `archive/730-track-automation.md` decision 23, format 3
     /// on). Not written while there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) automation: Vec<AutomationData>,
@@ -404,7 +404,7 @@ impl KeyLengthData {
     }
 }
 
-/// One of the arrangement's markers, on disk (`600-markers.md` decision 10).
+/// One of the arrangement's markers, on disk (`archive/600-markers.md` decision 10).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MarkerData {
     /// Its slot, `1..=MAX_MARKER`; a marker with any other is dropped on load.
@@ -441,7 +441,7 @@ impl MarkerData {
     }
 }
 
-/// One tempo section marker, on disk (`740-tempo-sections.md` decision 12):
+/// One tempo section marker, on disk (`archive/740-tempo-sections.md` decision 12):
 /// from `tick` on, the tempo is `tempo_us`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TempoChangeData {
@@ -481,7 +481,7 @@ impl TempoChangeData {
 /// A whole project, on disk — the root of the `.stev` JSON.
 #[derive(Serialize, Deserialize, Clone)]
 pub(crate) struct ProjectData {
-    /// The file's format (`620-stable-project-file.md` decision 1), the first
+    /// The file's format (`archive/620-stable-project-file.md` decision 1), the first
     /// key. Absent in files saved before formats, which are format 1.
     #[serde(default = "first_format")]
     pub(crate) format: u32,
@@ -490,10 +490,10 @@ pub(crate) struct ProjectData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) saved_by: Option<String>,
     /// Tempo in microseconds per quarter note: the first section's, from
-    /// bar 1 (`740-tempo-sections.md`).
+    /// bar 1 (`archive/740-tempo-sections.md`).
     pub(crate) tempo_us: i32,
     /// The tempo section markers after the first section, in tick order
-    /// (`740-tempo-sections.md` decision 12, format 4). Absent with none,
+    /// (`archive/740-tempo-sections.md` decision 12, format 4). Absent with none,
     /// and in projects saved before sections, which are one section.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) tempo_changes: Vec<TempoChangeData>,
@@ -506,7 +506,7 @@ pub(crate) struct ProjectData {
     #[serde(default)]
     pub(crate) performance_lane_key_length: KeyLengthData,
     /// Whether a performance-lane press while running waits for the next
-    /// beat (`610-launch-quantize.md` § Turning it off). Absent in projects
+    /// beat (`archive/610-launch-quantize.md` § Turning it off). Absent in projects
     /// saved before the choice existed, which open with it on.
     #[serde(default = "launch_quantize_on")]
     pub(crate) performance_lane_launch_quantize: bool,
@@ -516,7 +516,7 @@ pub(crate) struct ProjectData {
     pub(crate) region_end: i32,
     /// The tracks, `1..=MAX_TRACKS` of them (`apply_to_sequencer` clamps).
     pub(crate) tracks: Vec<TrackData>,
-    /// The arrangement's markers (`600-markers.md`). Absent with none, and
+    /// The arrangement's markers (`archive/600-markers.md`). Absent with none, and
     /// in projects saved before markers, which load with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) markers: Vec<MarkerData>,
@@ -655,8 +655,8 @@ impl ProjectData {
     /// track's output and plugin state, name, colour, volume and pan; the
     /// track count, meter and tempo), what describes a performance or a
     /// passing state reset — no clips, no automation, no markers
-    /// (`600-markers.md` decision 10), no tempo sections, so one tempo, the
-    /// first section's (`740-tempo-sections.md` decision 12), no track muted,
+    /// (`archive/600-markers.md` decision 10), no tempo sections, so one tempo, the
+    /// first section's (`archive/740-tempo-sections.md` decision 12), no track muted,
     /// the default loop region, the performance lane at a beat a key (it
     /// belongs to the piece, `archive/510-performance-lane-keyboard.md`
     /// § Step 1b decision 5).

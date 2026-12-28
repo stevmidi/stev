@@ -566,7 +566,7 @@ impl Display {
 /// The Plugins row's refresh arrow in `button`, turning while a plugin scan
 /// runs (the launch scan or a rescan) in place of its button: `fg_dim`, no
 /// wash, inert — `CategoryButton::Rescan` is back once the scan is done
-/// (`docs/660-plugin-rescan.md` decision 8). It asks for the next frame only
+/// (`docs/archive/660-plugin-rescan.md` decision 8). It asks for the next frame only
 /// when drawn, so the arrow turns, and costs frames, only while the row is
 /// on screen.
 fn draw_scan_arrow(painter: &Painter, button: Rect) {

@@ -51,7 +51,7 @@ pub(crate) struct ClipClipboard {
     /// piece on its absolute source track, whatever is selected.
     track_anchor: Option<usize>,
     /// The tempos a performance run was heard at, as `(ticks from its start,
-    /// tempo)` from 0 on (`740-tempo-sections.md` decision 15). Empty for
+    /// tempo)` from 0 on (`archive/740-tempo-sections.md` decision 15). Empty for
     /// every copy, which holds clips alone.
     tempos: Vec<(i32, i32)>,
 }
@@ -231,7 +231,7 @@ impl Sequencer {
     /// each piece lands on the track it came from. Its span is the run's
     /// length, so an insert of it takes the whole run, a last stretch over
     /// silence included, and it carries the tempos the run was heard at,
-    /// silence too (`740-tempo-sections.md` decision 15). `None` when the run
+    /// silence too (`archive/740-tempo-sections.md` decision 15). `None` when the run
     /// played no clips. A throwaway clipboard: the session's is left alone.
     pub(crate) fn render_performance(&self, take: &Take) -> Option<ClipClipboard> {
         let mut clips = Vec::new();

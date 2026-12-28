@@ -235,7 +235,7 @@ and length stay and a sounding note of the old pass is released. Notes in the la
 next pass's anticipating downbeat (the last pass never holds any, since such a note would
 have made the next pass the last). The step (`PassStepEdit`) merges into the commit
 (`050-undo-redo.md`). Notes played after the `/` go into the fresh buffer and aren't
-part of the steps. The knob moves step along (`730-track-automation.md` decision 16): each
+part of the steps. The knob moves step along (`archive/730-track-automation.md` decision 16): each
 grid names the ride's pass heard with its own (`PassFraming::ride_pass`), which lands over the
 track's automation from before the commit, so passes never stack. A looping ride alone steps
 through the passes a knob was moved in (`RidePasses`).
@@ -387,7 +387,7 @@ otherwise move the window off the notes. Without a lead clip, or stopped, wheel 
 alone still commit nothing (`370` § Decisions 2–3).
 
 **Knob turns never frame a clip and never need one.** They land on the track at the ticks they
-were heard (`730-track-automation.md` decisions 8–9): beside the notes' clip, the pass the notes
+were heard (`archive/730-track-automation.md` decisions 8–9): beside the notes' clip, the pass the notes
 came from; alone, every move of a linear take or the loop pass holding the last one. A marquee
 limits them to its span (`CaptureFraming::marquee`; `KnobMoves` when it misses the lead clip),
 and one holding none of them is refused (`MarqueeRefusal::NoKnobTurned`).

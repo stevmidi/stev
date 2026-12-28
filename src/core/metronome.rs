@@ -318,7 +318,7 @@ mod tests {
             .collect()
     }
 
-    /// Regression (`610-launch-quantize.md` decision 9): a lane press
+    /// Regression (`archive/610-launch-quantize.md` decision 9): a lane press
     /// waits for the next beat and that beat's tick plays its key's start,
     /// so the click keeps one beat between clicks across the jump, and the
     /// key's start clicks once. A jump at the press restarted the click

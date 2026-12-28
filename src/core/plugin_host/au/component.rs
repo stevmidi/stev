@@ -189,7 +189,7 @@ unsafe fn name_of(component: AudioComponent) -> Option<String> {
 /// A registered name, `Manufacturer: Name`, split into the manufacturer
 /// (empty when there is no `: `) and the name the browser lists (the other
 /// formats' names carry no vendor either), each trimmed
-/// (`690-plugin-vendor-folders.md` § Where the vendor comes from).
+/// (`archive/690-plugin-vendor-folders.md` § Where the vendor comes from).
 fn split_name(registered: &str) -> (&str, &str) {
     let (vendor, name) = registered.split_once(": ").unwrap_or(("", registered));
     (vendor.trim(), name.trim())

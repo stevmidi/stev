@@ -170,7 +170,7 @@ pub(crate) fn is_recorded(msg: &[u8]) -> bool {
 /// Whether `msg` is one of the performance lane's octave buttons
 /// ([`LANE_OCTAVE_DOWN_CC`], [`LANE_OCTAVE_UP_CC`]) on any channel, press
 /// or release: what goes to the lane's handler while it is armed
-/// (`570-lane-octave-buttons.md` § 3).
+/// (`archive/570-lane-octave-buttons.md` § 3).
 pub(crate) fn is_lane_octave_button(msg: &[u8]) -> bool {
     matches!(
         parse_controller(msg),
@@ -180,7 +180,7 @@ pub(crate) fn is_lane_octave_button(msg: &[u8]) -> bool {
 
 /// A press of the performance lane's octave buttons: `Some(-1)` for an
 /// octave down, `Some(1)` up, on any value above 0 and any channel; `None`
-/// for the release (0) and anything else (`570-lane-octave-buttons.md` § 3).
+/// for the release (0) and anything else (`archive/570-lane-octave-buttons.md` § 3).
 pub(crate) fn lane_octave(msg: &[u8]) -> Option<i32> {
     match parse_controller(msg)? {
         (Controller::Cc(LANE_OCTAVE_DOWN_CC), 1..) => Some(-1),

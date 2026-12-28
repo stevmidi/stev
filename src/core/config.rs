@@ -132,7 +132,7 @@ pub const TRACK_COLOR_COUNT: usize = 16;
 /// name with an ellipsis — but keeps a pasted paragraph out of the project.
 pub const TRACK_NAME_MAX_CHARS: usize = 40;
 /// Longest marker name, in characters (the marker strip's rename field,
-/// `600-markers.md` decision 7): a section's name, not a note.
+/// `archive/600-markers.md` decision 7): a section's name, not a note.
 pub const MARKER_NAME_MAX_CHARS: usize = 24;
 /// Longest project name, in characters (`project_name_from_input`, the Save
 /// As field) — the file name the project is saved under.
@@ -186,7 +186,7 @@ pub const EXPORT_MARK_RING_CAPACITY: usize = 4;
 
 /// The Control Change that moves the performance lane's hand an octave down,
 /// with the lane selected: the keyboard's *previous* button (CC28, the
-/// MicroLab's `⇧` + octave down) (`570-lane-octave-buttons.md` § 3). A
+/// MicroLab's `⇧` + octave down) (`archive/570-lane-octave-buttons.md` § 3). A
 /// constant until a keyboard sending another number turns up.
 pub const LANE_OCTAVE_DOWN_CC: u8 = 28;
 

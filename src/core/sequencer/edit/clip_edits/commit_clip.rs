@@ -50,7 +50,7 @@ use super::{detach, detached_clone};
 /// never reach it again.
 ///
 /// The knobs turned in the same pass land on the track beside the clip
-/// ([`RideLanding`], `730-track-automation.md` decision 8), and go and come
+/// ([`RideLanding`], `archive/730-track-automation.md` decision 8), and go and come
 /// back with it.
 pub(crate) struct CommitClipEdit {
     /// Track the clip lives on.
@@ -95,7 +95,7 @@ impl CommitClipEdit {
     /// ([`Sequencer::build_stopped_capture_clip`]), with the buffer clear
     /// armed like the running commit. `None` on an empty buffer or no room at
     /// the cursor. `marquee` frames it as for the running commit. It never
-    /// changes the tempo map: Enter does (`740-tempo-sections.md` decision
+    /// changes the tempo map: Enter does (`archive/740-tempo-sections.md` decision
     /// 13).
     pub(crate) fn from_stopped_capture(
         sequencer: &Sequencer,

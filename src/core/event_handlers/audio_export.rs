@@ -80,7 +80,7 @@ impl EventHandlers {
             })?;
         let folder = project::create_audio_export_dir(
             name,
-            // The tempo the export starts at (`740-tempo-sections.md`).
+            // The tempo the export starts at (`archive/740-tempo-sections.md`).
             sequencer.tempo_at(plan.start_tick),
             sequencer.meter(),
             plan.start_tick,
@@ -149,7 +149,7 @@ impl EventHandlers {
         }
         sequencer.tick(at);
         // Playback takes a section's tempo from the tick it enters it on
-        // (`740-tempo-sections.md`).
+        // (`archive/740-tempo-sections.md`).
         sequencer.publish_tempo();
         // `Space` on the armed lane waits for the next beat
         // (`archive/550-phase-jumps.md` § The stop on the beat): stop once

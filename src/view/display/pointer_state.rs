@@ -294,7 +294,7 @@ pub(super) struct WindowEdgeCommit {
 }
 
 /// The part of the arranger's loop band a press grabs
-/// (`Display::region_handle_at`, `580-loop-band-drag.md`): an edge line, which
+/// (`Display::region_handle_at`, `archive/580-loop-band-drag.md`): an edge line, which
 /// moves that loop bound, or the body between them, which moves the loop
 /// whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,11 +307,11 @@ pub(super) enum RegionHandle {
 
 /// A press held on a marker's flag in the arranger's marker strip — see
 /// `Display::begin_marker_drag` / `extend_marker_drag` /
-/// `finish_marker_drag`, `600-markers.md` decision 8. A preview: the strip
+/// `finish_marker_drag`, `archive/600-markers.md` decision 8. A preview: the strip
 /// draws the marker at [`target`](Self::target) while the button is held,
 /// and the release commits it as one undo step. Released without passing
 /// the drag latch, it is a click: a numbered marker's recall, a section
-/// marker's selection alone (`740-tempo-sections.md` decision 3).
+/// marker's selection alone (`archive/740-tempo-sections.md` decision 3).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct MarkerDrag {
     /// The flag held.
@@ -375,7 +375,7 @@ impl MarkerDrag {
 
 /// In-progress drag of the arranger's loop band — see
 /// `Display::region_handle_at`, `begin_region_drag` / `extend_region_drag` /
-/// `finish_region_drag`, `580-loop-band-drag.md`. Live, not a preview: each
+/// `finish_region_drag`, `archive/580-loop-band-drag.md`. Live, not a preview: each
 /// grid step the drag lands on is sent as it happens, and the band reads the
 /// region back from the transport, so the drag holds no copy of it to draw.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -663,7 +663,7 @@ impl AxisFilter {
 
     /// A filter that passes only the dominant axis, never a diagonal: the
     /// arranger overview's drag, where a pan leaking into a zoom (or the
-    /// reverse) shifts the whole view (`590-arranger-overview.md`). Turning
+    /// reverse) shifts the whole view (`archive/590-arranger-overview.md`). Turning
     /// to the other axis still hands over, once its speed leads.
     pub(super) fn one_axis() -> Self {
         Self {
@@ -1021,7 +1021,7 @@ mod tests {
     }
 
     /// A section flag steps from bar line to bar line and stops at the ends
-    /// of its room (`740-tempo-sections.md` decision 3).
+    /// of its room (`archive/740-tempo-sections.md` decision 3).
     #[test]
     fn a_section_drag_stays_in_its_room() {
         let from = 4 * BAR;

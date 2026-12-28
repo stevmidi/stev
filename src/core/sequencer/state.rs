@@ -132,7 +132,7 @@ pub(crate) struct Sequencer {
     /// committed (`capture/mod.rs`).
     pub(super) capture_clip: Clip,
     /// The knob moves of the same take, which land on the track
-    /// (`730-track-automation.md`).
+    /// (`archive/730-track-automation.md`).
     pub(super) ride: Ride,
     /// The start tick of a running take whose carried events — what was
     /// held into it (`begin_running_take`) — are still in cursor ticks,
@@ -194,23 +194,23 @@ pub(crate) struct Sequencer {
     /// Whether a lane press while running waits for the next beat (launch
     /// quantize) or jumps at once, shared with the view
     /// (`SharedAtomics::performance_lane_launch_quantize`). Saved with the
-    /// project; not an undo step (`610-launch-quantize.md` § Turning it off).
+    /// project; not an undo step (`archive/610-launch-quantize.md` § Turning it off).
     pub(super) performance_lane_launch_quantize: Arc<AtomicBool>,
     /// The player's hand on the lane (`Hand::to_bits`), shared with the view
     /// (`SharedAtomics::performance_lane_hand`): placed around the cursor
     /// at every cursor move, a meter, key length or keybed size change and
     /// the lane's selection, moved an octave by the keyboard's buttons.
-    /// Written only here; not saved (`570-lane-octave-buttons.md` § 4).
+    /// Written only here; not saved (`archive/570-lane-octave-buttons.md` § 4).
     pub(super) performance_lane_hand: Arc<AtomicU32>,
 
     // --- Markers ---
-    /// The arrangement's numbered markers (`600-markers.md`): saved with the
+    /// The arrangement's numbered markers (`archive/600-markers.md`): saved with the
     /// project, changed only by undoable edits (`SetMarkerEdit`, the time
     /// edits), mirrored to the view (`UiEvent::MarkersChanged`).
     pub(super) markers: Markers,
 
     // --- Tempo sections ---
-    /// The tempo map (`740-tempo-sections.md`): the project tempo and the
+    /// The tempo map (`archive/740-tempo-sections.md`): the project tempo and the
     /// section markers that change it. Saved with the project, changed only
     /// by undoable edits. The `tempo` atomic is the live tempo read from it
     /// ([`publish_tempo`](Self::publish_tempo)).
@@ -368,7 +368,7 @@ impl Sequencer {
 
     /// Sets the live section's tempo, in µs per quarter note: the section at
     /// the cursor while stopped, under the playhead while running
-    /// (`740-tempo-sections.md` decision 8). With no section markers, the
+    /// (`archive/740-tempo-sections.md` decision 8). With no section markers, the
     /// project tempo. For tests: the app sets it through `SetTempoEdit`.
     #[cfg(test)]
     pub(crate) fn set_tempo(&mut self, value: i32) {
@@ -406,7 +406,7 @@ impl Sequencer {
     }
 
     /// The tick the live tempo is read at: the playhead while running, the
-    /// cursor while stopped (`740-tempo-sections.md` decision 8).
+    /// cursor while stopped (`archive/740-tempo-sections.md` decision 8).
     pub(crate) fn live_tick(&self) -> i32 {
         if self.is_running() {
             self.playback_tick()
@@ -465,7 +465,7 @@ impl Sequencer {
     /// Turns the lane's launch quantize on (a press while running waits for
     /// the next beat) or off (it jumps at once). A press already waiting
     /// still lands: it was made under the old choice
-    /// (`610-launch-quantize.md` § Turning it off).
+    /// (`archive/610-launch-quantize.md` § Turning it off).
     pub(crate) fn set_performance_lane_launch_quantize(&self, on: bool) {
         self.performance_lane_launch_quantize
             .store(on, Ordering::Relaxed);

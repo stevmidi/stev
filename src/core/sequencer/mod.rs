@@ -23,7 +23,7 @@
 //! - `tempo.rs` — first-clip tempo detection and the clip-relative tempo
 //!   rescale behind Enter's fit.
 //! - `sections.rs` — tempo sections: the clips a section holds and its only
-//!   clip, the section's tempo reference (`740-tempo-sections.md`).
+//!   clip, the section's tempo reference (`archive/740-tempo-sections.md`).
 //! - `selection.rs` / `view.rs` — clip & event selection, clip-view snapshots.
 //! - `clipboard.rs` — the clip and note clipboards and the copies that fill
 //!   them.

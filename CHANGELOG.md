@@ -15,7 +15,7 @@ minor version (0.1 → 0.2); a release of fixes only bumps the patch version
   fields are (`docs/060-persistence.md`). A new project format isn't breaking
   either, as older files still open, but each one is listed under **Changed**
   as "Projects saved by this version need Stev x.y or later"
-  (`docs/620-stable-project-file.md`).
+  (`docs/archive/620-stable-project-file.md`).
 - **A change a fork has to deal with**: a large rename or module move, or a new
   ground rule in `AGENTS.md`.
 
@@ -77,7 +77,7 @@ Breaking entries are marked **Breaking** and say what to do about them.
   that section's tempo to it, leaving the others alone. The BPM chip and tap
   tempo (`T`) set the tempo of the cursor's section while stopped and of the
   playhead's while playing. Inserting, deleting and duplicating time carry the
-  sections along; templates drop them (`docs/740-tempo-sections.md`).
+  sections along; templates drop them (`docs/archive/740-tempo-sections.md`).
 - Enter gives a take a tempo of its own in a project that already has clips:
   trim its end with `]` and press Enter, and the clip becomes a tempo section
   at the tempo it was played at, the clips around it keeping theirs. One undo
@@ -128,7 +128,7 @@ Breaking entries are marked **Breaking** and say what to do about them.
   deleting a clip no longer touches it, while inserting and deleting time
   carries it along. The knob holds each value until the next move, wherever
   playback starts. Pitch bend, the mod wheel and the sustain pedal stay in the
-  clip (`docs/730-track-automation.md`).
+  clip (`docs/archive/730-track-automation.md`).
 - The automation lane: `⌥⌘A` (or View → Show or Hide Automation) shows a
   strip under the arranger's tracks with the selected track's automation for
   the knob last clicked in the knob panel, along the whole arrangement. Drag
@@ -167,14 +167,14 @@ Breaking entries are marked **Breaking** and say what to do about them.
   be carried past what is on screen without letting go. The clip and note
   moves and the arranger marquee scroll up and down the same way. The scroll
   starts a little inside each edge, so it works with the window full screen,
-  and gets faster toward the edge (`docs/720-drag-autoscroll.md`). The note
+  and gets faster toward the edge (`docs/archive/720-drag-autoscroll.md`). The note
   marquee still doesn't scroll.
 
 - Grid density: `⌘1` narrows and `⌘2` widens the adaptive grid of the pane
   with the keyboard, across Ableton's five levels (Widest … Narrowest). Each
   pane starts at Narrow; the clip view's default is one step wider than
   before, so a 2-bar clip at home snaps to 32nds rather than 64ths
-  (`docs/710-grid-density-and-snap.md`). A press skips the levels that look
+  (`docs/archive/710-grid-density-and-snap.md`). A press skips the levels that look
   the same at the current zoom, so every press changes the grid or does
   nothing.
 - Snap off: `⌘4` turns snap off or on in the pane with the keyboard, so clicks
@@ -321,7 +321,7 @@ Breaking entries are marked **Breaking** and say what to do about them.
 ### Removed
 
 - Stev no longer builds on Linux or Windows: it is a macOS app, on Apple
-  Silicon and Intel (`docs/640-macos-only.md`). Both built from source only
+  Silicon and Intel (`docs/archive/640-macos-only.md`). Both built from source only
   and were never supported; a fork is welcome to take Stev there, from the tag
   `cross-platform-final`.
 

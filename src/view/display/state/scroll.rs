@@ -127,7 +127,7 @@ impl Display {
 
     /// Furthest-right tick the arranger holds real material at: the latest clip
     /// end, the last knob move on any track (a ride can run on past the
-    /// clips, `730-track-automation.md` decision 9), the cursor, the region
+    /// clips, `archive/730-track-automation.md` decision 9), the cursor, the region
     /// end, or the time selection's end (a marquee
     /// dragged past the last clip is still something the user is looking at —
     /// without it, `Z` on such a selection was clamped off-centre). Drives the
@@ -158,7 +158,7 @@ impl Display {
     /// The far end of a held drag's preview in the arranger — the clip band
     /// ghost's end, a marker's or section marker's flag — or `None` with none held: counted
     /// in the scroll clamp, so a drag that auto-scrolls right never meets it
-    /// short of where it can land (`720-drag-autoscroll.md` decision 9).
+    /// short of where it can land (`archive/720-drag-autoscroll.md` decision 9).
     /// The live drags (a clip edge, the loop band) already count through the
     /// clips and the region.
     fn drag_preview_end(&self) -> Option<i32> {
@@ -262,7 +262,7 @@ impl Display {
     }
 
     /// Scrolls the arranger so its view starts at (fractional) `tick`, held
-    /// by the scroll clamp — the overview drag (`590-arranger-overview.md`).
+    /// by the scroll clamp — the overview drag (`archive/590-arranger-overview.md`).
     /// Suspends cursor-follow like every scroll.
     pub(in crate::view::display) fn scroll_arranger_to_tick(&mut self, tick: f32) {
         if !self.is_pane_visible(Pane::Arranger) || !tick.is_finite() {
@@ -480,7 +480,7 @@ pub(in crate::view::display) fn span_union(a: (i32, i32), b: (i32, i32)) -> (i32
 /// furthest-right of the last clip end, cursor, and region end) placed at the
 /// left content edge, i.e. one viewport of empty space past the arrangement —
 /// or, when further, the view's right edge at `reach_tick`, the end of the
-/// fully zoomed-out view the overview maps (`590-arranger-overview.md`), so
+/// fully zoomed-out view the overview maps (`archive/590-arranger-overview.md`), so
 /// every part of the overview can be scrolled to and zoomed into. Without
 /// it, in a project whose end is near the cursor a zoom toward a later bar
 /// was dragged back to the cursor at each step. `content_w` is the view's

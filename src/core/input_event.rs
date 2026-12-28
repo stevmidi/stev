@@ -710,7 +710,7 @@ pub(crate) enum InputEvent {
     /// command), leaving looping on or off as it is. Live — sent each time
     /// the drag lands on a new grid step — and not undoable, like every
     /// region change. The view resolves the bounds (the grid and the clamps,
-    /// `Display::extend_region_drag`). See `580-loop-band-drag.md`.
+    /// `Display::extend_region_drag`). See `archive/580-loop-band-drag.md`.
     SetLoopRegion {
         /// New region start tick.
         start: i32,
@@ -732,7 +732,7 @@ pub(crate) enum InputEvent {
     /// resolves it, since the grid and the snap switch are view-local: onto
     /// the grid while the clip view snaps (its `⌘4` switch, inverted by `⌘`),
     /// `step_ticks` its visible grid step; else the fine nudge, `step_ticks`
-    /// a fixed few ticks (`710-grid-density-and-snap.md` § Changes while
+    /// a fixed few ticks (`archive/710-grid-density-and-snap.md` § Changes while
     /// building). The handler sends `SequencerCommand::NudgeSelectedEvents`.
     NudgeNotes {
         /// Signed step, in ticks: one grid step, or the fine nudge.
@@ -1002,7 +1002,7 @@ pub(crate) enum InputEvent {
         name: Option<String>,
     },
     /// The marker strip changed marker `number`: a drag's drop, its rename
-    /// field's commit, `Delete` with it selected (`600-markers.md`
+    /// field's commit, `Delete` with it selected (`archive/600-markers.md`
     /// decisions 7 and 8).
     ChangeMarker {
         /// The marker's slot.
@@ -1011,7 +1011,7 @@ pub(crate) enum InputEvent {
         change: MarkerChange,
     },
     /// The marker strip changed the tempo section marker at `tick`: a drag's
-    /// drop, or `Delete` with it selected (`740-tempo-sections.md` decisions
+    /// drop, or `Delete` with it selected (`archive/740-tempo-sections.md` decisions
     /// 3 and 9).
     ChangeTempoSection {
         /// Where the section starts.

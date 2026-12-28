@@ -1,4 +1,4 @@
-//! Undoable operations on a track's automation (`730-track-automation.md`),
+//! Undoable operations on a track's automation (`archive/730-track-automation.md`),
 //! and what the edits that carry it along share: [`AutomationSwap`], one
 //! track's automation before and after an edit, and the whole arrangement's
 //! snapshots a time edit puts back. Both are cheap to keep, since

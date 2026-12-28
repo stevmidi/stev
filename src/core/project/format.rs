@@ -1,5 +1,5 @@
 //! The `.stev` format version and the one way a project file is read
-//! (`620-stable-project-file.md`). Every file says its format
+//! (`archive/620-stable-project-file.md`). Every file says its format
 //! ([`ProjectData::format`]). [`parse_project`] reads that first, refuses a
 //! newer one whole, runs an older one through the migration steps, and only
 //! then parses the project. A file in the current format is parsed straight
@@ -19,7 +19,7 @@ use super::migrations::automation_to_tracks;
 /// under the `format` key, so every Stev can read it. It goes up with any
 /// change an older Stev would lose or misread: a new field that carries data,
 /// a new variant of a saved enum, a wider range for a saved value, a rename,
-/// a removal or a change of meaning (`620-stable-project-file.md` decision
+/// a removal or a change of meaning (`archive/620-stable-project-file.md` decision
 /// 2). A bump freezes the new format's files in `fixtures/projects/format-N/`,
 /// and a rename, removal or change of meaning also adds a step to
 /// [`MIGRATIONS`].
@@ -29,10 +29,10 @@ use super::migrations::automation_to_tracks;
 ///   read as "no plugin" and lose (`680-audio-units.md` decision 4).
 /// - 3 (Stev 0.24): a knob's recorded moves are their track's `automation`,
 ///   where a format-2 clip held them among its events
-///   (`730-track-automation.md` decision 23).
+///   (`archive/730-track-automation.md` decision 23).
 /// - 4 (Stev 0.25): `tempo_changes`, the tempo section markers, which a
 ///   format-3 Stev would drop, playing every section at the first tempo
-///   (`740-tempo-sections.md` decision 12).
+///   (`archive/740-tempo-sections.md` decision 12).
 pub(crate) const PROJECT_FORMAT: u32 = 4;
 
 /// The format of a file with no `format` key: every `.stev` saved before
@@ -214,7 +214,7 @@ mod tests {
 
     /// What the pinned test says when it fails.
     const PINNED: &str = "The saved format changed. If an older Stev would lose or misread this \
-        (`docs/620` decision 2), bump `PROJECT_FORMAT` and add `fixtures/projects/format-N/`; \
+        (`docs/archive/620` decision 2), bump `PROJECT_FORMAT` and add `fixtures/projects/format-N/`; \
         never edit a shipped fixture.";
 
     /// The folder of every format's fixtures.

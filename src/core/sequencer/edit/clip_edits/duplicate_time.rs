@@ -52,15 +52,15 @@ use super::paste::PasteClipsEdit;
 /// from the (view-local) time selection or the cursor on redo.
 ///
 /// The markers at or after the anchor move on with the clips, through the
-/// `InsertSilenceEdit`; none is copied (`600-markers.md` decision 9). The
+/// `InsertSilenceEdit`; none is copied (`archive/600-markers.md` decision 9). The
 /// tempo section markers move the same way, and Duplicate Time also copies
 /// those inside the span, so the copy keeps its tempo changes
-/// (`740-tempo-sections.md` decision 10); Paste Time copies none, as its
+/// (`archive/740-tempo-sections.md` decision 10); Paste Time copies none, as its
 /// clipboard holds clips alone. A performance capture places one wherever the
 /// tempo it was heard at changes, and gives a clip that follows in the same
 /// section its own back (decision 15). Nor is automation copied: the copy
 /// holds the value in force before it and waits to be ridden
-/// (`730-track-automation.md` decision 20).
+/// (`archive/730-track-automation.md` decision 20).
 ///
 /// The loop region is *moved* (not resized) if it starts at or after
 /// `region_from` — the duplicated span's start, or the cursor for a paste:
@@ -403,7 +403,7 @@ mod tests {
 
     /// Duplicate Time moves the markers at or after the insertion point
     /// on by the copy's length and copies none from the source span: a
-    /// number is one slot (`600-markers.md` decision 9). The undo puts them
+    /// number is one slot (`archive/600-markers.md` decision 9). The undo puts them
     /// back.
     #[test]
     fn later_markers_move_on_and_none_is_copied() {
@@ -738,7 +738,7 @@ mod tests {
 
     /// Duplicate Time copies the tempo section markers inside the span onto
     /// the copy and moves the later ones on; the undo puts them back
-    /// (`740-tempo-sections.md` decision 10).
+    /// (`archive/740-tempo-sections.md` decision 10).
     #[test]
     fn duplicate_time_copies_the_tempo_sections_in_the_span() {
         let mut sequencer = test_sequencer();

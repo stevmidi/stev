@@ -208,7 +208,7 @@ struct TakeSessionView {
     /// Whether the clip panel showed before the session opened it.
     panel_was_visible: bool,
     /// The clip the view was on and how it stood, put back exactly when the
-    /// session ends on that clip (`750-clip-view-state.md` decision 15).
+    /// session ends on that clip (`archive/750-clip-view-state.md` decision 15).
     /// `None` if the panel was hidden.
     framing_before: Option<(Uuid, ClipFraming)>,
 }
@@ -348,10 +348,10 @@ pub(crate) struct Display {
     /// ([`track_count`](Self::track_count)).
     tracks: Vec<TrackLane>,
     /// The arrangement's markers, mirrored from the sequencer
-    /// (`UiEvent::MarkersChanged`), for the marker strip (`600-markers.md`).
+    /// (`UiEvent::MarkersChanged`), for the marker strip (`archive/600-markers.md`).
     markers: Markers,
     /// The tempo map, mirrored from the sequencer (`UiEvent::TempoMapChanged`),
-    /// for the section flags in the marker strip (`740-tempo-sections.md`).
+    /// for the section flags in the marker strip (`archive/740-tempo-sections.md`).
     tempo_map: TempoMap,
     /// Each section marker's label width on its flag (`93.00`), in the
     /// map's order: `marker_label_w`'s twin.
@@ -360,7 +360,7 @@ pub(crate) struct Display {
     /// one, measured as the strip is drawn (`measure_strip_flags`) and read
     /// by its hit test, which has no fonts at hand.
     marker_label_w: [f32; MAX_MARKER as usize],
-    /// The open marker rename field, if any (`600-markers.md` decision 7).
+    /// The open marker rename field, if any (`archive/600-markers.md` decision 7).
     marker_rename: Option<MarkerRename>,
     /// The markers raised by a selection, in the order they were, the last
     /// on top: the flags' stacking where they overlap, kept after the strip
@@ -501,7 +501,7 @@ impl Display {
     /// the marker strip and track 1.
     const PERFORMANCE_LANE_H: f32 = 24.0;
     /// Height of the arranger's marker strip, right under the timeline strip
-    /// (`600-markers.md` decision 2). 20 while a seam closed it off from the
+    /// (`archive/600-markers.md` decision 2). 20 while a seam closed it off from the
     /// ruler above too; 18 once that went (2026-11-27). Tune by eye.
     const MARKER_STRIP_H: f32 = 18.0;
     /// What the arranger keeps above a shown automation lane: its strips
@@ -1037,7 +1037,7 @@ impl Display {
     /// [`screen_x_to_tick`](Self::screen_x_to_tick) without the floor at
     /// tick 0: the piano roll's note drag, which puts a note anywhere in
     /// time, before the clip's event space too, as the arrow keys do
-    /// (`720-drag-autoscroll.md`, changes while building).
+    /// (`archive/720-drag-autoscroll.md`, changes while building).
     fn screen_x_to_any_tick(&self, screen_x: f32) -> i32 {
         let timeline_px = screen_x + self.scroll_x() - self.content_origin_x();
         pixels_to_ticks(timeline_px, self.ticks_per_pixel())
@@ -1363,7 +1363,7 @@ impl Display {
         )
     }
 
-    /// `pane`'s grid choices (`710-grid-density-and-snap.md` decision 5).
+    /// `pane`'s grid choices (`archive/710-grid-density-and-snap.md` decision 5).
     fn pane_grid(&self, pane: Pane) -> PaneGrid {
         match pane {
             Pane::Clip => self.render.clip_grid,
@@ -1383,7 +1383,7 @@ impl Display {
     /// `⌘1` (`step` +1, narrower) / `⌘2` (−1): steps the grid density of
     /// the pane with the keyboard to the nearest level that changes its grid
     /// at the zoom now (`GridDensity::visible_step`); with none that way the
-    /// key does nothing (`710-grid-density-and-snap.md` decision 6 and
+    /// key does nothing (`archive/710-grid-density-and-snap.md` decision 6 and
     /// § Changes while building).
     fn step_grid_density(&mut self, step: isize) {
         let pane = self.focused_pane();
@@ -1395,7 +1395,7 @@ impl Display {
     }
 
     /// `⌘3`: turns the triplet grid on or off in the pane with the keyboard
-    /// (`710-grid-density-and-snap.md` decisions 8–10). Below the beat
+    /// (`archive/710-grid-density-and-snap.md` decisions 8–10). Below the beat
     /// only, so at the beat or coarser nothing changes.
     fn toggle_triplet_grid(&mut self) {
         let grid = self.pane_grid_mut(self.focused_pane());
@@ -1403,7 +1403,7 @@ impl Display {
     }
 
     /// `⌘4`: turns snap off or on in the pane with the keyboard
-    /// (`710-grid-density-and-snap.md` decision 11).
+    /// (`archive/710-grid-density-and-snap.md` decision 11).
     fn toggle_snap(&mut self) {
         let grid = self.pane_grid_mut(self.focused_pane());
         grid.snap = !grid.snap;
@@ -1422,7 +1422,7 @@ impl Display {
     /// `TransportCommand::MoveCursor` in the arranger,
     /// `SequencerCommand::NudgeClipCursorByGrid` in `Clip`), as do the other
     /// arrow-key nudges, snap on or off: a key has no position to take a raw
-    /// tick from (`710-grid-density-and-snap.md` decision 12). Pointer
+    /// tick from (`archive/710-grid-density-and-snap.md` decision 12). Pointer
     /// gestures go through [`pointer_grid_ticks`](Self::pointer_grid_ticks).
     fn cursor_grid_ticks(&self) -> i32 {
         self.grid_tiers().snap_ticks
@@ -1431,7 +1431,7 @@ impl Display {
     /// Whether a pointer gesture in the active pane lands on the grid: the
     /// pane's snap (`⌘4`), inverted while `⌘` is held during a drag that
     /// snaps in this pane (`GestureState::snapping_drag`,
-    /// `710-grid-density-and-snap.md` decisions 11 and 13). The press
+    /// `archive/710-grid-density-and-snap.md` decisions 11 and 13). The press
     /// itself snaps: `⌘` takes over from the drag on, and a `⌘`-press on a
     /// note, the velocity drag, leaves snap alone. The header's `GRID` cell
     /// shows it for the focused pane, which a press makes the pane being
@@ -1446,7 +1446,7 @@ impl Display {
 
     /// The snap rule the pointer and the note keys share: `pane`'s switch
     /// (`⌘4`), inverted, either way round, by `inverted` — `⌘` held during
-    /// a drag that snaps, or with a note key (`710-grid-density-and-snap.md`
+    /// a drag that snaps, or with a note key (`archive/710-grid-density-and-snap.md`
     /// decision 13 and § Changes while building).
     fn snaps_in(&self, pane: Pane, inverted: bool) -> bool {
         self.pane_grid(pane).snap != inverted
@@ -1482,7 +1482,7 @@ impl Display {
     }
 
     /// Whether a lane press while running waits for the next beat
-    /// (`610-launch-quantize.md`), as the sequencer stored it.
+    /// (`archive/610-launch-quantize.md`), as the sequencer stored it.
     fn performance_lane_launch_quantize(&self) -> bool {
         self.performance_lane_launch_quantize
             .load(Ordering::Relaxed)

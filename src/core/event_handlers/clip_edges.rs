@@ -105,7 +105,7 @@ impl EventHandlers {
     /// to its only clip (`RetimeClipEdit`, undoable), so its length becomes
     /// whole bars; with no section markers, the project's only clip. In a
     /// section of several, the clip trimmed off whole bars gets a section of
-    /// its own at the fitted tempo (`740-tempo-sections.md` decision 13). Nothing
+    /// its own at the fitted tempo (`archive/740-tempo-sections.md` decision 13). Nothing
     /// is stored about it: the edit decides from what's there — a no-op when
     /// the clip is already whole bars from a bar line. Works while playing:
     /// the edit moves the playhead with the retimed notes, so the pass plays
@@ -179,7 +179,7 @@ impl EventHandlers {
     /// follows the clip when it lay exactly on it before the edit (`was`, its
     /// span then, `None` when a drag began with the loop elsewhere), and a section's only clip always has it: its end can be
     /// judged against the wrap while shaping it, before Enter sets the tempo
-    /// (`740-tempo-sections.md` decisions 5 and 13). A loop switched off
+    /// (`archive/740-tempo-sections.md` decisions 5 and 13). A loop switched off
     /// stays off, and a playhead left past the new loop end runs on. It is
     /// the one exception to "edits never move the transport"
     /// (`220-capture-without-pending-view.md`); the `SetRegion` also realigns
@@ -613,7 +613,7 @@ mod tests {
 
     /// A section's only clip keeps the loop on it as a project's only clip
     /// does, though the project has other clips in other sections
-    /// (`740-tempo-sections.md` decision 5).
+    /// (`archive/740-tempo-sections.md` decision 5).
     #[test]
     fn the_loop_follows_a_sections_only_clip() {
         let bar = Meter::FOUR_FOUR.bar_ticks();

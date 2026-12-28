@@ -2,19 +2,19 @@
 //! the gutter and its selection accent, and in the content area the keyboard
 //! that drives the lane, lined up with where its keys jump
 //! (`archive/510-performance-lane-keyboard.md`), running on along the timeline
-//! from bar 1 (`560-performance-lane-reach.md`). Key `k` is a white or black
+//! from bar 1 (`archive/560-performance-lane-reach.md`). Key `k` is a white or black
 //! key by its pitch class (`key_pitch_class`, key 0 a C) and spans one key
 //! length (a bar, half a bar or a beat, `KeyLength`) from `key_tick(k)`,
 //! picked from the `Bar` / `½` / `Beat` chip in the gutter
 //! (§ Step 1b): a thin strip along the lane's bottom edge carries each
 //! key, drawn as a keyboard (an unbroken white strip, each black key a block
 //! hanging from its top), unnamed: which note plays a key depends on where
-//! the hand is (`570-lane-octave-buttons.md` § 4). A key the
+//! the hand is (`archive/570-lane-octave-buttons.md` § 4). A key the
 //! live keyboard holds lights while the lane is armed, on the key its press
 //! landed on. While armed, the keys the player's hand is on (the
 //! sequencer's `Hand`) are washed where its presses land: one unbroken
 //! stretch placed by octave around the arranger cursor, moved an octave by
-//! the keyboard's previous/next buttons (`570-lane-octave-buttons.md`).
+//! the keyboard's previous/next buttons (`archive/570-lane-octave-buttons.md`).
 //! Static otherwise: it changes with zoom, scroll, the meter, the cursor
 //! and those buttons, never with playing (the playhead is the trigger's
 //! feedback).
@@ -61,7 +61,7 @@ const SELECTED_LANE_TINT: f32 = 0.12;
 
 /// A control in the lane's gutter: a key-length chip's segment (`Bar`,
 /// `½`, `Beat`), which picks how far a key jumps, or the `Q`, which turns launch
-/// quantize on or off (`610-launch-quantize.md` § Turning it off). A click
+/// quantize on or off (`archive/610-launch-quantize.md` § Turning it off). A click
 /// on one does that and nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::view::display) enum GutterControl {
@@ -375,7 +375,7 @@ fn cell_holds(cell: Rect, pos: Pos2) -> bool {
 /// `content_w` wide scrolled `scroll_x` at `pixels_per_tick`, `key_ticks` to
 /// a key: from the key at the left edge to the one at the right, none
 /// before bar 1. The keys repeat for as long as the timeline runs
-/// (`560-performance-lane-reach.md`).
+/// (`archive/560-performance-lane-reach.md`).
 fn visible_keys(scroll_x: f32, content_w: f32, pixels_per_tick: f32, key_ticks: i32) -> Range<i32> {
     let key_w = pixels_per_tick * key_ticks as f32;
     // A degenerate zoom (zero or not finite) shows no keys, rather than a

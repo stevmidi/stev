@@ -4,7 +4,7 @@
 //! (`SetKnobParamEdit`). The parameter itself is set by the view, straight on
 //! the plugin; here a turn counts for the unsaved prompt, holds off playback
 //! and goes into the [`Ride`](super::capture::Ride), which `/` lands on the
-//! track (`730-track-automation.md`).
+//! track (`archive/730-track-automation.md`).
 
 use uuid::Uuid;
 
@@ -32,7 +32,7 @@ impl Sequencer {
     /// Playback lets go of its parameter until
     /// [`release_knob`](Self::release_knob) (`400` decision 6), and while
     /// running the ride counts it as replacing what the track holds from
-    /// here (`730-track-automation.md` decision 11). Out-of-range indices
+    /// here (`archive/730-track-automation.md` decision 11). Out-of-range indices
     /// are ignored.
     pub(crate) fn hold_knob(
         &mut self,

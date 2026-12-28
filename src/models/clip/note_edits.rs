@@ -241,7 +241,7 @@ impl Clip {
     }
 
     /// `←`/`→` on the notes in `event_ids` (`NoteOn` ids), `step_ticks`
-    /// signed by direction (`710-grid-density-and-snap.md` § Changes while
+    /// signed by direction (`archive/710-grid-density-and-snap.md` § Changes while
     /// building): `onto_grid`, the time shift that steps the earliest note's
     /// start to the next grid line of `step_ticks` that way (onto the line
     /// first when it sits off it, as the cursor steps), zero with no notes;
@@ -742,7 +742,7 @@ mod tests {
 
     /// `←`/`→` step the earliest note's start onto the grid (to the line
     /// first when it sits off it) and move the rest with it, keeping their
-    /// timing to each other (`710-grid-density-and-snap.md`).
+    /// timing to each other (`archive/710-grid-density-and-snap.md`).
     #[test]
     fn a_grid_move_lands_the_earliest_start_on_the_grid() {
         // A 16th is 240 ticks. The first note is 30 late, the second 50.

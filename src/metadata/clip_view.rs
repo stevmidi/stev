@@ -36,7 +36,7 @@ pub(crate) struct EventMetadata {
 
 /// One controller move as a lane draws it: `(tick, value)`, event ticks. A
 /// MIDI controller's value is its own; a plugin parameter's, which the track
-/// holds (`730-track-automation.md`), is scaled to [`PARAM_LANE_MAX`].
+/// holds (`archive/730-track-automation.md`), is scaled to [`PARAM_LANE_MAX`].
 pub(crate) type ControllerMove = (i32, u16);
 
 /// A parameter at `1.0` in a [`ControllerMove`]: 16 bits, more than any lane

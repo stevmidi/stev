@@ -1,7 +1,7 @@
 //! [`SetTempoEdit`]: a section's tempo as one undo step — typed into the
 //! header's BPM field, dragged on its chip, or tapped (`T`). The section is
 //! the live one: at the cursor while stopped, under the playhead while
-//! running (`740-tempo-sections.md` decision 8); with no section markers,
+//! running (`archive/740-tempo-sections.md` decision 8); with no section markers,
 //! the project tempo. A drag or a tap burst sends a step per change; the
 //! steps of one gesture merge into a single undo step
 //! (`SequencerEdit::merge`). [`SetTempoMapEdit`]: a section marker placed,
@@ -86,7 +86,7 @@ impl SetTempoEdit {
 }
 
 /// Replaces the tempo map: a section marker placed (`S`,
-/// `740-tempo-sections.md` decision 2), or moved or removed in the marker
+/// `archive/740-tempo-sections.md` decision 2), or moved or removed in the marker
 /// strip (decisions 3 and 9). The whole map before and after, as
 /// `SetMarkerEdit` keeps the markers.
 pub(crate) struct SetTempoMapEdit {
@@ -322,7 +322,7 @@ mod tests {
     }
 
     /// Stopped, the tempo set is the cursor's section's; running, the
-    /// playhead's (`740-tempo-sections.md` decision 8). The live tempo
+    /// playhead's (`archive/740-tempo-sections.md` decision 8). The live tempo
     /// follows the same tick.
     #[test]
     fn a_tempo_is_set_on_the_live_section() {

@@ -32,7 +32,7 @@ release: `main` is append-only, so every retake stays in history.
 Your own playing, saved here so anyone can retake a still. MIDI Out tracks
 only: the stills are silent, so no plugins are needed, and a project with
 none opens on any machine. A newer Stev migrates an older file as it opens
-it (`docs/620-stable-project-file.md`), so they keep working; save one again
+it (`docs/archive/620-stable-project-file.md`), so they keep working; save one again
 only when its step changes.
 
 ## The shot list

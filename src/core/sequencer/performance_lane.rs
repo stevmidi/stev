@@ -1,6 +1,6 @@
 //! `Sequencer`-side accessors for the arranger performance lane: its armed
 //! state, its run and the player's hand on it ([`Hand`],
-//! `570-lane-octave-buttons.md`).
+//! `archive/570-lane-octave-buttons.md`).
 //!
 //! The lane model itself is [`PerformanceLane`]; the trigger routing and the
 //! capture live in `event_handlers/performance_lane_handler.rs`. The armed
@@ -48,7 +48,7 @@ impl Sequencer {
     }
 
     /// Places the hand around the cursor, undoing the buttons' moves
-    /// (`570-lane-octave-buttons.md` § 2): called at every cursor move and
+    /// (`archive/570-lane-octave-buttons.md` § 2): called at every cursor move and
     /// every change that moves the cursor's key (the meter, the key length),
     /// and when the lane is selected.
     pub(crate) fn place_performance_lane_hand(&self) {

@@ -1,5 +1,5 @@
 //! The marker strip's rename field: an inline text field over a marker's
-//! flag (`600-markers.md` decision 7), opened by `⌘R` with the strip focused
+//! flag (`archive/600-markers.md` decision 7), opened by `⌘R` with the strip focused
 //! or a double-click on the flag. The track rename's rules: while it is open
 //! it takes every key, Enter commits, Esc cancels, a click away commits (and
 //! then acts as usual). A blank entry clears the name, leaving the number.

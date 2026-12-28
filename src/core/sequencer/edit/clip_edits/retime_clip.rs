@@ -1,6 +1,6 @@
 //! Undoable retime of one clip together with its section's tempo: Enter's
 //! tempo fit to a section's only clip (`220-capture-without-pending-view.md`,
-//! `740-tempo-sections.md` decision 5) and `⌥=`/`⌥-`'s one-bar stretch
+//! `archive/740-tempo-sections.md` decision 5) and `⌥=`/`⌥-`'s one-bar stretch
 //! (`010-keybindings.md`). While a section (the project, with no section
 //! markers) has one clip, that clip *is* its tempo reference: `[`/`]` shape
 //! its exact length by ear with the tempo left alone, Enter then makes that
@@ -38,7 +38,7 @@ pub(crate) enum RetimeRefusal {
     /// stop the clip lasting as long as it was played (issue #42).
     TempoOutOfRange(i32),
     /// The clip runs, or would run, past the next section marker: fitted, it
-    /// would play across two tempos (`740-tempo-sections.md` decision 7).
+    /// would play across two tempos (`archive/740-tempo-sections.md` decision 7).
     CrossesSection,
     /// The clip shares its section and can't have one of its own: another
     /// clip, or a section marker, lies in the bar it starts in
@@ -141,7 +141,7 @@ pub(crate) struct RetimeClipEdit {
 impl RetimeClipEdit {
     /// Enter: fits the tempo to a clip as it stands. The live section's only
     /// clip — the section at the cursor while stopped, under the playhead
-    /// while running (`740-tempo-sections.md` decisions 5 and 8) — sets that
+    /// while running (`archive/740-tempo-sections.md` decisions 5 and 8) — sets that
     /// section's tempo. When that has nothing to fit, or the section holds
     /// several, the clip shaped last (`Sequencer::clip_to_fit`) is fitted, in
     /// a section of its own when it shares one, the others keeping their

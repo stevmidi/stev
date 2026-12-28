@@ -66,7 +66,7 @@ pub(crate) enum MidiSettingsFocus {
     /// nudge the value instead of moving a cursor. See `160-midi-out-offset.md`.
     OutOffset,
     /// The keyboard's size, for the performance lane's lit window
-    /// (`560-performance-lane-reach.md` § 3) — a row of choices, which the
+    /// (`archive/560-performance-lane-reach.md` § 3) — a row of choices, which the
     /// arrow keys step through.
     Keybed,
 }

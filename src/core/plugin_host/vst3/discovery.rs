@@ -240,7 +240,7 @@ fn is_instrument_class(category: &str, sub_categories: &str) -> bool {
 }
 
 /// A class's vendor: its own, trimmed, else its factory's (trimmed by the
-/// caller); empty when neither names one (`690-plugin-vendor-folders.md`
+/// caller); empty when neither names one (`archive/690-plugin-vendor-folders.md`
 /// § Where the vendor comes from).
 fn class_vendor(class: &str, factory: &str) -> String {
     let class = class.trim();

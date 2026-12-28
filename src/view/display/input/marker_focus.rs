@@ -1,5 +1,5 @@
 //! The arranger's marker strip under the pointer and the keyboard
-//! (`KeyFocus::Markers`, `600-markers.md` decisions 6–8). A press on a flag
+//! (`KeyFocus::Markers`, `archive/600-markers.md` decisions 6–8). A press on a flag
 //! selects its marker and gives the strip the keyboard; released where it
 //! was, it recalls the marker as its digit does, and dragged past the latch
 //! it moves it, previewed until the release commits it as one undo step. A
@@ -9,7 +9,7 @@
 //! pane command, a click elsewhere) gives the keyboard back to the pane.
 //!
 //! The tempo section markers' flags sit in the same strip and take the same
-//! gestures (`740-tempo-sections.md` decision 3): a press selects one, a
+//! gestures (`archive/740-tempo-sections.md` decision 3): a press selects one, a
 //! drag moves it from bar line to bar line between its neighbours, `Delete`
 //! merges its section into the one before. A click recalls nothing, and
 //! there is no name to give.
@@ -104,7 +104,7 @@ impl Display {
     /// moving anything. Anywhere else in the strip, the ruler's click:
     /// playback from there (`play_from_x`), the keyboard back to the pane,
     /// so the ruler and the strip are one place to click
-    /// (`600-markers.md` decisions 6 and 7).
+    /// (`archive/600-markers.md` decisions 6 and 7).
     /// Hit-tested before the focus changes, with the selected flag still on
     /// top, so a press where it covers another takes it, the one that shows.
     pub(super) fn handle_marker_strip_press(&mut self, x: f32, y: f32) {

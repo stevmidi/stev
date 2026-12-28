@@ -167,7 +167,7 @@ impl Display {
     /// rendering. The anchor is held in content space, so it stays on its
     /// notes if the user wheel-scrolls under a held marquee; the pointer's end
     /// is held to the visible rows. The marquee never edge-auto-scrolls
-    /// (`720-drag-autoscroll.md` decision 2, `auto_scroll_drag`).
+    /// (`archive/720-drag-autoscroll.md` decision 2, `auto_scroll_drag`).
     pub(super) fn extend_event_marquee(&mut self, x: f32, y: f32) {
         let Some(anchor) = self.gesture.event_marquee_anchor else {
             return;
@@ -663,7 +663,7 @@ impl Display {
     }
 
     /// Begins a drag of the arranger's loop band at `(x, y)`, on the part
-    /// `region_handle_at` found there (`580-loop-band-drag.md`). A distinct
+    /// `region_handle_at` found there (`archive/580-loop-band-drag.md`). A distinct
     /// gesture like the window band's: the press places no cursor, selects
     /// nothing and plays nothing yet (a body press released where it was is
     /// the strip's scrub, `finish_region_drag`), and hides the cursor line,
@@ -727,7 +727,7 @@ impl Display {
     }
 
     /// Begins a drag on the arranger's overview strip at `(x, y)`
-    /// (`590-arranger-overview.md`). A press in the view box holds the view
+    /// (`archive/590-arranger-overview.md`). A press in the view box holds the view
     /// by the place it grabbed; a press outside it centres the view on the
     /// pointer at once, so a click there shows that part of the song and a
     /// drag scrubs on from it. Moves the view only: no cursor, no selection,

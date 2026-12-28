@@ -110,7 +110,7 @@ pub(crate) struct AudioExportRun {
     /// only as it is stepped.
     start: Instant,
     /// The tempo map, as the run began: each tick's length, through the
-    /// sections the run crosses (`740-tempo-sections.md`). It can't change
+    /// sections the run crosses (`archive/740-tempo-sections.md`). It can't change
     /// mid-run (the run blocks the commands).
     tempo_map: TempoMap,
     /// How many ticks of the run have been played.
@@ -757,7 +757,7 @@ mod tests {
 
     /// A run crossing a tempo section's marker carries each tick at its
     /// section's tempo: the instants after the marker space out at the new
-    /// one (`740-tempo-sections.md`).
+    /// one (`archive/740-tempo-sections.md`).
     #[test]
     fn a_run_across_a_section_marker_changes_pace_there() {
         let origin = Instant::now();

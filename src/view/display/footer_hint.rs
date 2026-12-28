@@ -147,7 +147,7 @@ impl Display {
             return Some(hint);
         }
         // In the shown browser, why the selected failed plugin's scan failed
-        // (`docs/660-plugin-rescan.md` decision 7).
+        // (`docs/archive/660-plugin-rescan.md` decision 7).
         self.browser
             .visible
             .then(|| self.browser.tree.selected_footer_line())

@@ -163,7 +163,7 @@ impl EventHandlers {
     }
 
     /// A project or template `name` that couldn't be read: a dialog says
-    /// why (`620-stable-project-file.md`), and the open project stays, the
+    /// why (`archive/620-stable-project-file.md`), and the open project stays, the
     /// focus with it.
     fn open_failed(&self, name: &str, e: impl Display) {
         self.send_notice_ui_event("OPEN", format!("Could not open \"{name}\": {e}"));

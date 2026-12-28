@@ -1,4 +1,4 @@
-//! The arranger overview's pure geometry (`590-arranger-overview.md`): the
+//! The arranger overview's pure geometry (`archive/590-arranger-overview.md`): the
 //! strip's height per pane, the span it maps across its width, the mapping
 //! between ticks and strip x, the box around the view, the track rows, and
 //! the drag's maths (where the view goes for a pointer, how far a vertical
@@ -251,7 +251,7 @@ pub(super) fn overview_view_start(pointer_tick: f32, grab_frac: f32, view_ticks:
 }
 
 /// An overview drag in progress: `Some` from a press on the strip to the
-/// release. Moves the arranger's view only (`590-arranger-overview.md`).
+/// release. Moves the arranger's view only (`archive/590-arranger-overview.md`).
 /// Holds the (hidden) pointer and runs on raw motion, like the piano roll's
 /// legend drag, so it keeps going past the window edge.
 #[derive(Clone, Copy, Debug, PartialEq)]

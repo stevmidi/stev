@@ -25,7 +25,7 @@ pub(super) const KEY_ROW_H: f32 = 14.0 * PIANO_ROLL_SCALE;
 
 /// Row height of a clip the user hasn't zoomed vertically, whatever it holds
 /// and however tall the pane is: the app never changes the row height on its
-/// own, it scrolls (`750-clip-view-state.md` decision 16).
+/// own, it scrolls (`archive/750-clip-view-state.md` decision 16).
 const DEFAULT_ROW_H: f32 = 7.0 * PIANO_ROLL_SCALE;
 
 /// Pitch class `0..=11` of a MIDI note.
@@ -209,7 +209,7 @@ impl NoteAreaGeom {
     /// (`centre_row_showing`) — then clamped to the keyboard's ends. Never from
     /// the clip's current notes, so an edit never moves the grid, and never
     /// fitted, so neither what a clip holds nor a resize changes the zoom
-    /// (`750-clip-view-state.md` decision 16).
+    /// (`archive/750-clip-view-state.md` decision 16).
     pub(super) fn framed(
         top: f32,
         h: f32,
@@ -381,7 +381,7 @@ impl Display {
 
     /// Whether any of the notes the clip is framed on has its row in view,
     /// or there are none: a kept vertical scroll never opens a clip on an
-    /// empty screen (`750-clip-view-state.md` decision 7).
+    /// empty screen (`archive/750-clip-view-state.md` decision 7).
     pub(in crate::view::display) fn shows_any_home_note(&self) -> bool {
         self.note_area_geom()
             .shows_any_of(&self.current_window_notes())
