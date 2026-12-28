@@ -29,6 +29,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
   another clip, or hide the clip view, and it comes back as you left it. A
   zoomed-in clip opens centred on the cursor. Back from a stopped `/`, the clip
   is exactly where you left it.
+- The clip view no longer changes its vertical zoom by itself. Opening a clip,
+  capturing into it, cropping it or resizing the panel used to fit the rows to
+  its notes; now it scrolls to them and keeps the zoom. `X` with no `Z` to step
+  back from still fits them.
 - Moving the cursor in the arranger centres a zoomed-in clip view on it, so the
   place you point at is always on screen. A clip you haven't zoomed stays put.
 - `X` in the clip view goes back to the whole clip when there is no `Z` to step

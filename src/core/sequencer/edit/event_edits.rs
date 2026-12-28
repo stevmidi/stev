@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::core::midi::message::{Controller, parse_resting};
 use crate::models::{
-    clip::{Clip, ClipContent, CroppedClip, NoteDrag, NoteNudge, min_max},
+    clip::{Clip, ClipContent, CroppedClip, NoteDrag, NoteNudge, PitchSpan},
     event::{Event, EventType},
 };
 
@@ -127,9 +127,9 @@ impl InsertCaptureEdit {
         })
     }
 
-    /// Lowest and highest pitch of the take's notes, `None` without a note.
-    fn take_pitch_range(&self) -> Option<(u8, u8)> {
-        min_max(
+    /// Where the take's notes lie on the keyboard, `None` without a note.
+    fn take_pitches(&self) -> Option<PitchSpan> {
+        PitchSpan::of(
             self.events
                 .iter()
                 .filter(|event| event.event_type() == Some(EventType::NoteOn))
@@ -139,7 +139,7 @@ impl InsertCaptureEdit {
 
     /// Snapshots the clip's events, lands the take ([`Clip::land_take`]: its
     /// notes added, its wheel moves replacing the clip's over the span
-    /// played) and, once, clears the capture buffer. Reports the take's pitch range
+    /// played) and, once, clears the capture buffer. Reports the take's pitches
     /// (`EditResult::EventsModified::inserted_take`).
     pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
         let selected_event_ids = self.state.selected_event_ids.clone();
@@ -151,7 +151,7 @@ impl InsertCaptureEdit {
         // Every time the take lands — the commit and each redo — so the
         // piano roll can bring it into view the same way.
         if let EditResult::EventsModified { inserted_take, .. } = &mut result {
-            *inserted_take = self.take_pitch_range();
+            *inserted_take = self.take_pitches();
         }
 
         if let Some(ride) = &self.ride {

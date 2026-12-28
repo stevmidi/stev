@@ -111,8 +111,8 @@ impl Display {
     }
 
     /// Puts the clip view at the home framing of the lead clip as it is now,
-    /// dropping the user's zoom and scroll: on opening a clip, after a crop
-    /// (`UiEvent::ClipCropped`) and on `X` with no `Z` to step back from
+    /// dropping the user's zoom, row height and scroll: on opening a clip, after
+    /// a crop (`UiEvent::ClipCropped`, which puts the row height back) and on `X` with no `Z` to step back from
     /// (`zoom_clip_back`). The event shapes must already be
     /// rebuilt.
     pub(super) fn frame_clip_afresh(&mut self) {

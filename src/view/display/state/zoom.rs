@@ -346,8 +346,9 @@ impl Display {
 
     /// Clip-view `X` — step back to the framing the last `Z` replaced, like
     /// `zoom_arranger_back`. The restored framing is re-clamped to the clip
-    /// as it is now (`apply_clip_framing`). With an empty history it goes
-    /// home, zoom, rows and scroll together: a clip keeps its view when it is
+    /// as it is now (`apply_clip_framing`). With an empty history it shows
+    /// the whole clip: home across, and the rows fitted to its notes, the one
+    /// place they are (`fit_clip_rows`). A clip keeps its view when it is
     /// left, so reopening one doesn't reset it (`750-clip-view-state.md`
     /// decision 8). A no-op outside `Clip`.
     pub(in crate::view::display) fn zoom_clip_back(&mut self) {
@@ -356,22 +357,22 @@ impl Display {
         }
         match self.render.clip_zoom_history.pop() {
             Some(framing) => self.apply_clip_framing(framing),
-            None => self.frame_clip_afresh(),
+            None => {
+                self.frame_clip_afresh();
+                self.in_pane(Pane::Clip, Self::fit_clip_rows);
+            }
         }
     }
 
     /// Puts back what was kept of the clip just framed at home
-    /// (`show_lead_clip`): the rows, unless they would show none of its
-    /// notes, and the zoom, centred on the clip's cursor. The zoom is judged
+    /// (`show_lead_clip`): the row height, the vertical scroll, unless it
+    /// would show none of its notes, and the zoom, centred on the clip's cursor. The zoom is judged
     /// against the clip as it is now (`clip_zoom_state`).
     pub(in crate::view::display) fn apply_kept_clip_view(&mut self, kept: KeptClipView) {
-        if kept.row_h.is_some() || kept.centre_row.is_some() {
-            self.render.clip_row_h = kept.row_h;
-            self.render.clip_centre_row = kept.centre_row;
-            if !self.shows_any_home_note() {
-                self.render.clip_row_h = None;
-                self.render.clip_centre_row = None;
-            }
+        self.render.clip_row_h = kept.row_h;
+        self.render.clip_centre_row = kept.centre_row;
+        if kept.centre_row.is_some() && !self.shows_any_home_note() {
+            self.render.clip_centre_row = None;
         }
 
         let home = self.clip_home_px_per_beat();
@@ -471,7 +472,7 @@ impl Display {
 
     /// Whether `clip_id` is the clip the clip pane is showing — the guard for
     /// every "this clip changed" `UiEvent` that adjusts the clip view's
-    /// framing (`follow_clip_retime`, `reframe_after_capture`).
+    /// framing (`follow_clip_retime`, `scroll_to_take`).
     pub(in crate::view::display) fn is_open_clip(&self, clip_id: Uuid) -> bool {
         self.lead_clip_time
             .as_ref()

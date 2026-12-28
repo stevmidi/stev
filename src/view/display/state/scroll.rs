@@ -77,7 +77,7 @@ impl Display {
 
     /// Frames a clip just opened or cropped (`frame_clip_afresh`): its
     /// window and a bar each side across the width (`opening_span`) and the
-    /// window's note range down the height (`latch_clip_home_notes`), frozen
+    /// window's notes in view down the height (`latch_clip_home_notes`), frozen
     /// as the home framing until the user zooms, scrolls, crops the clip or opens another. The event shapes must already
     /// be rebuilt.
     pub(super) fn frame_clip_home(&mut self) {

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::models::clip::{NoteBounds, heard_span};
+use crate::models::clip::{NoteBounds, PitchSpan, heard_span};
 
 use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
 
@@ -56,11 +56,10 @@ impl Display {
         let note_area_top = clip_area_top + Self::NOTE_AREA_TOP_GAP;
         let note_area_h = clip_area_h - Self::NOTE_AREA_TOP_GAP - Self::LOWER_LANE_H;
 
-        // Rows fitted to the home note range saved when the clip opened (or
-        // the user's key-column zoom), centred on the user's vertical scroll
-        // (or home) — never on the clip's current notes, so an edit can't
-        // move the grid. See
-        // `NoteAreaGeom::framed`.
+        // Rows at the user's height (or the default), centred on the user's
+        // vertical scroll (or the home notes saved when the clip opened) —
+        // never on the clip's current notes, so an edit can't move the grid.
+        // See `NoteAreaGeom::framed`.
         NoteAreaGeom::framed(
             note_area_top,
             note_area_h,
@@ -84,7 +83,8 @@ impl Display {
 
     /// Scrolls the piano roll vertically by a wheel / trackpad delta
     /// (`NoteAreaGeom::scrolled_centre_row`). User-owned: nothing else moves
-    /// the view off home except the edits' own gestures. Clip pane only.
+    /// the view off home except the edits' own gestures and a capture landing
+    /// out of view (`scroll_to_take`). Clip pane only.
     pub(in crate::view::display) fn scroll_note_area_by(&mut self, delta_y: f32) {
         if !self.is_pane_visible(Pane::Clip) || delta_y == 0.0 {
             return;
@@ -92,24 +92,21 @@ impl Display {
         self.render.clip_centre_row = Some(self.note_area_geom().scrolled_centre_row(delta_y));
     }
 
-    /// A capture commit put a take of `pitch_range` into clip `clip_id`
+    /// A capture commit put a take of `pitches` into clip `clip_id`
     /// (`UiEvent::CaptureInserted`): if it is the open clip and any of the
-    /// take's rows is out of view, re-frames the piano roll vertically as on
-    /// opening the clip (`latch_clip_home_notes` — new home range, rows
-    /// refitted, centred). A take already in view moves nothing. Decided from
-    /// what is on screen, never from whether the user has scrolled (`220`: no
-    /// stored mode-like state). The time axis is left alone.
-    pub(in crate::view::display) fn reframe_after_capture(
-        &mut self,
-        clip_id: Uuid,
-        pitch_range: (u8, u8),
-    ) {
+    /// take's rows is out of view, scrolls the piano roll just far enough to
+    /// show them (`NoteAreaGeom::centre_row_showing`), never changing the row
+    /// height. A take already in view moves nothing. Decided from what is on
+    /// screen, never from whether the user has scrolled (`220`: no stored
+    /// mode-like state). The time axis is left alone.
+    pub(in crate::view::display) fn scroll_to_take(&mut self, clip_id: Uuid, pitches: PitchSpan) {
         if !self.is_open_clip(clip_id) {
             return;
         }
         self.in_pane(Pane::Clip, |d| {
-            if !d.note_area_geom().shows_rows(pitch_range) {
-                d.latch_clip_home_notes();
+            let geom = d.note_area_geom();
+            if !geom.shows_rows((pitches.lo, pitches.hi)) {
+                d.render.clip_centre_row = Some(geom.centre_row_showing(pitches));
             }
         });
     }

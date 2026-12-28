@@ -20,6 +20,7 @@ use super::kept_clip_views::KeptClipViews;
 use super::pane::{ClipPanel, Pane};
 use super::status_message::StatusMessage;
 use crate::metadata::clip_view::ControllerMoves;
+use crate::models::clip::PitchSpan;
 
 /// The render state, grouped out of [`Display`](super::Display). `canvas_rect`
 /// and the shape lists are rebuilt each frame / on `UiEvent`s; `arranger_scroll_x`
@@ -128,21 +129,20 @@ pub(super) struct RenderState {
     /// the drag left it. `None` until a drag scrolls; dropped with the home
     /// framing.
     pub(super) clip_drag_span: Option<(i32, i32)>,
-    /// The clip view's vertical home framing: the lead clip's note range,
-    /// padded, when it was opened or last cropped (`latch_clip_home_notes`).
-    /// The row height comes from it and the pane height alone, so no other
-    /// edit re-fits the view. `None` outside a clip view.
-    pub(super) clip_home_notes: Option<(u8, u8)>,
+    /// The clip view's vertical home framing: where the lead clip's notes
+    /// lay when it was opened or last cropped (`latch_clip_home_notes`), so
+    /// no other edit moves the view. `None` outside a clip view.
+    pub(super) clip_home_notes: Option<PitchSpan>,
     /// The piano roll's vertical scroll: the view's centre in row units
     /// (`NoteAreaGeom::framed`), so the centre pitch holds when a resize
-    /// changes the row height. `None` at home — centred on
-    /// `clip_home_notes`. Written only by the user's scroll and key-column
-    /// drag.
+    /// changes the row height. `None` at home — on
+    /// `clip_home_notes`. Written by the user's scroll and key-column drag,
+    /// and by a capture landing out of view (`scroll_to_take`).
     pub(super) clip_centre_row: Option<f32>,
-    /// The piano roll's row height set by the user's key-column zoom drag
-    /// (`NoteAreaGeom::framed`). `None` = fitted to `clip_home_notes`. Kept
-    /// through pane-size changes (held to the zoom's range); dropped with the
-    /// home framing (`latch_clip_home_notes`, `reset_clip_zoom`).
+    /// The piano roll's row height set by the user: the key-column zoom drag,
+    /// or `X` fitting the notes (`zoom_clip_back`). `None` = the default
+    /// (`DEFAULT_ROW_H`). Never set as a side effect; kept through pane-size
+    /// changes (held to the zoom's range), captures and crops.
     pub(super) clip_row_h: Option<f32>,
     /// The zoom, row height and vertical scroll of the clips that aren't
     /// open, for when they are again (`750-clip-view-state.md`).
@@ -290,7 +290,7 @@ pub(super) struct ClipFraming {
     /// How far a note drag widened the scroll range.
     drag_span: Option<(i32, i32)>,
     /// The vertical home framing.
-    home_notes: Option<(u8, u8)>,
+    home_notes: Option<PitchSpan>,
     /// The vertical scroll.
     centre_row: Option<f32>,
     /// The row height.

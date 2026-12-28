@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use crate::core::input_event::TimeSelectionRect;
 use crate::metadata::clip_metadata::ClipMetadata;
-use crate::models::clip::{Clip, ClipBounds, EventSpaceRetime};
+use crate::models::clip::{Clip, ClipBounds, EventSpaceRetime, PitchSpan};
 use crate::models::track::InstrumentRef;
 
 use super::Sequencer;
@@ -460,12 +460,11 @@ pub(crate) enum EditResult {
         clip_id: Uuid,
         /// The event selection after the edit.
         selected_event_ids: Vec<Uuid>,
-        /// Lowest and highest pitch of a take a capture commit just put in
-        /// the clip (`InsertCaptureEdit`'s edit and redo; `None` for every
+        /// The pitches of a take a capture commit just put in the clip (`InsertCaptureEdit`'s edit and redo; `None` for every
         /// other edit and every undo) — the handler sends
-        /// `UiEvent::CaptureInserted` so the piano roll re-frames if the take
-        /// landed out of view.
-        inserted_take: Option<(u8, u8)>,
+        /// `UiEvent::CaptureInserted` so the piano roll scrolls to the take
+        /// if it landed out of view.
+        inserted_take: Option<PitchSpan>,
         /// The piano roll's duplicate span `(start, end)` after a `⌘+D`
         /// over one (`InsertNotesEdit::duplicating_selection`): moved on to
         /// cover the copy on edit and redo, the original on undo; `None` for

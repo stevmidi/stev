@@ -355,7 +355,7 @@ mod tests {
         time::Meter,
         view_state::ViewState,
     };
-    use crate::models::event::EventType;
+    use crate::models::{clip::PitchSpan, event::EventType};
 
     const BAR: i32 = Meter::FOUR_FOUR.bar_ticks();
 
@@ -421,9 +421,9 @@ mod tests {
         record.edit(seq, SequencerEdit::InsertCapture(edit))
     }
 
-    /// The pitch range an insert's result reports for the piano roll to
+    /// The pitches an insert's result reports for the piano roll to
     /// bring into view (`EditResult::EventsModified::inserted_take`).
-    fn inserted_take(result: EditResult) -> Option<(u8, u8)> {
+    fn inserted_take(result: EditResult) -> Option<PitchSpan> {
         match result {
             EditResult::EventsModified { inserted_take, .. } => inserted_take,
             _ => panic!("an events edit"),
@@ -748,7 +748,7 @@ mod tests {
     /// Enter is one undo step whose undo is the clip from before the
     /// session, not the clip with the temporary notes; the selection is
     /// never changed. The insert and its redo report the take's pitch range,
-    /// so the piano roll re-frames over it either way; the undo none.
+    /// so the piano roll scrolls to it either way; the undo none.
     #[test]
     fn enter_is_one_undo_step_back_to_the_clip_before_the_session() {
         let notes = [(0, 240, 60), (960, 1200, 62)];
@@ -769,7 +769,10 @@ mod tests {
         take_cursor_to(&mut seq, 960);
         assert!(seq.set_take_edge_to_cursor(ClipEdge::Start));
         let mut record: Record<SequencerEdit> = Record::new();
-        assert_eq!(inserted_take(enter(&mut seq, &mut record)), Some((62, 62)));
+        assert_eq!(
+            inserted_take(enter(&mut seq, &mut record)),
+            PitchSpan::of([62])
+        );
         let inserted = lead_notes(&seq);
         assert_eq!(
             inserted,
@@ -785,7 +788,7 @@ mod tests {
         assert_eq!(lead_notes(&seq), before);
         assert_eq!(
             inserted_take(record.redo(&mut seq).unwrap()),
-            Some((62, 62))
+            PitchSpan::of([62])
         );
         assert_eq!(lead_notes(&seq), inserted);
     }

@@ -54,7 +54,7 @@ pub(crate) use cursor_region::{
     min_window_length, opening_span, reach_over, window_with_edge_at,
 };
 pub(crate) use merge::CroppedClip;
-pub(crate) use note_edits::{CopiedNote, NoteBounds, NoteDrag, NoteNudge, min_max};
+pub(crate) use note_edits::{CopiedNote, NoteBounds, NoteDrag, NoteNudge, PitchSpan, min_max};
 pub(crate) use pairing::heard_span;
 pub(crate) use quantize::{nearest_grid_tick, nearest_swung_grid_tick};
 

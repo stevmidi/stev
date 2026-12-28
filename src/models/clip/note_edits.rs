@@ -632,9 +632,43 @@ pub(crate) fn min_max<T: Ord + Copy>(values: impl IntoIterator<Item = T>) -> Opt
     })
 }
 
+/// Where a set of notes lies on the keyboard, for the piano roll to scroll
+/// to them.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PitchSpan {
+    /// Lowest pitch.
+    pub(crate) lo: u8,
+    /// Highest pitch.
+    pub(crate) hi: u8,
+    /// Median pitch, always one of the notes' own: where to look when the
+    /// whole span is too tall to show.
+    pub(crate) median: u8,
+}
+
+impl PitchSpan {
+    /// The span of `pitches`, `None` without any.
+    pub(crate) fn of(pitches: impl IntoIterator<Item = u8>) -> Option<Self> {
+        let mut pitches: Vec<u8> = pitches.into_iter().collect();
+        pitches.sort_unstable();
+        Some(Self {
+            lo: *pitches.first()?,
+            hi: *pitches.last()?,
+            median: pitches[pitches.len() / 2],
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pitch_span_has_a_played_note_as_its_median() {
+        let span = PitchSpan::of([84, 36, 40]).unwrap();
+        assert_eq!((span.lo, span.hi, span.median), (36, 84, 40));
+        assert!([36, 84].contains(&PitchSpan::of([36, 84]).unwrap().median));
+        assert_eq!(PitchSpan::of([]), None);
+    }
 
     /// A clip with window `[0, 1920)` holding `notes` as `(start, end,
     /// pitch)`. Returns the clip and the `NoteOn` ids in `notes` order.

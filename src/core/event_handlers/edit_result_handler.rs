@@ -328,14 +328,11 @@ impl EventHandlers {
                         .ok();
                 }
 
-                // After the sync's `EventsUpdated`, so the view re-frames over
+                // After the sync's `EventsUpdated`, so the view scrolls over
                 // the notes as they now are.
-                if let Some(pitch_range) = inserted_take {
+                if let Some(pitches) = inserted_take {
                     self.ui_event_tx
-                        .send(UiEvent::CaptureInserted {
-                            clip_id,
-                            pitch_range,
-                        })
+                        .send(UiEvent::CaptureInserted { clip_id, pitches })
                         .ok();
                 }
                 // Likewise after the sync: the framing is of what is left.

@@ -4,28 +4,29 @@
 
 use egui::{Align2, CornerRadius, FontId, Painter, Rect, Stroke, pos2, vec2};
 
-use crate::models::clip::min_max;
+use crate::models::clip::{PitchSpan, min_max};
 
 use super::*;
 
-/// Overall vertical scale of the piano roll. Multiplies the default (flat)
-/// row height `KEY_ROW_H`, plus `clip_view::Display::EVENT_V_PADDING`, so
+/// Overall vertical scale of the piano roll. Multiplies the row heights
+/// (`KEY_ROW_H`, `DEFAULT_ROW_H`), plus `clip_view::Display::EVENT_V_PADDING`, so
 /// bumping this one number makes the whole keyboard — and the note events
 /// drawn on it — uniformly taller/thicker without touching the per-pitch-class
 /// shape ratios.
 pub(super) const PIANO_ROLL_SCALE: f32 = 2.0;
 
-/// Default height of every semitone row, white or black alike, used
-/// whenever the piano roll has enough vertical space for it. Keys are drawn
+/// Tallest row a fit gives (`fit_row_height`), white or black alike. Keys are drawn
 /// as a flat grid of equal-size cells side by side (Ableton-style) rather
 /// than interlocking, differently sized white/black shapes — that
 /// "realistic" geometry made black-key rows visibly thinner than white-key
 /// rows, which fought both readability and the goal of `PIANO_ROLL_SCALE`
-/// (uniformly thicker rows/events for easier selection). When a clip's home
-/// note range doesn't fit at this height, `fit_row_height` shrinks every row
-/// uniformly so the whole range is on screen when the clip opens — see
-/// `NoteAreaGeom::framed`.
+/// (uniformly thicker rows/events for easier selection).
 pub(super) const KEY_ROW_H: f32 = 14.0 * PIANO_ROLL_SCALE;
+
+/// Row height of a clip the user hasn't zoomed vertically, whatever it holds
+/// and however tall the pane is: the app never changes the row height on its
+/// own, it scrolls (`750-clip-view-state.md` decision 16).
+const DEFAULT_ROW_H: f32 = 7.0 * PIANO_ROLL_SCALE;
 
 /// Pitch class `0..=11` of a MIDI note.
 pub(super) fn pitch_class(note: u8) -> u8 {
@@ -45,8 +46,8 @@ pub(super) fn is_black_key(pc: u8) -> bool {
 }
 
 /// Row height that fits the inclusive range `lo..=hi` into `note_area_h`,
-/// capped at `KEY_ROW_H` — the flat height used whenever there's enough
-/// room. Only shrinks below `KEY_ROW_H` when the range itself doesn't fit,
+/// capped at `KEY_ROW_H` — used only when the user asks for a fit (`X`,
+/// `Display::fit_clip_rows`). Only shrinks below `KEY_ROW_H` when the range itself doesn't fit,
 /// so `(hi - lo + 1) as f32 * fit_row_height(lo, hi, note_area_h) <=
 /// note_area_h` (barring the floor below kicking in on a pathologically
 /// short viewport).
@@ -82,8 +83,8 @@ pub(super) fn key_zoom_row_height(row_h: f32, dx: f32, h: f32) -> f32 {
 /// representable note — so G8's top sits 4 rows down). Monotonically
 /// increasing as `note` decreases — mirrors how tick offsets grow with
 /// `scroll_x` on the horizontal axis. `row_h` is a runtime value (usually
-/// `KEY_ROW_H`, but not always — see `fit_row_height`) so the whole keyboard
-/// can shrink uniformly when the visible range doesn't fit.
+/// `DEFAULT_ROW_H`, or the user's zoom) so the whole keyboard scales
+/// uniformly.
 pub(super) fn cum_height_from_top(note: u8, row_h: f32) -> f32 {
     let octaves_above = (8 - octave_of(note)) as f32;
     // Rows from the top of `note`'s octave (top of its B key) down to the
@@ -92,15 +93,20 @@ pub(super) fn cum_height_from_top(note: u8, row_h: f32) -> f32 {
     (octaves_above * 12.0 + rows_from_octave_top) * row_h
 }
 
-/// The note range a clip opens on: its window's notes padded by half an octave each
-/// side (clamped to 0..127), or C2..B5 for an empty clip. Saved as the
-/// vertical home framing when the clip opens or is cropped
-/// (`Display::latch_clip_home_notes`), so no other edit re-fits the view.
-pub(super) fn home_note_range(notes: impl IntoIterator<Item = u8>) -> (u8, u8) {
-    match min_max(notes) {
-        Some((lo, hi)) => (lo.saturating_sub(6), hi.saturating_add(6).min(127)),
-        None => (36, 83), // C2..B5
-    }
+/// What an empty clip opens on: C2..B5, around C3.
+const EMPTY_CLIP_SPAN: PitchSpan = PitchSpan {
+    lo: 36,
+    hi: 83,
+    median: 60,
+};
+
+/// `span`'s range with half an octave to spare each side, clamped to 0..127:
+/// what `Display::fit_clip_rows` fits.
+fn padded_range(span: PitchSpan) -> (u8, u8) {
+    (
+        span.lo.saturating_sub(6),
+        span.hi.saturating_add(6).min(127),
+    )
 }
 
 /// The pitches of `notes` (`(start, end, pitch)`) that sound in the `window`
@@ -120,10 +126,28 @@ fn notes_in_window(
     pitches
 }
 
-/// Centre of the rows `lo..=hi`, in row units (virtual y at a row height of
-/// 1, see `cum_height_from_top`) — the vertical home position.
-pub(super) fn centre_row_of((lo, hi): (u8, u8)) -> f32 {
-    (cum_height_from_top(hi, 1.0) + cum_height_from_top(lo, 1.0) + 1.0) * 0.5
+/// Centre of `span`'s rows, in row units (virtual y at a row height of 1, see
+/// `cum_height_from_top`).
+fn centre_row_of(span: PitchSpan) -> f32 {
+    (cum_height_from_top(span.hi, 1.0) + cum_height_from_top(span.lo, 1.0) + 1.0) * 0.5
+}
+
+/// The centre nearest `centre_row` (row units) that shows all of `span` in a
+/// view `view_rows` rows tall. When it is too tall for that, the median note
+/// in the middle, the view held inside the span: never the empty rows between
+/// a bass line and a melody, nor more than needed of those beyond the span.
+fn centre_row_showing(span: PitchSpan, centre_row: f32, view_rows: f32) -> f32 {
+    let top = cum_height_from_top(span.hi, 1.0);
+    let bottom = cum_height_from_top(span.lo, 1.0) + 1.0;
+    let half = view_rows * 0.5;
+    // `max` then `min`, not `clamp`: at an exact fit the bounds may cross by
+    // a rounding error.
+    if bottom - top <= view_rows {
+        centre_row.max(bottom - half).min(top + half)
+    } else {
+        let median_row = cum_height_from_top(span.median, 1.0) + 0.5;
+        median_row.max(top + half).min(bottom - half)
+    }
 }
 
 /// The note whose row holds `row` (row units, see `NoteAreaGeom::row_at`),
@@ -168,42 +192,36 @@ pub(super) struct NoteAreaGeom {
     pub(super) note_hi: u8,
     /// Virtual-space y (see `cum_height_from_top`) of the viewport's top edge.
     pub(super) scroll_y: f32,
-    /// Per-row height: the user's key-column zoom, or fitted to the home
-    /// range (shrunk from `KEY_ROW_H` when it doesn't fit).
+    /// Per-row height: the user's, or `DEFAULT_ROW_H`.
     pub(super) row_h: f32,
 }
 
 impl NoteAreaGeom {
-    /// The note-area viewport `top`/`h`: rows fitted to the clip's home note
-    /// range `home` (`fit_row_height` — flat `KEY_ROW_H` with room to spare,
-    /// shrunk just enough for the whole range otherwise), centred on
-    /// `centre_row` (row units: the user's vertical scroll, see
-    /// `RenderState::clip_centre_row`) or, at home, on `home` itself — then
-    /// clamped to the keyboard's ends. Everything comes from the saved home
-    /// range and the pane height, never the clip's current notes, so an edit
-    /// never moves the grid; a resize refits the rows and keeps the pitch at
-    /// the centre (`220-capture-without-pending-view.md`). A user zoom
-    /// `row_h` (`RenderState::clip_row_h`, the key-column drag) replaces the
-    /// fit, held to the zoom's range at this height.
+    /// The note-area viewport `top`/`h`: rows `row_h` tall (the user's own,
+    /// `RenderState::clip_row_h`, held to the zoom's range at this height) or
+    /// `DEFAULT_ROW_H`, centred on `centre_row` (row units:
+    /// `RenderState::clip_centre_row`) or, at home, on the `home` notes
+    /// (`centre_row_showing`) — then clamped to the keyboard's ends. Never from
+    /// the clip's current notes, so an edit never moves the grid, and never
+    /// fitted, so neither what a clip holds nor a resize changes the zoom
+    /// (`750-clip-view-state.md` decision 16).
     pub(super) fn framed(
         top: f32,
         h: f32,
-        home: (u8, u8),
+        home: PitchSpan,
         centre_row: Option<f32>,
         row_h: Option<f32>,
     ) -> Self {
-        let row_h = row_h.map_or_else(
-            || fit_row_height(home.0, home.1, h),
-            |row_h| clamp_zoom_row_height(row_h, h),
-        );
-        let centre_row = centre_row.unwrap_or_else(|| centre_row_of(home));
+        let row_h = clamp_zoom_row_height(row_h.unwrap_or(DEFAULT_ROW_H), h);
+        let centre_row =
+            centre_row.unwrap_or_else(|| centre_row_showing(home, centre_row_of(home), h / row_h));
         let (min_scroll_y, max_scroll_y) = scroll_y_bounds(row_h, h);
         let scroll_y = (centre_row * row_h - h * 0.5).clamp(min_scroll_y, max_scroll_y);
         let (note_lo, note_hi) = min_max((0..=127u8).filter(|&nn| {
             let row_top = cum_height_from_top(nn, row_h);
             row_top < scroll_y + h && row_top + row_h > scroll_y
         }))
-        .unwrap_or(home);
+        .unwrap_or((home.lo, home.hi));
         NoteAreaGeom {
             top,
             h,
@@ -231,6 +249,13 @@ impl NoteAreaGeom {
         clamped_centre_row(anchor_row * row_h - (pointer_y - self.top), row_h, self.h)
     }
 
+    /// The view's centre in row units after the smallest scroll that shows
+    /// `span`, at the row height it has (`centre_row_showing`).
+    pub(super) fn centre_row_showing(&self, span: PitchSpan) -> f32 {
+        let centre_row = (self.scroll_y + self.h * 0.5) / self.row_h;
+        centre_row_showing(span, centre_row, self.h / self.row_h)
+    }
+
     /// Screen y of the top edge of `note`'s row.
     pub(super) fn row_top(&self, note: u8) -> f32 {
         self.top + (cum_height_from_top(note, self.row_h) - self.scroll_y)
@@ -256,7 +281,7 @@ impl NoteAreaGeom {
 
     /// Whether every row of `lo..=hi` is wholly inside the viewport — a
     /// capture's take landed in view, so the view stays put
-    /// (`Display::reframe_after_capture`).
+    /// (`Display::scroll_to_take`).
     pub(super) fn shows_rows(&self, (lo, hi): (u8, u8)) -> bool {
         // Half a pixel of slack for float error at an exact fit.
         let top = cum_height_from_top(hi, self.row_h);
@@ -310,21 +335,22 @@ impl Display {
     /// left-aligned on one edge.
     pub(super) const LEGEND_LABEL_INSET_X: f32 = 12.0;
 
-    /// The clip view's vertical home framing: the note range saved when the
-    /// clip was opened (`RenderState::clip_home_notes`), or the clip's
-    /// current one before that.
-    pub(super) fn clip_home_notes(&self) -> (u8, u8) {
+    /// The clip view's vertical home framing: where the notes lay when the
+    /// clip was opened (`RenderState::clip_home_notes`), or where they are now
+    /// before that.
+    pub(super) fn clip_home_notes(&self) -> PitchSpan {
         self.render
             .clip_home_notes
             .unwrap_or_else(|| self.current_home_notes())
     }
 
-    /// The home note range of the notes that sound in the open clip's window
-    /// as they are now: hidden ones, which a stopped capture keeps many of,
-    /// don't shrink the rows. Of all its notes when none does. The window is
-    /// read live: a clip just opened has no frame snapshot of its own yet.
-    fn current_home_notes(&self) -> (u8, u8) {
-        home_note_range(self.current_window_notes())
+    /// Where the notes that sound in the open clip's window lie as they are
+    /// now: hidden ones, which a stopped capture keeps many of, don't pull the
+    /// view away. All its notes when none does, `EMPTY_CLIP_SPAN` without any.
+    /// The window is read live: a clip just opened has no frame snapshot of
+    /// its own yet.
+    fn current_home_notes(&self) -> PitchSpan {
+        PitchSpan::of(self.current_window_notes()).unwrap_or(EMPTY_CLIP_SPAN)
     }
 
     /// The pitches of the open clip's notes that sound in its window, or of
@@ -347,13 +373,18 @@ impl Display {
             .shows_any_of(&self.current_window_notes())
     }
 
-    /// Saves the open clip's note range as the vertical home framing and
-    /// centres the view on it at the fitted row height (`frame_clip_home`).
-    /// The event shapes must already be rebuilt.
+    /// Saves where the open clip's notes lie as the vertical home framing
+    /// (`frame_clip_home`). The event shapes must already be rebuilt.
     pub(in crate::view::display) fn latch_clip_home_notes(&mut self) {
         self.render.clip_home_notes = Some(self.current_home_notes());
-        self.render.clip_centre_row = None;
-        self.render.clip_row_h = None;
+    }
+
+    /// Fits the rows to the home notes with half an octave to spare each
+    /// side: `X`, the user asking to see the whole clip. The height is the
+    /// user's own from here on, as if dragged. Clip pane only.
+    pub(in crate::view::display) fn fit_clip_rows(&mut self) {
+        let (lo, hi) = padded_range(self.clip_home_notes());
+        self.render.clip_row_h = Some(fit_row_height(lo, hi, self.note_area_geom().h));
     }
 
     /// The octave-legend column (zone 1, left of the keys) beside the note
@@ -402,7 +433,7 @@ impl Display {
     /// Stepping from the clamped view, never from the press, means turning
     /// around at a zoom limit or a keyboard end acts at once. The rows become
     /// the user's own (`RenderState::clip_row_h`) only once the drag actually
-    /// zooms — a pure scroll keeps the fit. Clip pane only.
+    /// zooms — a pure scroll keeps the default. Clip pane only.
     pub(in crate::view::display) fn extend_key_zoom_drag(&mut self, dx: f32, dy: f32) {
         let Some(drag) = self.gesture.key_zoom_drag.as_mut() else {
             return;
@@ -441,7 +472,7 @@ impl Display {
 
         // Flat grid of equal-size key cells, side by side rather than
         // interlocking, differently sized white/black shapes: every row is
-        // the same width and height (`KEY_ROW_H`) and differs from its
+        // the same width and height and differs from its
         // neighbours only in fill color.
         for nn in geom.note_lo..=geom.note_hi {
             let pc = pitch_class(nn);
@@ -552,6 +583,26 @@ impl Display {
 mod tests {
     use super::*;
 
+    /// A span with its median in the middle.
+    fn span((lo, hi): (u8, u8)) -> PitchSpan {
+        PitchSpan {
+            lo,
+            hi,
+            median: lo.midpoint(hi),
+        }
+    }
+
+    /// `NoteAreaGeom::framed` with rows `KEY_ROW_H` tall unless zoomed.
+    fn framed(
+        top: f32,
+        h: f32,
+        home: (u8, u8),
+        centre_row: Option<f32>,
+        row_h: Option<f32>,
+    ) -> NoteAreaGeom {
+        NoteAreaGeom::framed(top, h, span(home), centre_row, row_h.or(Some(KEY_ROW_H)))
+    }
+
     #[test]
     fn hidden_notes_are_left_out_of_the_home_range() {
         // Before the window, held into it, in it, at its end.
@@ -562,10 +613,9 @@ mod tests {
     }
 
     #[test]
-    fn home_note_range_pads_half_an_octave_and_defaults_when_empty() {
-        assert_eq!(home_note_range([60, 64, 67]), (54, 73));
-        assert_eq!(home_note_range([2, 125]), (0, 127));
-        assert_eq!(home_note_range([]), (36, 83));
+    fn the_fitted_range_has_half_an_octave_to_spare() {
+        assert_eq!(padded_range(span((60, 67))), (54, 73));
+        assert_eq!(padded_range(span((2, 125))), (0, 127));
     }
 
     #[test]
@@ -573,7 +623,7 @@ mod tests {
         // A one-octave home range in a viewport ~3 octaves tall: flat rows,
         // centred, more rows on both sides to fill the height.
         let h = 36.0 * KEY_ROW_H;
-        let geom = NoteAreaGeom::framed(0.0, h, (60, 71), None, None);
+        let geom = framed(0.0, h, (60, 71), None, None);
         assert_eq!(geom.row_h, KEY_ROW_H);
         assert!(geom.note_lo < 60 && geom.note_hi > 71);
         assert!(((geom.note_lo + geom.note_hi) as i32 - (60 + 71)).abs() <= 1);
@@ -582,30 +632,70 @@ mod tests {
     #[test]
     fn a_view_scrolled_off_every_note_shows_none_of_them() {
         // An octave tall, centred on C4's octave.
-        let centre = Some(centre_row_of((60, 71)));
-        let geom = NoteAreaGeom::framed(0.0, 12.0 * KEY_ROW_H, (60, 71), centre, None);
+        let centre = Some(centre_row_of(span((60, 71))));
+        let geom = framed(0.0, 12.0 * KEY_ROW_H, (60, 71), centre, None);
         assert!(geom.shows_any_of(&[20, 64]));
         assert!(!geom.shows_any_of(&[20, 100]));
         assert!(geom.shows_any_of(&[]), "no notes: nothing to miss");
     }
 
+    /// Regression: the rows were fitted to the clip's notes and the pane, so
+    /// opening another clip or resizing changed the zoom.
     #[test]
-    fn framed_shrinks_rows_to_show_the_whole_home_range() {
-        let geom = NoteAreaGeom::framed(0.0, 100.0, (40, 79), None, None);
-        assert!(geom.row_h < KEY_ROW_H);
-        assert_eq!((geom.note_lo, geom.note_hi), (40, 79));
+    fn neither_the_notes_nor_the_pane_height_change_the_row_height() {
+        for home in [(60, 60), (60, 67), (24, 100)] {
+            for h in [100.0, 290.0, 900.0] {
+                let geom = NoteAreaGeom::framed(0.0, h, span(home), None, None);
+                assert_eq!(geom.row_h, DEFAULT_ROW_H);
+            }
+        }
+    }
+
+    #[test]
+    fn a_span_too_tall_to_show_opens_on_its_median_note() {
+        let home = |median| PitchSpan {
+            lo: 36,
+            hi: 96,
+            median,
+        };
+        let h = 12.0 * DEFAULT_ROW_H;
+        // A bass line and a melody: not the empty rows between them.
+        let geom = NoteAreaGeom::framed(0.0, h, home(84), None, None);
+        assert!(geom.shows_rows((84, 84)));
+        assert!(!geom.shows_rows((66, 66)));
+        // At the span's end, no further than it.
+        let geom = NoteAreaGeom::framed(0.0, h, home(36), None, None);
+        assert_eq!((geom.note_lo, geom.note_hi), (36, 47));
+    }
+
+    #[test]
+    fn a_take_out_of_view_is_scrolled_to_just_far_enough() {
+        // Rows 60..=71 on screen.
+        let h = 12.0 * KEY_ROW_H;
+        let geom = framed(0.0, h, (60, 71), None, None);
+        let scrolled = |pitches| {
+            let centre = geom.centre_row_showing(span(pitches));
+            framed(0.0, h, (60, 71), Some(centre), None)
+        };
+        for (pitches, rows) in [((70, 74), (63, 74)), ((50, 52), (50, 61))] {
+            let after = scrolled(pitches);
+            assert_eq!(after.row_h, geom.row_h);
+            assert!(after.shows_rows(pitches) && after.shows_rows(rows));
+        }
+        // Too tall to show whole: its median note.
+        assert!(scrolled((20, 60)).shows_rows((40, 40)));
     }
 
     #[test]
     fn framed_holds_the_centre_pitch_across_a_resize() {
-        // Scrolled away from home, then the pane shrinks enough to refit the
-        // rows: the pitch at the centre stays put.
+        // Scrolled away from home, then the pane shrinks: the pitch at the
+        // centre stays put, and so does the row height.
         let home = (40, 79);
-        let tall = NoteAreaGeom::framed(0.0, 40.0 * KEY_ROW_H, home, None, None);
+        let tall = framed(0.0, 40.0 * KEY_ROW_H, home, None, None);
         let centre = tall.scrolled_centre_row(-5.0 * KEY_ROW_H);
-        let tall = NoteAreaGeom::framed(0.0, 40.0 * KEY_ROW_H, home, Some(centre), None);
-        let short = NoteAreaGeom::framed(0.0, 200.0, home, Some(centre), None);
-        assert!(short.row_h < tall.row_h);
+        let tall = framed(0.0, 40.0 * KEY_ROW_H, home, Some(centre), None);
+        let short = framed(0.0, 200.0, home, Some(centre), None);
+        assert_eq!(short.row_h, tall.row_h);
         let centre_note = |g: &NoteAreaGeom| g.note_row_at(g.top + g.h * 0.5);
         assert_eq!(centre_note(&tall), centre_note(&short));
     }
@@ -614,12 +704,12 @@ mod tests {
     fn scrolling_reaches_both_ends_of_the_keyboard_and_stops() {
         let home = (60, 71);
         let h = 20.0 * KEY_ROW_H;
-        let geom = NoteAreaGeom::framed(0.0, h, home, None, None);
+        let geom = framed(0.0, h, home, None, None);
         // Content down (positive delta) = toward higher pitches.
-        let up = NoteAreaGeom::framed(0.0, h, home, Some(geom.scrolled_centre_row(1e6)), None);
+        let up = framed(0.0, h, home, Some(geom.scrolled_centre_row(1e6)), None);
         assert_eq!(up.note_hi, 127);
         assert_eq!(up.note_row_at(0.0), Some(127));
-        let down = NoteAreaGeom::framed(0.0, h, home, Some(geom.scrolled_centre_row(-1e6)), None);
+        let down = framed(0.0, h, home, Some(geom.scrolled_centre_row(-1e6)), None);
         assert_eq!(down.note_lo, 0);
         assert_eq!(down.note_row_at(h - 0.5), Some(0));
         // Clamped: scrolling further past the end changes nothing.
@@ -628,7 +718,7 @@ mod tests {
 
     #[test]
     fn note_at_row_matches_the_visible_hit_test_and_clamps() {
-        let geom = NoteAreaGeom::framed(0.0, 20.0 * KEY_ROW_H, (60, 71), None, None);
+        let geom = framed(0.0, 20.0 * KEY_ROW_H, (60, 71), None, None);
         for y in [0.0, 13.0, 100.0, 300.0] {
             assert_eq!(Some(note_at_row(geom.row_at(y))), geom.note_row_at(y));
         }
@@ -638,7 +728,7 @@ mod tests {
 
     #[test]
     fn row_units_round_trip_and_hold_y_inside_the_area() {
-        let geom = NoteAreaGeom::framed(40.0, 300.0, (60, 71), None, None);
+        let geom = framed(40.0, 300.0, (60, 71), None, None);
         assert!((geom.row_to_screen_y(geom.row_at(123.0)) - 123.0).abs() < 1e-3);
         assert_eq!(geom.row_at(0.0), geom.row_at(40.0));
         assert!(geom.row_to_screen_y(geom.row_at(1000.0)) < 340.0);
@@ -647,7 +737,7 @@ mod tests {
     #[test]
     fn shows_rows_only_when_every_row_is_wholly_in_view() {
         // Exactly 12 rows on screen, centred on C3..B3.
-        let geom = NoteAreaGeom::framed(0.0, 12.0 * KEY_ROW_H, (60, 71), None, None);
+        let geom = framed(0.0, 12.0 * KEY_ROW_H, (60, 71), None, None);
         assert!(geom.shows_rows((60, 71)));
         assert!(geom.shows_rows((64, 64)));
         assert!(!geom.shows_rows((59, 71)));
@@ -657,7 +747,7 @@ mod tests {
 
     #[test]
     fn y_span_is_the_note_area_band() {
-        let geom = NoteAreaGeom::framed(40.0, 300.0, (60, 71), None, None);
+        let geom = framed(40.0, 300.0, (60, 71), None, None);
         assert_eq!(geom.y_span(), (40.0, 340.0));
     }
 
@@ -685,11 +775,11 @@ mod tests {
     #[test]
     fn anchored_centre_row_steps_back_from_a_keyboard_end_at_once() {
         let home = (60, 71);
-        let geom = NoteAreaGeom::framed(40.0, 20.0 * KEY_ROW_H, home, None, None);
+        let geom = framed(40.0, 20.0 * KEY_ROW_H, home, None, None);
         let anchor = geom.row_at(200.0);
         // Dragged far down, past the keyboard's top end: clamped there.
         let centre = geom.anchored_centre_row(anchor, geom.row_h, 1e6);
-        let top = NoteAreaGeom::framed(40.0, geom.h, home, Some(centre), None);
+        let top = framed(40.0, geom.h, home, Some(centre), None);
         // A step back up from where the row actually is scrolls at once.
         let y = top.row_to_screen_y(anchor) - 5.0;
         assert!(top.anchored_centre_row(anchor, top.row_h, y) > centre);
@@ -699,30 +789,24 @@ mod tests {
     fn framed_uses_the_user_zoom_held_to_its_range() {
         let h = 20.0 * KEY_ROW_H;
         let home = (40, 79);
-        assert_eq!(
-            NoteAreaGeom::framed(0.0, h, home, None, Some(9.0)).row_h,
-            9.0
-        );
+        assert_eq!(framed(0.0, h, home, None, Some(9.0)).row_h, 9.0);
         // A pane shrunk under a deep zoom-out holds the zoom's floor.
-        let short = NoteAreaGeom::framed(0.0, 256.0, home, None, Some(1.0));
+        let short = framed(0.0, 256.0, home, None, Some(1.0));
         assert_eq!(short.row_h, 2.0);
-        assert_eq!(
-            NoteAreaGeom::framed(0.0, h, home, None, Some(1e3)).row_h,
-            MAX_ZOOM_ROW_H
-        );
+        assert_eq!(framed(0.0, h, home, None, Some(1e3)).row_h, MAX_ZOOM_ROW_H);
     }
 
     #[test]
     fn anchored_centre_row_keeps_the_grabbed_row_under_the_pointer() {
         let home = (60, 71);
-        let geom = NoteAreaGeom::framed(40.0, 30.0 * KEY_ROW_H, home, None, None);
+        let geom = framed(40.0, 30.0 * KEY_ROW_H, home, None, None);
         let press_y = 200.0;
         let anchor = geom.row_at(press_y);
         // Zoomed in and dragged down: the grabbed row follows the pointer.
         let row_h = 1.5 * KEY_ROW_H;
         let pointer_y = 260.0;
         let centre = geom.anchored_centre_row(anchor, row_h, pointer_y);
-        let after = NoteAreaGeom::framed(40.0, geom.h, home, Some(centre), Some(row_h));
+        let after = framed(40.0, geom.h, home, Some(centre), Some(row_h));
         assert!((after.row_to_screen_y(anchor) - pointer_y).abs() < 1e-2);
         // Unchanged height and pointer: the view doesn't move.
         let still = geom.anchored_centre_row(anchor, geom.row_h, press_y);
@@ -731,13 +815,13 @@ mod tests {
 
     #[test]
     fn anchored_centre_row_stops_at_the_keyboard_ends() {
-        let geom = NoteAreaGeom::framed(0.0, 20.0 * KEY_ROW_H, (60, 71), None, None);
+        let geom = framed(0.0, 20.0 * KEY_ROW_H, (60, 71), None, None);
         let anchor = geom.row_at(100.0);
         let up = geom.anchored_centre_row(anchor, geom.row_h, 1e6);
-        let top = NoteAreaGeom::framed(0.0, geom.h, (60, 71), Some(up), None);
+        let top = framed(0.0, geom.h, (60, 71), Some(up), None);
         assert_eq!(top.note_row_at(0.0), Some(127));
         let down = geom.anchored_centre_row(anchor, geom.row_h, -1e6);
-        let bottom = NoteAreaGeom::framed(0.0, geom.h, (60, 71), Some(down), None);
+        let bottom = framed(0.0, geom.h, (60, 71), Some(down), None);
         assert_eq!(bottom.note_row_at(geom.h - 0.5), Some(0));
     }
 
@@ -745,7 +829,7 @@ mod tests {
     fn framed_clamps_a_home_range_at_the_keyboard_top() {
         // Home centred near G8 would put empty space above 127: clamped
         // so 127 sits at the top edge instead.
-        let geom = NoteAreaGeom::framed(0.0, 30.0 * KEY_ROW_H, (115, 127), None, None);
+        let geom = framed(0.0, 30.0 * KEY_ROW_H, (115, 127), None, None);
         assert_eq!(geom.note_hi, 127);
         assert_eq!(geom.note_row_at(0.0), Some(127));
     }

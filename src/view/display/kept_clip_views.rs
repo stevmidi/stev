@@ -54,9 +54,15 @@ impl KeptClipViews {
         }
     }
 
-    /// Forgets what was kept of `clip_id`: a crop frames it afresh.
-    pub(super) fn forget(&mut self, clip_id: Uuid) {
-        self.views.remove(&clip_id);
+    /// A crop frames `clip_id` afresh: forgets its zoom and scroll, but not
+    /// its row height, which only the user changes.
+    pub(super) fn crop(&mut self, clip_id: Uuid) {
+        if let Some(view) = self.views.get_mut(&clip_id) {
+            *view = KeptClipView {
+                row_h: view.row_h,
+                ..KeptClipView::default()
+            };
+        }
     }
 
     /// A retime of `clip_id` made every span `scale` times longer: its kept
@@ -128,13 +134,22 @@ mod tests {
     }
 
     #[test]
-    fn a_crop_and_another_project_forget() {
+    fn a_crop_keeps_the_row_height_and_another_project_nothing() {
         let a = Uuid::new_v4();
         let mut kept = KeptClipViews::default();
         kept.open(Some(a));
-        kept.leave(ZOOMED);
-        kept.forget(a);
-        assert_eq!(kept.open(Some(a)), KeptClipView::default());
+        kept.leave(KeptClipView {
+            row_h: Some(20.0),
+            ..ZOOMED
+        });
+        kept.crop(a);
+        assert_eq!(
+            kept.open(Some(a)),
+            KeptClipView {
+                row_h: Some(20.0),
+                ..KeptClipView::default()
+            }
+        );
         kept.leave(ZOOMED);
         kept.clear();
         assert_eq!(kept.open(Some(a)), KeptClipView::default());

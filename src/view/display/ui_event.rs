@@ -18,7 +18,7 @@ use crate::{
     },
     metadata::clip_metadata::ClipMetadata,
     metadata::clip_view::ClipView,
-    models::clip::EventSpaceRetime,
+    models::clip::{EventSpaceRetime, PitchSpan},
     models::markers::Markers,
     models::tempo_map::TempoMap,
     models::track::{InstrumentRef, TrackShift},
@@ -204,20 +204,22 @@ pub(crate) enum UiEvent {
     },
     /// A capture commit (`/`) inserted a take into clip `clip_id` — or a redo
     /// put it back — sent after its `EventsUpdated`
-    /// (`EditResult::EventsModified::inserted_take`). If that clip is open and any row of
-    /// `pitch_range` is out of view, the piano roll re-frames vertically as
-    /// on opening the clip; otherwise nothing moves. Never sent for any other
-    /// edit: of those only a crop re-fits the view (`ClipCropped`, `220`).
+    /// (`EditResult::EventsModified::inserted_take`). If that clip is open and any of the
+    /// take's rows is out of view, the piano roll scrolls vertically to show
+    /// them, at the row height it has; otherwise nothing moves. Never sent for
+    /// any other edit: of those only a crop moves the view (`ClipCropped`,
+    /// `220`).
     CaptureInserted {
         /// The clip the take went into.
         clip_id: Uuid,
-        /// Lowest and highest pitch of the take's notes.
-        pitch_range: (u8, u8),
+        /// Where the take's notes lie on the keyboard.
+        pitches: PitchSpan,
     },
     /// `⌘J` cropped clip `clip_id` to its window, or an undo or redo of
     /// that; follows its `EventsUpdated` (its `ClipUpdated` when it isn't the
-    /// lead clip). The view kept for it goes. If that clip is open, the clip
-    /// view frames it afresh, as on opening it, so what went leaves no empty
+    /// lead clip). The zoom and scroll kept for it go, the row height
+    /// stays. If that clip is open, the clip view frames it afresh, as on
+    /// opening it but for the row height, so what went leaves no empty
     /// space behind. Its time selections go: the clip's ticks may have moved.
     ClipCropped {
         /// The cropped clip.
