@@ -2348,6 +2348,33 @@ mod tests {
         assert_eq!(h.sequencer.selected_clip_id(), None);
     }
 
+    /// With nothing hidden but the clip's bars off the arranger's, the crop
+    /// moves them and says that instead; a note sounding meanwhile rings on
+    /// to its end, undo included.
+    #[test]
+    fn a_crop_lines_up_a_playing_clip_without_a_break() {
+        let (mut h, _) = harness_mid_note();
+        let clip_id = h.sequencer.selected_clip_id().unwrap();
+        let note_end = {
+            let (mut uncropped, _) = harness_mid_note();
+            play(&mut uncropped, 1800)
+        };
+        h.sequencer
+            .edit_clip_events(0, clip_id, |clip| clip.shift_event_space(500))
+            .unwrap();
+        let before = note_ons(&h, clip_id);
+        let mut record = Record::new();
+        statuses(&h);
+
+        run_command(&mut h, &mut record, SequencerCommand::CropClip);
+        assert_eq!(statuses(&h), ["Lined the clip's bars up with the arranger"]);
+        assert_eq!(note_ons(&h, clip_id)[0].0, before[0].0 - 500);
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(note_ons(&h, clip_id), before);
+        run_command(&mut h, &mut record, SequencerCommand::Redo);
+        assert_eq!(play(&mut h, 1800), note_end);
+    }
+
     /// The crop, its undo and its redo each have the clip view frame the
     /// clip afresh, after its notes are updated; a press with nothing to
     /// crop, or another note edit, leaves the view alone.

@@ -372,8 +372,8 @@ impl EventHandlers {
         }
     }
 
-    /// Crops a clip, given with its track, to its window. The footer says so,
-    /// or that nothing changed: the arranger doesn't show what a window
+    /// Crops a clip, given with its track, to its window, its bar lines moved
+    /// to the arranger's. The footer says so, or that nothing changed: the arranger doesn't show what a window
     /// hides.
     fn crop_clip_workflow(
         &self,
@@ -382,8 +382,13 @@ impl EventHandlers {
         (track_idx, clip_id): (usize, Uuid),
     ) {
         let edit = CropClipEdit::new(sequencer, track_idx, clip_id);
+        let drops_hidden = edit.as_ref().is_some_and(CropClipEdit::drops_hidden);
         let message = if self.record_edit(sequencer, undo_record, edit) {
-            "Cropped the clip to its window"
+            if drops_hidden {
+                "Cropped the clip to its window"
+            } else {
+                "Lined the clip's bars up with the arranger"
+            }
         } else {
             "Nothing outside the clip's window to crop"
         };

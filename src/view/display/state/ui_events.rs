@@ -77,6 +77,9 @@ impl Display {
                     self.reframe_after_capture(clip_id, pitch_range);
                 }
                 UiEvent::ClipCropped { clip_id } => {
+                    // The crop may have moved the clip's ticks under them.
+                    self.gesture.duplicate_span = None;
+                    self.clear_wheel_span();
                     if self.is_open_clip(clip_id) {
                         self.frame_clip_afresh();
                     }

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::core::midi::message::Controller;
+use crate::core::time::Meter;
 use crate::models::controllers::ControllerValues;
 use crate::models::event::Event;
 
@@ -42,7 +43,7 @@ impl FreshIds {
 
 /// What [`Clip::merged`] built.
 pub(crate) struct MergedClip {
-    /// The merged clip: window `0..length`, at `start_tick` 0, fresh event ids.
+    /// The merged clip: the window asked for, at `start_tick` 0, fresh event ids.
     pub(crate) clip: Clip,
     /// Whether every source event came over unaltered — none hidden outside
     /// a window, no note shortened or closed, none muted by a muted clip. A
@@ -51,9 +52,36 @@ pub(crate) struct MergedClip {
     pub(crate) lossless: bool,
 }
 
+/// What [`Clip::cropped_events`] built.
+pub(crate) struct CroppedEvents {
+    /// The events left, already moved by `shift`.
+    pub(crate) events: Arc<Vec<Event>>,
+    /// How far the clip's event space moves, in ticks: what lines its bars up
+    /// with the arranger's ([`Clip::lined_up_start`]).
+    pub(crate) shift: i32,
+    /// Whether the window hid something, which is gone from `events`.
+    pub(crate) drops_hidden: bool,
+}
+
 impl Clip {
-    /// Bakes `pieces` into one clip of `length` ticks. Each piece's window is
-    /// laid down at the piece's `start_tick` (relative to the merged clip's
+    /// Where the window of a clip at arrangement tick `start_tick` starts in
+    /// event space for the clip's bar lines to be the arranger's, with no
+    /// bars before it: 0 for a clip on a bar line, a beat in for one starting
+    /// on beat 2. What a merge and a crop leave a clip on, so the clip view's
+    /// grid and `Q`'s (`070-quantization.md`) are the arranger's.
+    pub(crate) fn lined_up_start(start_tick: i32, meter: Meter) -> i32 {
+        start_tick - meter.bar_line_at_or_before(start_tick)
+    }
+
+    /// Whether this clip's bar lines are the arranger's: its window starts as
+    /// far into a bar in event space as the clip does in the arrangement.
+    pub(crate) fn is_lined_up(&self, meter: Meter) -> bool {
+        (self.region.start() - self.start_tick).rem_euclid(meter.bar_ticks()) == 0
+    }
+
+    /// Bakes `pieces` into one clip with the window `(start, end)`, in event
+    /// ticks. Each piece's window is
+    /// laid down at the piece's `start_tick` (relative to the merged window's
     /// start), so gaps between pieces become silence. Per piece, only what
     /// plays survives ([`heard_events`](Self::heard_events)): a note whose
     /// `NoteOn` lies in the window, or held into it from before, its end
@@ -64,14 +92,15 @@ impl Clip {
     /// Hidden material outside a window is dropped. Every event of a muted
     /// piece comes over muted, so nothing new sounds and nothing is lost.
     /// The swing is the earliest piece's.
-    pub(crate) fn merged(pieces: &[&Clip], length: i32) -> MergedClip {
+    pub(crate) fn merged(pieces: &[&Clip], (start, end): (i32, i32)) -> MergedClip {
         let mut clip = Clip::new();
-        clip.region_mut().set_region(Some(0), Some(length));
+        clip.region_mut().set_region(Some(start), Some(end));
+        clip.set_cursor_tick(start);
 
         let mut lossless = true;
         let mut ids = FreshIds::new();
         for piece in pieces {
-            lossless &= piece.bake_into(clip.events_mut(), &mut ids);
+            lossless &= piece.bake_into(clip.events_mut(), start, &mut ids);
         }
         if let Some(first) = pieces.iter().min_by_key(|piece| piece.start_tick()) {
             clip.set_swing_pct(first.swing_pct());
@@ -118,12 +147,12 @@ impl Clip {
     }
 
     /// Appends what this clip plays to `out` (see [`merged`](Self::merged)),
-    /// retimed so the window start lands on `start_tick`, with fresh ids
-    /// from `ids`. Returns whether every event came over unaltered: same
+    /// retimed so the window start lands `start_tick` after `origin`, with
+    /// fresh ids from `ids`. Returns whether every event came over unaltered: same
     /// events, same ticks, none muted by the clip.
-    fn bake_into(&self, out: &mut Vec<Event>, ids: &mut FreshIds) -> bool {
+    fn bake_into(&self, out: &mut Vec<Event>, origin: i32, ids: &mut FreshIds) -> bool {
         let (window_start, window_end) = (self.region.start(), self.region.end());
-        let offset = self.start_tick - window_start;
+        let offset = origin + self.start_tick - window_start;
         let kept = self.heard_events(offset);
         let edges = self.wheel_edges(&kept, window_start + offset, window_end + offset);
         let lossless = !self.muted && edges.is_empty() && self.hides_nothing(&kept, offset);
@@ -191,31 +220,40 @@ impl Clip {
             .collect()
     }
 
-    /// This clip's events cropped to its window, in place: event ticks, ids
-    /// and mutes are kept, so the clip plays as it did and the clip view
-    /// stays where it is. Notes and wheel moves outside go. A note held into
-    /// the window from before it starts at the window's start, where playback
-    /// chases it in (`heard_span`), and a wheel held in is written there; a
-    /// note running past the end stops at it. The rest a wheel left moved
-    /// goes back to is playback's at the clip's end, as before, so nothing is
-    /// written for it. `None` when the window hides nothing.
-    pub(crate) fn cropped_events(&self) -> Option<Arc<Vec<Event>>> {
-        let held = self.controllers_at(self.start_tick);
-        let wheels = Self::wheels_held_in(&held, self.region.start());
-        let heard = self.heard_events(0);
-        if wheels.is_empty() && self.hides_nothing(&heard, 0) {
+    /// This clip's events cropped to its window: ids and mutes are kept, and
+    /// every tick moves by the same amount, so the clip plays as it did while
+    /// its bar lines become the arranger's
+    /// ([`lined_up_start`](Self::lined_up_start)). Notes and wheel moves
+    /// outside go. A note held into the window from before it starts at the
+    /// window's start, where playback chases it in (`heard_span`), and a wheel
+    /// held in is written there; a note running past the end stops at it. The
+    /// rest a wheel left moved goes back to is playback's at the clip's end,
+    /// as before, so nothing is written for it. `None` when the window hides
+    /// nothing and the bars already line up.
+    pub(crate) fn cropped_events(&self, meter: Meter) -> Option<CroppedEvents> {
+        let start = Self::lined_up_start(self.start_tick, meter);
+        let shift = start - self.region.start();
+        let wheels = Self::wheels_held_in(&self.controllers_at(self.start_tick), start);
+        let heard = self.heard_events(shift);
+        let drops_hidden = !wheels.is_empty() || !self.hides_nothing(&heard, shift);
+        if !drops_hidden && self.is_lined_up(meter) {
             return None;
         }
 
         let mut cropped = Clip::new();
         cropped.restore_events(wheels.into_iter().chain(heard).collect());
         cropped.calculate_note_lengths();
-        Some(cropped.events)
+        Some(CroppedEvents {
+            events: cropped.events,
+            shift,
+            drops_hidden,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::core::time::Meter;
     use crate::models::{
         clip::Clip,
         event::{Event, EventType},
@@ -266,7 +304,7 @@ mod tests {
         // Window starts at 960 in event space; placed at 960 in the merge.
         let b = piece(960, (960, 1440), &[(1000, 1100, 62)]);
 
-        let merged = Clip::merged(&[&a, &b], 1920);
+        let merged = Clip::merged(&[&a, &b], (0, 1920));
 
         assert_eq!(merged.clip.start_tick(), 0);
         assert_eq!(
@@ -284,7 +322,7 @@ mod tests {
     fn retimes_a_window_that_starts_inside_event_space() {
         // A split-off right half: window [480, 960) sits at 0 in the merge.
         let right = piece(0, (480, 960), &[(600, 700, 60)]);
-        let merged = Clip::merged(&[&right], 480);
+        let merged = Clip::merged(&[&right], (0, 480));
         assert_eq!(notes(&merged.clip), vec![(120, 100, 60, false)]);
     }
 
@@ -302,7 +340,7 @@ mod tests {
             ],
         );
 
-        let merged = Clip::merged(&[&clip], 480);
+        let merged = Clip::merged(&[&clip], (0, 480));
 
         assert_eq!(
             notes(&merged.clip),
@@ -321,7 +359,7 @@ mod tests {
         muted.set_muted(true);
         let loud = piece(480, (0, 480), &[(0, 100, 62)]);
 
-        let merged = Clip::merged(&[&muted, &loud], 960);
+        let merged = Clip::merged(&[&muted, &loud], (0, 960));
 
         assert!(!merged.clip.is_muted());
         assert_eq!(
@@ -339,7 +377,7 @@ mod tests {
         muted.sort_events_by_tick();
         muted.set_muted(true);
 
-        let merged = Clip::merged(&[&muted], 480);
+        let merged = Clip::merged(&[&muted], (0, 480));
 
         assert!(merged.clip.events().iter().all(Event::is_muted));
     }
@@ -368,7 +406,7 @@ mod tests {
         modded.add_event(Event::new(0, 0, vec![0xB0, 0x01, 90]));
         modded.sort_events_by_tick();
 
-        let merged = Clip::merged(&[&bent, &modded], 960);
+        let merged = Clip::merged(&[&bent, &modded], (0, 960));
 
         assert_eq!(
             wheel_moves(merged.clip.events()),
@@ -389,7 +427,7 @@ mod tests {
         clip.add_event(Event::new(90, 0, vec![0xE0, 0x00, 0x40]));
         clip.sort_events_by_tick();
 
-        let merged = Clip::merged(&[&clip], 480);
+        let merged = Clip::merged(&[&clip], (0, 480));
 
         assert_eq!(wheel_moves(merged.clip.events()).len(), 2);
         assert!(merged.lossless);
@@ -403,7 +441,7 @@ mod tests {
         let left = piece(0, (0, 480), &[(400, 600, 60)]);
         let right = piece(480, (480, 960), &[(400, 600, 60)]);
 
-        let merged = Clip::merged(&[&left, &right], 960);
+        let merged = Clip::merged(&[&left, &right], (0, 960));
 
         assert_eq!(
             notes(&merged.clip),
@@ -418,7 +456,7 @@ mod tests {
         let a = piece(0, (0, 480), &[(240, 480, 60)]);
         let b = piece(480, (0, 480), &[(0, 240, 60)]);
 
-        let merged = Clip::merged(&[&a, &b], 960);
+        let merged = Clip::merged(&[&a, &b], (0, 960));
 
         assert_eq!(
             notes(&merged.clip),
@@ -433,7 +471,7 @@ mod tests {
         let mut early = piece(0, (0, 480), &[(0, 100, 60)]);
         early.set_swing_pct(58);
 
-        let merged = Clip::merged(&[&late, &early], 960);
+        let merged = Clip::merged(&[&late, &early], (0, 960));
 
         assert_eq!(merged.clip.swing_pct(), 58);
         let source_ids: Vec<_> = early.events().iter().map(Event::id).collect();
@@ -452,7 +490,7 @@ mod tests {
         let first = piece(0, (0, 12_000), &notes);
         let second = piece(12_000, (0, 12_000), &notes);
 
-        let merged = Clip::merged(&[&first, &second], 24_000);
+        let merged = Clip::merged(&[&first, &second], (0, 24_000));
 
         let mut ids: Vec<_> = merged.clip.events().iter().map(Event::id).collect();
         assert_eq!(ids.len(), 2_000);
@@ -554,7 +592,7 @@ mod tests {
     #[test]
     fn a_note_held_into_the_window_is_merged_and_exported() {
         let right = piece(480, (480, 960), &[(400, 700, 60), (100, 480, 62)]);
-        let merged = Clip::merged(&[&right], 960);
+        let merged = Clip::merged(&[&right], (0, 960));
         assert_eq!(notes(&merged.clip), [(480, 220, 60, false)]);
         assert!(!merged.lossless);
         assert_eq!(exported(&right), [(0, 0x90, 60), (220, 0x80, 60)]);
@@ -570,24 +608,32 @@ mod tests {
         clip.sort_events_by_tick();
         assert!(clip.chased_note_ons_at(480).is_empty());
 
-        let merged = Clip::merged(&[&clip], 960);
+        let merged = Clip::merged(&[&clip], (0, 960));
         assert_eq!(notes(&merged.clip), [(600, 100, 62, false)]);
         assert_eq!(exported(&clip), [(120, 0x90, 62), (220, 0x80, 62)]);
         let cropped = cropped(&clip).expect("the open note is hidden");
         assert_eq!(notes(&cropped), [(600, 100, 62, false)]);
     }
 
-    /// `clip` with its events cropped, `None` when nothing is hidden.
+    /// A deep copy of `clip` cropped as `CropClipEdit` does, `None` when
+    /// there is nothing to crop.
     fn cropped(clip: &Clip) -> Option<Clip> {
-        let mut cropped = clip.clone();
-        cropped.restore_shared_events(clip.cropped_events()?);
+        let crop = clip.cropped_events(Meter::FOUR_FOUR)?;
+        let mut cropped = piece(
+            clip.start_tick(),
+            (clip.region().start(), clip.region().end()),
+            &[],
+        );
+        cropped.shift_window(crop.shift);
+        cropped.restore_shared_events(crop.events);
         Some(cropped)
     }
 
-    /// The crop drops what the window hides and keeps every tick and id; a
-    /// second one finds nothing to do.
+    /// The crop drops what the window hides, keeps every id and moves what is
+    /// left to bar 1, the clip sounding where it did; a second one finds
+    /// nothing to do.
     #[test]
-    fn a_crop_drops_what_the_window_hides_in_place() {
+    fn a_crop_drops_what_the_window_hides_and_starts_at_bar_1() {
         let clip = piece(
             3840,
             (240, 720),
@@ -596,15 +642,23 @@ mod tests {
         let cropped = cropped(&clip).unwrap();
         assert_eq!(
             notes(&cropped),
-            [(300, 100, 61, false), (600, 120, 63, false)]
+            [(60, 100, 61, false), (360, 120, 63, false)]
         );
-        assert_eq!(cropped.bounds(), clip.bounds());
-        let id = |clip: &Clip| {
-            let mut events = clip.events().iter();
-            events.find(|e| e.tick() == 300).map(Event::id)
+        assert_eq!((cropped.region().start(), cropped.region().end()), (0, 480));
+        let sounds = |clip: &Clip| {
+            let played = clip.played_events();
+            played
+                .iter()
+                .map(|e| (e.tick(), e.midi_message().to_vec()))
+                .collect::<Vec<_>>()
         };
-        assert_eq!(id(&cropped), id(&clip));
-        assert!(cropped.cropped_events().is_none());
+        assert_eq!(sounds(&cropped), sounds(&clip));
+        let id_at = |clip: &Clip, tick| {
+            let mut events = clip.events().iter();
+            events.find(|e| e.tick() == tick).map(Event::id)
+        };
+        assert_eq!(id_at(&cropped, 60), id_at(&clip, 300));
+        assert!(cropped.cropped_events(Meter::FOUR_FOUR).is_none());
     }
 
     /// Playback chases in a note held over the window's start, so the crop
@@ -613,12 +667,12 @@ mod tests {
     fn a_crop_keeps_a_note_held_into_the_window() {
         let clip = piece(0, (240, 720), &[(100, 400, 60), (100, 240, 62)]);
         let cropped = cropped(&clip).unwrap();
-        assert_eq!(notes(&cropped), [(240, 160, 60, false)]);
+        assert_eq!(notes(&cropped), [(0, 160, 60, false)]);
 
         let over_both = piece(0, (240, 720), &[(100, 900, 60)]);
-        let events = over_both.cropped_events().unwrap();
+        let events = over_both.cropped_events(Meter::FOUR_FOUR).unwrap().events;
         let ticks: Vec<i32> = events.iter().map(Event::tick).collect();
-        assert_eq!(ticks, [240, 720]);
+        assert_eq!(ticks, [0, 480]);
     }
 
     /// A bend held in from before the window is written at its start; its
@@ -634,17 +688,50 @@ mod tests {
         clip.toggle_muted_for_selected_events();
 
         let cropped = cropped(&clip).unwrap();
-        assert_eq!(
-            wheel_moves(cropped.events()),
-            [(240, vec![0xE0, 0x00, 0x60])]
-        );
-        assert_eq!(notes(&cropped), [(300, 100, 61, true)]);
-        assert!(cropped.cropped_events().is_none());
+        assert_eq!(wheel_moves(cropped.events()), [(0, vec![0xE0, 0x00, 0x60])]);
+        assert_eq!(notes(&cropped), [(60, 100, 61, true)]);
+        assert!(cropped.cropped_events(Meter::FOUR_FOUR).is_none());
     }
 
     #[test]
     fn a_crop_of_a_clip_with_nothing_hidden_is_none() {
         let clip = piece(0, (0, 480), &[(0, 100, 60), (300, 480, 61)]);
-        assert!(clip.cropped_events().is_none());
+        assert!(clip.cropped_events(Meter::FOUR_FOUR).is_none());
+        // Whole bars into its event space, its bar lines are the arranger's.
+        let later = piece(3840, (7680, 11520), &[(7700, 7800, 60)]);
+        assert!(later.cropped_events(Meter::FOUR_FOUR).is_none());
+    }
+
+    /// A start moved off the grid in the clip view: nothing is hidden, but
+    /// the bar lines aren't the arranger's, so the crop still moves it.
+    #[test]
+    fn a_crop_lines_up_a_clip_with_nothing_hidden() {
+        let clip = piece(3840, (2039, 5000), &[(2100, 2400, 60)]);
+        let crop = clip.cropped_events(Meter::FOUR_FOUR).unwrap();
+        assert_eq!((crop.shift, crop.drops_hidden), (-2039, false));
+        assert_eq!(notes(&cropped(&clip).unwrap()), [(61, 300, 60, false)]);
+    }
+
+    /// A pickup keeps its beat: a clip on beat 4 starts on beat 4 of bar 1,
+    /// in the project's meter.
+    #[test]
+    fn a_crop_keeps_a_pickup_on_its_beat() {
+        let clip = piece(3840 + 2880, (100, 5000), &[(100, 400, 60)]);
+        assert_eq!(notes(&cropped(&clip).unwrap()), [(2880, 300, 60, false)]);
+        // Tick 6720 is a beat into bar 3 of 3/4 (2880 ticks a bar).
+        let three_four = Meter::new(3, 4).unwrap();
+        assert_eq!(clip.cropped_events(three_four).unwrap().shift, 960 - 100);
+    }
+
+    #[test]
+    fn a_merge_lays_the_pieces_from_the_windows_start() {
+        let a = piece(0, (100, 580), &[(200, 300, 60)]);
+        let merged = Clip::merged(&[&a], (2880, 3840)).clip;
+        assert_eq!(
+            (merged.region().start(), merged.region().end()),
+            (2880, 3840)
+        );
+        assert_eq!(merged.cursor_tick(), 2880);
+        assert_eq!(notes(&merged), [(2980, 100, 60, false)]);
     }
 }

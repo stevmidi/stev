@@ -29,9 +29,13 @@ impl PasteClipsEdit {
     /// on the marquee's end, outside the clip); with none there, the lead
     /// stays — it is on the selected track, which nothing carved.
     ///
+    /// The merged window starts as far into a bar as the marquee does
+    /// ([`Clip::lined_up_start`]), so its bar lines are the arranger's.
+    ///
     /// Tracks with no clip in the range are left alone, and so is a track
     /// whose merge would change nothing: one clip spanning exactly the
-    /// range, with no hidden material (`MergedClip::lossless`). `None` if
+    /// range, with no hidden material (`MergedClip::lossless`) and its bars
+    /// already lined up. `None` if
     /// the tick range is empty/backwards, overlaps no clip on the marqueed
     /// tracks, or the merge would change nothing on every one of them.
     pub(crate) fn merging(sequencer: &Sequencer, rect: TimeSelectionRect) -> Option<Self> {
@@ -40,7 +44,9 @@ impl PasteClipsEdit {
             rect.start,
             rect.end,
         )?;
-        let length = rect.end - rect.start;
+        let meter = sequencer.meter();
+        let window_start = Clip::lined_up_start(rect.start, meter);
+        let window = (window_start, window_start + rect.end - rect.start);
 
         let mut targets = Vec::new();
         for track_idx in rect.track_start..=rect.track_end {
@@ -53,8 +59,11 @@ impl PasteClipsEdit {
             if pieces.is_empty() {
                 continue;
             }
-            let merged = Clip::merged(&pieces, length);
-            if merged.lossless && is_one_clip_spanning(sequencer, track_idx, rect) {
+            let merged = Clip::merged(&pieces, window);
+            if merged.lossless
+                && only_clip_spanning(sequencer, track_idx, rect)
+                    .is_some_and(|clip| clip.is_lined_up(meter))
+            {
                 continue;
             }
 
@@ -75,17 +84,19 @@ impl PasteClipsEdit {
     }
 }
 
-/// Whether the only clip on `track_idx` overlapping `rect` spans exactly its
+/// The only clip on `track_idx` overlapping `rect`, if it spans exactly its
 /// tick range.
-fn is_one_clip_spanning(sequencer: &Sequencer, track_idx: usize, rect: TimeSelectionRect) -> bool {
-    let Some(track) = sequencer.tracks().get(track_idx) else {
-        return false;
-    };
+fn only_clip_spanning(
+    sequencer: &Sequencer,
+    track_idx: usize,
+    rect: TimeSelectionRect,
+) -> Option<&Clip> {
+    let track = sequencer.tracks().get(track_idx)?;
     match track.find_clip_ids_in(rect.start, rect.end)[..] {
         [only] => track
             .get_clip_by_id(only)
-            .is_some_and(|clip| clip.start_tick() == rect.start && clip.end_tick() == rect.end),
-        _ => false,
+            .filter(|clip| clip.start_tick() == rect.start && clip.end_tick() == rect.end),
+        _ => None,
     }
 }
 
@@ -237,8 +248,28 @@ mod tests {
     #[test]
     fn one_clip_spanning_the_range_with_nothing_hidden_is_no_edit() {
         let mut sequencer = test_sequencer();
-        sequencer.tracks_mut()[0].add_clip(&clip_with_note(480, 480, (0, 240), 60));
-        assert!(PasteClipsEdit::merging(&sequencer, rect(480, 960, 0, 0)).is_none());
+        sequencer.tracks_mut()[0].add_clip(&clip_with_note(3840, 480, (0, 240), 60));
+        assert!(PasteClipsEdit::merging(&sequencer, rect(3840, 4320, 0, 0)).is_none());
+    }
+
+    /// A marquee starting mid-bar gives a clip starting as far into bar 1, so
+    /// its bar lines are the arranger's and it sounds where it did.
+    #[test]
+    fn a_merge_from_mid_bar_keeps_the_arrangers_bar_lines() {
+        let mut sequencer = test_sequencer();
+        sequencer.tracks_mut()[0].add_clip(&clip_with_note(6720, 480, (0, 240), 60));
+        sequencer.tracks_mut()[0].add_clip(&clip_with_note(7680, 480, (0, 240), 62));
+        let before = note_starts(&sequencer, 0);
+
+        let mut edit = PasteClipsEdit::merging(&sequencer, rect(6720, 8160, 0, 0)).unwrap();
+        edit.edit(&mut sequencer);
+
+        let merged = &sequencer.tracks()[0].clips()[0];
+        assert_eq!(
+            (merged.region().start(), merged.region().end()),
+            (2880, 4320)
+        );
+        assert_eq!(note_starts(&sequencer, 0), before);
     }
 
     /// The same clip with hidden material is cropped: the hidden note goes.

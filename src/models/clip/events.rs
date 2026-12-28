@@ -165,12 +165,20 @@ impl Clip {
             event.set_tick(event.tick() + delta);
         }
 
+        self.shift_window(delta);
+        self.update_delta_ticks();
+    }
+
+    /// The region and cursor half of
+    /// [`shift_event_space`](Self::shift_event_space), for events replaced
+    /// with ones already moved (a crop, `CropClipEdit`). A cursor before the
+    /// window stops at tick 0.
+    pub(crate) fn shift_window(&mut self, delta: i32) {
         let region_start = self.region.start();
         let region_end = self.region.end();
         self.region
             .set_region(Some(region_start + delta), Some(region_end + delta));
-        self.set_cursor_tick(self.cursor_tick() + delta);
-        self.update_delta_ticks();
+        self.set_cursor_tick((self.cursor_tick() + delta).max(0));
     }
 
     /// Shifts the event space (see [`shift_event_space`](Self::shift_event_space))
@@ -189,10 +197,12 @@ impl Clip {
     }
 
     /// Whether the window is a whole number of bars of `meter` from a bar line
-    /// in event space: nothing left for Enter's tempo fit to do.
+    /// in event space, or from where the arranger's bar lines put it
+    /// ([`is_lined_up`](Self::is_lined_up), as a crop leaves a pickup): nothing left for Enter's tempo fit to do.
     pub(crate) fn is_whole_bars(&self, meter: Meter) -> bool {
         let bar = meter.bar_ticks();
-        self.region_length() % bar == 0 && self.region.start() % bar == 0
+        self.region_length() % bar == 0
+            && (self.region.start() % bar == 0 || self.is_lined_up(meter))
     }
 
     /// Discards events before `cutoff_tick` **without** rebasing the survivors —
@@ -489,6 +499,11 @@ mod tests {
         assert!(whole(bar, bar * 3));
         assert!(!whole(bar, bar * 3 + 100), "the length");
         assert!(!whole(100, bar + 100), "the start");
+
+        // A pickup on beat 2, as a crop leaves it: nothing for Enter to fit.
+        let mut pickup = clip_with_region(960, bar + 960);
+        pickup.set_start_tick(bar + 960);
+        assert!(pickup.is_whole_bars(Meter::FOUR_FOUR));
     }
 
     #[test]

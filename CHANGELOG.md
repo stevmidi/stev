@@ -23,6 +23,13 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Changed
+
+- `⌘J` lines a clip's bars up with the arranger's, whether it crops one clip
+  or merges several: a clip on a bar line starts at bar 1 in the clip view, and
+  one starting on beat 4 starts on beat 4. A start set off the grid no longer
+  leaves the bar lines, and `Q`, off the music. Nothing moves in time.
+
 ### Fixed
 
 - `/` while stopped keeps a long held chord. A chord pressed more than four

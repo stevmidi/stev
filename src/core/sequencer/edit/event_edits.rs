@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::core::midi::message::{Controller, parse_resting};
 use crate::models::{
-    clip::{Clip, NoteDrag, NoteNudge, min_max},
+    clip::{Clip, CroppedEvents, NoteDrag, NoteNudge, min_max},
     event::{Event, EventType},
 };
 
@@ -781,32 +781,33 @@ impl ClearControllerSpanEdit {
 // ---------------------------------------------------------------------------
 
 /// The clip view's `⌘+J`, and the arranger's with only one clip to act on: it is
-/// cropped to its window ([`Clip::cropped_events`]). It sounds as it did and stays as it is — its
-/// place, length, swing, mute and event ticks — with what the window hid
-/// gone, so `[`/`]` can't bring it back; `undo()` does. `⌘+J` over a
+/// cropped to its window ([`Clip::cropped_events`]). It sounds as it did and keeps
+/// its id, place, length, swing and mute, with what the window hid gone and
+/// its events, window and cursor moved together so its bar lines are the
+/// arranger's, so `[`/`]` can't bring it back; `undo()` does. `⌘+J` over a
 /// marquee (`PasteClipsEdit::merging`) replaces the clip instead.
 pub(crate) struct CropClipEdit {
     /// The target clip, its selection, and the pre-edit snapshot.
     state: ClipEventsEditState,
-    /// The cropped events, put in by every `edit()`.
-    cropped: Arc<Vec<Event>>,
+    /// The cropped events and how far they moved, put in by every `edit()`.
+    cropped: CroppedEvents,
     /// The selected notes the crop keeps, the selection after it.
     kept_selection: Vec<Uuid>,
 }
 
 impl CropClipEdit {
     /// The crop of `clip_id` on `track_idx`. `None` when that clip isn't
-    /// there, or its window hides nothing.
+    /// there, or its window hides nothing and its bars already line up.
     pub(crate) fn new(sequencer: &Sequencer, track_idx: usize, clip_id: Uuid) -> Option<Self> {
         let clip = sequencer.clip_on(track_idx, clip_id)?;
-        let cropped = clip.cropped_events()?;
+        let cropped = clip.cropped_events(sequencer.meter())?;
         let state = ClipEventsEditState {
             track_idx,
             clip_id,
             selected_event_ids: clip.selected_event_ids(),
             pre_events: None,
         };
-        let kept: HashSet<Uuid> = cropped.iter().map(Event::id).collect();
+        let kept: HashSet<Uuid> = cropped.events.iter().map(Event::id).collect();
         let mut kept_selection = state.selected_event_ids.clone();
         kept_selection.retain(|id| kept.contains(id));
         Some(Self {
@@ -816,21 +817,33 @@ impl CropClipEdit {
         })
     }
 
+    /// Whether the crop drops anything, rather than only moving the clip to
+    /// the arranger's bar lines.
+    pub(crate) fn drops_hidden(&self) -> bool {
+        self.cropped.drops_hidden
+    }
+
     /// Puts the cropped events in; the notes still there stay selected.
     pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        let cropped = Arc::clone(&self.cropped);
+        let cropped = Arc::clone(&self.cropped.events);
+        let shift = self.cropped.shift;
         let selection = self.kept_selection.clone();
         let result = self.state.edit_with(sequencer, |clip| {
             clip.restore_shared_events(cropped);
+            clip.shift_window(shift);
             clip.restore_event_selection(&selection);
             selection
         });
         as_cropped(result)
     }
 
-    /// Restores the clip's events from before.
+    /// Restores the clip's events from before, and its window.
     pub(super) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        as_cropped(self.state.undo(sequencer))
+        let shift = self.cropped.shift;
+        as_cropped(
+            self.state
+                .undo_with(sequencer, |clip| clip.shift_window(-shift)),
+        )
     }
 }
 
@@ -919,11 +932,22 @@ impl ClipEventsEditState {
     /// [`edit_with`](Self::edit_with). The snapshot is shared, not copied:
     /// every `edit()` takes a fresh one first.
     fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        self.undo_with(sequencer, |_| {})
+    }
+
+    /// [`undo`](Self::undo), running `restore_rest` on the clip as part of the
+    /// same edit, for what the edit changed besides its events.
+    fn undo_with(
+        &mut self,
+        sequencer: &mut Sequencer,
+        restore_rest: impl FnOnce(&mut Clip),
+    ) -> EditResult {
         let Some(pre_events) = self.pre_events.take() else {
             return EditResult::NoOp;
         };
         let Some(()) = sequencer.edit_clip_events(self.track_idx, self.clip_id, |clip| {
-            clip.restore_shared_events(pre_events)
+            clip.restore_shared_events(pre_events);
+            restore_rest(clip);
         }) else {
             return EditResult::NoOp;
         };
@@ -1374,6 +1398,34 @@ mod tests {
 
             edit.undo(&mut sequencer);
             assert_eq!(ids(sequencer.selected_clip().unwrap()), before);
+        }
+    }
+
+    /// The crop moves the window and the clip cursor with the notes, and
+    /// undo and redo put all three back; the clip stays put in the
+    /// arrangement.
+    #[test]
+    fn a_crop_moves_the_window_and_cursor_until_undone() {
+        let (mut sequencer, ..) = sequencer_with_two_notes_at(500);
+        let clip = sequencer.selected_clip_mut().unwrap();
+        clip.region_mut().set_region(Some(400), Some(960));
+        clip.set_cursor_tick(450);
+        let state = |sequencer: &Sequencer| {
+            let clip = sequencer.selected_clip().unwrap();
+            (clip.bounds(), clip.cursor_tick(), clip.events()[0].tick())
+        };
+        let before = state(&sequencer);
+
+        let mut edit = crop_of_lead(&sequencer).unwrap();
+        assert!(!edit.drops_hidden());
+        for _ in 0..2 {
+            edit.edit(&mut sequencer);
+            let (bounds, cursor, first_note) = state(&sequencer);
+            assert_eq!(bounds.start_tick, before.0.start_tick);
+            assert_eq!((bounds.region_start, bounds.region_end), (0, 560));
+            assert_eq!((cursor, first_note), (50, 100));
+            edit.undo(&mut sequencer);
+            assert_eq!(state(&sequencer), before);
         }
     }
 }

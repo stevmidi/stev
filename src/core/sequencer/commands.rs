@@ -325,7 +325,8 @@ pub(crate) enum SequencerCommand {
         time_bounds: Option<TimeSelectionRect>,
     },
     /// Crop the lead clip to its window (`CropClipEdit`, undoable), nothing
-    /// recorded when the window hides nothing. Bound to `⌘J` in `Clip`; the
+    /// recorded when the window hides nothing and its bars line up with the
+    /// arranger's. Bound to `⌘J` in `Clip`; the
     /// Arranger's `⌘J` is [`MergeClips`](Self::MergeClips).
     CropClip,
     /// `Delete` in a wheel's lane: clears `controller` over the event-tick

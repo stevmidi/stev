@@ -211,7 +211,7 @@ pub(crate) enum UiEvent {
     /// `⌘J` cropped clip `clip_id` to its window, or an undo or redo of
     /// that; follows its `EventsUpdated`. If that clip is open, the clip
     /// view frames it afresh, as on opening it, so what went leaves no empty
-    /// space behind.
+    /// space behind. Its time selections go: the clip's ticks may have moved.
     ClipCropped {
         /// The cropped clip.
         clip_id: Uuid,
