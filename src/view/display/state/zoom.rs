@@ -9,7 +9,7 @@
 //! same `Z` / `X`, framing the selected notes.
 
 use crate::core::config::{
-    ARRANGER_MIN_PX_PER_BEAT, ARRANGER_ZOOM_OUT_HEADROOM, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
+    ARRANGER_END_ROOM_BARS, ARRANGER_MIN_PX_PER_BEAT, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
     ZOOM_FIT_MARGIN,
 };
 use crate::core::time::{beats_to_ticks, px_per_beat_to_ppt};
@@ -17,7 +17,7 @@ use crate::models::clip::EventSpaceRetime;
 use crate::view::display::kept_clip_views::KeptClipView;
 use crate::view::display::render_state::Framing;
 
-use super::scroll::{arranger_max_scroll_x, clip_scroll_range};
+use super::scroll::clip_scroll_range;
 use super::*;
 
 impl Display {
@@ -63,20 +63,12 @@ impl Display {
 
     /// The arranger's view width at full zoom-out, in ticks: the content
     /// width at the zoom-out floor (`min_arranger_px_per_beat` — the song
-    /// with its headroom, never under the default 32-bar view). The span the
+    /// and `ARRANGER_END_ROOM_BARS` after it, never under the default
+    /// 32-bar view; `arranger_end_tick`). The span the
     /// overview maps (`archive/590-arranger-overview.md`).
     pub(in crate::view::display) fn arranger_zoom_out_view_ticks(&self) -> f32 {
-        self.arranger_zoom_out_view_ticks_for(self.arranger_last_content_tick())
-    }
-
-    /// `arranger_zoom_out_view_ticks` for an already-read last content tick,
-    /// so a caller that needs both scans the clips once.
-    pub(in crate::view::display) fn arranger_zoom_out_view_ticks_for(
-        &self,
-        last_content_tick: i32,
-    ) -> f32 {
         let content_w = self.content_w();
-        let floor = min_arranger_px_per_beat(content_w, last_content_tick);
+        let floor = min_arranger_px_per_beat(content_w, self.arranger_last_content_tick());
         content_w / floor * beats_to_ticks(1.0) as f32
     }
 
@@ -115,6 +107,8 @@ impl Display {
         }
         let old_ppt = px_per_beat_to_ppt(old_px_per_beat);
         let new_ppt = px_per_beat_to_ppt(new_px_per_beat);
+        // Before the scale changes: it holds the view as it is now.
+        let max_scroll_x = self.arranger_scroll_limit(new_ppt);
 
         self.render.arranger_px_per_beat = Some(new_px_per_beat);
         self.render.arranger_follow_suspended = true;
@@ -123,7 +117,6 @@ impl Display {
         // zoom-out jump *in* to a stale pre-`Z` framing — with no way back,
         // since nothing records the manual framing.
         self.render.arranger_zoom_history.clear();
-        let max_scroll_x = self.arranger_scroll_limit(new_ppt);
         self.render.arranger_scroll_x =
             zoomed_scroll_x(self.render.arranger_scroll_x, anchor_tick, old_ppt, new_ppt)
                 .clamp(0.0, max_scroll_x);
@@ -145,13 +138,7 @@ impl Display {
             return;
         };
 
-        let target = fit_framing(
-            start,
-            end,
-            self.content_w(),
-            self.arranger_last_content_tick(),
-            self.arranger_zoom_out_view_ticks(),
-        );
+        let target = fit_framing(start, end, self.content_w());
         let current = self.arranger_framing();
         if target == current {
             return;
@@ -162,9 +149,10 @@ impl Display {
 
     /// `X` — step back to the framing the last `Z` replaced (repeatable, up
     /// to `ZoomHistory::CAPACITY` deep, through consecutive `Z`s; any manual
-    /// zoom in between clears it — see `zoom_arranger_by`). The restored
-    /// scroll is re-clamped, since the arrangement may have shrunk since. A
-    /// no-op outside the arranger and with an empty history.
+    /// zoom in between clears it — see `zoom_arranger_by`). Restored exactly,
+    /// even past the scroll limit when the arrangement has shrunk since: the
+    /// limit never pulls a view back (`arranger_scroll_limit`). A no-op
+    /// outside the arranger and with an empty history.
     pub(in crate::view::display) fn zoom_arranger_back(&mut self) {
         if !self.is_pane_visible(Pane::Arranger) {
             return;
@@ -172,12 +160,7 @@ impl Display {
         let Some(framing) = self.render.arranger_zoom_history.pop() else {
             return;
         };
-        let ppt = px_per_beat_to_ppt(framing.px_per_beat);
-        let max_scroll_x = self.arranger_scroll_limit(ppt);
-        self.apply_arranger_framing(Framing {
-            px_per_beat: framing.px_per_beat,
-            scroll_x: framing.scroll_x.clamp(0.0, max_scroll_x),
-        });
+        self.apply_arranger_framing(framing);
     }
 
     /// What the arranger shows right now, as a restorable framing.
@@ -188,7 +171,7 @@ impl Display {
         }
     }
 
-    /// Shows `framing` (already clamped) and suspends cursor-follow, or the
+    /// Shows `framing` as it is and suspends cursor-follow, or the
     /// next frame's paging would scroll straight back to the cursor.
     fn apply_arranger_framing(&mut self, framing: Framing) {
         self.render.arranger_px_per_beat = Some(framing.px_per_beat);
@@ -579,10 +562,10 @@ fn zoom_to_fit_range(time_selection: Option<TimeSelectionRect>) -> Option<(i32, 
         .map(|rect| (rect.start, rect.end))
 }
 
-/// `Z`'s complete framing of `[start, end)` in a `content_w`-wide arranger
-/// whose material ends at `last_content_tick` (which includes the selection
-/// itself — see `arranger_last_content_tick`): the fitted scale, and the
-/// scroll that centres the range, clamped like every arranger scroll. Only
+/// `Z`'s complete framing of `[start, end)` in a `content_w`-wide arranger:
+/// the fitted scale, and the scroll that centres the range. The scroll limit
+/// doesn't apply: a selection is content, and the margin after a long one can
+/// be wider than the arranger's end room, which would push it off-centre. Only
 /// the *hard* zoom limits apply — the content-relative floor exists to stop
 /// `-`/wheel zooming out into nothing, not to stop `Z` fitting a long
 /// selection in a short project. The view can't scroll before bar 1, so a
@@ -591,19 +574,10 @@ fn zoom_to_fit_range(time_selection: Option<TimeSelectionRect>) -> Option<(i32, 
 /// before bar 1 would centre it, and was tried — but it let every scroll
 /// and zoom park the view in an empty gutter, which wasn't worth it for
 /// that one edge case.
-fn fit_framing(
-    start: i32,
-    end: i32,
-    content_w: f32,
-    last_content_tick: i32,
-    reach_tick: f32,
-) -> Framing {
+fn fit_framing(start: i32, end: i32, content_w: f32) -> Framing {
     let px_per_beat = fit_px_per_beat(end - start, content_w, ARRANGER_MIN_PX_PER_BEAT);
     let ppt = px_per_beat_to_ppt(px_per_beat);
-    let scroll_x = centred_scroll_x(start, end, ppt, content_w).clamp(
-        0.0,
-        arranger_max_scroll_x(last_content_tick, reach_tick, content_w, ppt),
-    );
+    let scroll_x = centred_scroll_x(start, end, ppt, content_w).max(0.0);
     Framing {
         px_per_beat,
         scroll_x,
@@ -629,6 +603,16 @@ fn centred_scroll_x(start: i32, end: i32, ppt: f32, content_w: f32) -> f32 {
     (start + end) as f32 / 2.0 * ppt - content_w / 2.0
 }
 
+/// Where the arranger ends for material ending at `last_tick`:
+/// `ARRANGER_END_ROOM_BARS` later, and never before the default view's end,
+/// so a short or empty project can still show it. The one definition behind
+/// the scroll limit, the zoom-out floor and, through it, the overview's span.
+/// Bars of 4/4 in every meter, like the default view.
+pub(super) fn arranger_end_tick(last_tick: i32) -> i32 {
+    let bars = |bars| Meter::FOUR_FOUR.bars_to_ticks(bars);
+    (last_tick.max(0) + bars(ARRANGER_END_ROOM_BARS)).max(bars(BARS_IN_VIEWPORT))
+}
+
 /// The default arranger view's width in quarter notes: `BARS_IN_VIEWPORT`
 /// bars of 4/4 in every meter. Zoom is pixels per quarter, so a meter change
 /// never refits or rescrolls the view (`archive/270-time-signature.md`).
@@ -643,16 +627,13 @@ fn default_arranger_px_per_beat(content_w: f32) -> f32 {
 }
 
 /// The zoom-out limit for a `content_w`-wide view of an arrangement ending at
-/// `last_content_tick`: the scale that fits the arrangement plus
-/// `ARRANGER_ZOOM_OUT_HEADROOM` across the width — but never tighter than the
-/// default `BARS_IN_VIEWPORT` span (so a short or empty project can still zoom
-/// out to the default) and never below the hard `ARRANGER_MIN_PX_PER_BEAT`.
+/// `last_content_tick`: the scale that fits all of it, to its
+/// `arranger_end_tick`, across the width — but never below the hard
+/// `ARRANGER_MIN_PX_PER_BEAT`.
 /// Capped at `MAX_PX_PER_BEAT` so the range is never inverted.
 fn min_arranger_px_per_beat(content_w: f32, last_content_tick: i32) -> f32 {
-    let content_beats = last_content_tick.max(0) as f32 / beats_to_ticks(1.0) as f32;
-    let default_beats = DEFAULT_VIEW_QUARTERS as f32;
-    let span_beats = (content_beats * ARRANGER_ZOOM_OUT_HEADROOM).max(default_beats);
-    (content_w / span_beats).clamp(ARRANGER_MIN_PX_PER_BEAT, MAX_PX_PER_BEAT)
+    let end_beats = arranger_end_tick(last_content_tick) as f32 / beats_to_ticks(1.0) as f32;
+    (content_w / end_beats).clamp(ARRANGER_MIN_PX_PER_BEAT, MAX_PX_PER_BEAT)
 }
 
 /// `px_per_beat` scaled by `factor`, clamped to `floor ..= MAX_PX_PER_BEAT`
@@ -741,7 +722,7 @@ mod tests {
         zoom_to_fit_range, zoomed_clip_state, zoomed_px_per_beat, zoomed_scroll_x,
     };
     use crate::core::config::{
-        ARRANGER_MIN_PX_PER_BEAT, ARRANGER_ZOOM_OUT_HEADROOM, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
+        ARRANGER_END_ROOM_BARS, ARRANGER_MIN_PX_PER_BEAT, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
         ZOOM_FIT_MARGIN, ZOOM_KEY_STEP,
     };
     use crate::core::input_event::TimeSelectionRect;
@@ -824,12 +805,12 @@ mod tests {
 
     #[test]
     fn floor_fits_the_arrangement_plus_headroom() {
-        // 200 bars of material: 200 * 4 * 1.25 = 1000 beats across the width.
+        // 200 bars of material: 208 bars across the width.
         let content_w = 3000.0;
         let floor = min_arranger_px_per_beat(content_w, Meter::FOUR_FOUR.bars_to_ticks(200));
         assert_eq!(
             floor,
-            content_w / (200.0 * 4.0 * ARRANGER_ZOOM_OUT_HEADROOM)
+            content_w / ((200 + ARRANGER_END_ROOM_BARS) * 4) as f32
         );
     }
 
@@ -1035,18 +1016,16 @@ mod tests {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let expected = content_w * ZOOM_FIT_MARGIN;
         let framed_w = content_w - 2.0 * expected;
-        let clips_end = 16 * bar;
         for (start, end, at_bar_one) in [
             (0, 4 * bar, true),          // at bar 1
             (0, bar, true),              // a single bar at bar 1
             (8 * bar, 12 * bar, false),  // mid-arrangement
             (0, 32 * bar, true),         // longer than the (short) arrangement
-            (20 * bar, 28 * bar, false), // entirely past the last clip
+            (20 * bar, 28 * bar, false), // further along
+            // Its margin is wider than the arranger's end room.
+            (100 * bar, 290 * bar, false),
         ] {
-            // The selection counts toward the content extent, as in
-            // `arranger_last_content_tick`.
-            let last_content_tick = clips_end.max(end);
-            let framing = fit_framing(start, end, content_w, last_content_tick, 0.0);
+            let framing = fit_framing(start, end, content_w);
             let (left, right) = margins(start, end, content_w, framing);
             let width = content_w - left - right;
             assert!(
@@ -1064,23 +1043,6 @@ mod tests {
                     "[{start}, {end}): margins {left} / {right}, expected {expected}"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn the_overviews_reach_never_moves_zs_framing() {
-        // The scroll clamp also reaches the overview's end (`reach_tick`,
-        // `archive/590-arranger-overview.md`). `Z` centres a selection that counts
-        // toward the content extent, so its scroll never needs that reach:
-        // a huge one frames every selection exactly as none does.
-        let content_w = 1700.0;
-        let bar = Meter::FOUR_FOUR.bar_ticks();
-        let clips_end = 16 * bar;
-        for (start, end) in [(0, 4 * bar), (8 * bar, 12 * bar), (20 * bar, 28 * bar)] {
-            let last_content_tick = clips_end.max(end);
-            let without = fit_framing(start, end, content_w, last_content_tick, 0.0);
-            let with = fit_framing(start, end, content_w, last_content_tick, 1e7);
-            assert_eq!(with, without, "[{start}, {end})");
         }
     }
 

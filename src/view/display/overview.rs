@@ -31,14 +31,6 @@ pub(super) fn overview_h(pane: Pane) -> f32 {
     }
 }
 
-/// The view's left tick for a drag that wants it at `start`, held inside the
-/// overview (`0 ..= span_end`), so the box stops at both ends of the strip
-/// rather than running past them. A view wider than the span (zoomed out
-/// past the floor before the content shrank) sits at bar 1.
-pub(super) fn overview_clamped_start(start: f32, view_ticks: f32, span_end: f32) -> f32 {
-    start.min(span_end - view_ticks).max(0.0)
-}
-
 /// The overview's mapping between ticks (fractional, since the view's edges
 /// are) and strip x: `0 ..= span_end` across `left ..= left + width`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +53,11 @@ impl OverviewMap {
         }
     }
 
+    /// The tick at the strip's right edge.
+    pub(super) fn span_end(&self) -> f32 {
+        self.span_end
+    }
+
     /// Strip x of `tick`.
     pub(super) fn x_of(&self, tick: f32) -> f32 {
         self.left + tick / self.span_end * self.width
@@ -80,9 +77,9 @@ impl OverviewMap {
 
     /// The view box's x span for the view `view_start ..= view_end` (ticks),
     /// widened about its centre to `OVERVIEW_MIN_BOX_PX` when narrower, and
-    /// held inside the strip: a wheel can scroll the view past the strip's
-    /// end (its left edge may reach the last content tick), and the box then
-    /// stays at the end. Drawing and the press's hit test both use it.
+    /// held inside the strip: a view held past the strip's end (the content
+    /// under it got shorter, or a drag's preview carried it there) leaves the
+    /// box at the end. Drawing and the press's hit test both use it.
     pub(super) fn view_box(&self, view_start: f32, view_end: f32) -> (f32, f32) {
         let (mut left, mut right) = (self.x_of(view_start), self.x_of(view_end));
         if right - left < OVERVIEW_MIN_BOX_PX {
@@ -250,6 +247,24 @@ pub(super) fn overview_view_start(pointer_tick: f32, grab_frac: f32, view_ticks:
     pointer_tick - grab_frac * view_ticks
 }
 
+/// The view's left tick after a sideways drag of `step` ticks, for a
+/// `view_ticks`-wide view at `view_start` on a strip ending at `span_end`,
+/// before the scroll limit. A step left starts from the strip's end when the
+/// view is held past it: the box is drawn at the end then, and measured from
+/// the view itself the drag would move nothing until it was back on the strip.
+pub(super) fn overview_panned_start(
+    view_start: f32,
+    step: f32,
+    view_ticks: f32,
+    span_end: f32,
+) -> f32 {
+    if step < 0.0 {
+        view_start.min((span_end - view_ticks).max(0.0)) + step
+    } else {
+        view_start + step
+    }
+}
+
 /// An overview drag in progress: `Some` from a press on the strip to the
 /// release. Moves the arranger's view only (`archive/590-arranger-overview.md`).
 /// Holds the (hidden) pointer and runs on raw motion, like the piano roll's
@@ -297,20 +312,23 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_holds_the_view_inside_the_strip() {
-        assert_eq!(overview_clamped_start(-50.0, 100.0, 1000.0), 0.0);
-        assert_eq!(overview_clamped_start(400.0, 100.0, 1000.0), 400.0);
-        assert_eq!(overview_clamped_start(950.0, 100.0, 1000.0), 900.0);
-        assert_eq!(overview_clamped_start(300.0, 2000.0, 1000.0), 0.0);
+    fn a_drag_left_moves_a_view_held_past_the_strips_end_at_once() {
+        // On the strip: just the step, either way.
+        assert_eq!(overview_panned_start(400.0, -50.0, 100.0, 1000.0), 350.0);
+        assert_eq!(overview_panned_start(400.0, 50.0, 100.0, 1000.0), 450.0);
+        // Held far past it: from the strip's end, where the box is drawn.
+        assert_eq!(overview_panned_start(5000.0, -50.0, 100.0, 1000.0), 850.0);
+        // A step right never pulls it back.
+        assert_eq!(overview_panned_start(5000.0, 50.0, 100.0, 1000.0), 5050.0);
+        // A view wider than the strip: from bar 1.
+        assert_eq!(overview_panned_start(300.0, -50.0, 2000.0, 1000.0), -50.0);
     }
 
     #[test]
     fn box_reaches_both_ends_of_the_strip() {
         let map = OverviewMap::new(0.0, 1000.0, 10_000.0);
-        let start = overview_clamped_start(1e9, 2000.0, 10_000.0);
-        assert_eq!(map.view_box(start, start + 2000.0), (800.0, 1000.0));
-        let start = overview_clamped_start(-1e9, 2000.0, 10_000.0);
-        assert_eq!(map.view_box(start, start + 2000.0), (0.0, 200.0));
+        assert_eq!(map.view_box(8000.0, 10_000.0), (800.0, 1000.0));
+        assert_eq!(map.view_box(0.0, 2000.0), (0.0, 200.0));
     }
 
     #[test]

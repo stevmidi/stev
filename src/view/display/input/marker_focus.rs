@@ -406,6 +406,14 @@ fn strip_order(markers: &Markers, map: &TempoMap) -> Vec<(i32, StripFlag)> {
     order
 }
 
+/// The tick of the strip's last flag, a marker's or a section's; 0 with none.
+/// Both lists are in tick order.
+pub(in crate::view::display) fn last_flag_tick(markers: &Markers, map: &TempoMap) -> i32 {
+    let marker = markers.as_slice().last().map_or(0, |marker| marker.tick);
+    let section = map.changes().last().map_or(0, |change| change.tick);
+    marker.max(section)
+}
+
 /// The flag before `flag` in `order` (`before`), or the one after it.
 /// `None` at either end, or when `flag` isn't there.
 fn flag_neighbour(order: &[(i32, StripFlag)], flag: StripFlag, before: bool) -> Option<StripFlag> {
@@ -556,11 +564,12 @@ mod tests {
     use super::StripFlag::{Marker, Section};
     use super::{
         MarkerStripKey, MirrorAnswer, answer_kind, flag_at_or_before, flag_neighbour,
-        follow_marker_selection, follow_section_selection, marker_strip_key, section_drag_is_stale,
-        strip_order,
+        follow_marker_selection, follow_section_selection, last_flag_tick, marker_strip_key,
+        section_drag_is_stale, strip_order,
     };
     use crate::core::input_event::KeyModifiers;
     use crate::core::keymap::Action;
+    use crate::core::time::Meter;
     use crate::models::markers::Markers;
     use crate::models::tempo_map::{TempoChange, TempoMap};
 
@@ -841,5 +850,17 @@ mod tests {
             Some(Marker(1)),
             "a numbered marker selected"
         );
+    }
+
+    #[test]
+    fn the_last_flag_is_the_furthest_of_both_kinds() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let map = TempoMap::new(500_000);
+        assert_eq!(last_flag_tick(&Markers::default(), &map), 0);
+        let markers = Markers::from_placed(&[(2, 90 * bar), (1, 4 * bar)]);
+        assert_eq!(last_flag_tick(&markers, &map), 90 * bar);
+        let map = sections(&[8 * bar, 120 * bar]);
+        assert_eq!(last_flag_tick(&markers, &map), 120 * bar);
+        assert_eq!(last_flag_tick(&Markers::default(), &map), 120 * bar);
     }
 }

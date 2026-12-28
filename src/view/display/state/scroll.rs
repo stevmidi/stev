@@ -10,8 +10,9 @@
 
 use crate::core::time::px_per_beat_to_ppt;
 use crate::models::clip::{opening_span, reach_over};
+use crate::view::display::input::last_flag_tick;
 
-use super::zoom::clip_zoom_state;
+use super::zoom::{arranger_end_tick, clip_zoom_state};
 use super::*;
 
 impl Display {
@@ -128,10 +129,11 @@ impl Display {
     /// Furthest-right tick the arranger holds real material at: the latest clip
     /// end, the last knob move on any track (a ride can run on past the
     /// clips, `archive/730-track-automation.md` decision 9), the cursor, the region
-    /// end, or the time selection's end (a marquee
-    /// dragged past the last clip is still something the user is looking at —
-    /// without it, `Z` on such a selection was clamped off-centre). Drives the
-    /// right-hand scroll clamp and the content-relative zoom-out floor.
+    /// end, the time selection's end (a marquee dragged past the last clip
+    /// is still something the user is looking at), or the last marker or tempo
+    /// section (or a flag placed past the clips couldn't be scrolled back
+    /// to). `arranger_end_tick` takes
+    /// it to the scroll limit, the zoom-out floor and the overview's span.
     pub(in crate::view::display) fn arranger_last_content_tick(&self) -> i32 {
         let (_, region_end) = self.region_bounds_snapshot();
         let last_clip_end = self
@@ -153,11 +155,12 @@ impl Display {
             .max(self.cursor_tick.load(Ordering::Relaxed))
             .max(region_end)
             .max(selection_end)
+            .max(last_flag_tick(&self.markers, &self.tempo_map))
     }
 
     /// The far end of a held drag's preview in the arranger — the clip band
     /// ghost's end, a marker's or section marker's flag — or `None` with none held: counted
-    /// in the scroll clamp, so a drag that auto-scrolls right never meets it
+    /// in the scroll limit, so a drag that auto-scrolls right never meets it
     /// short of where it can land (`archive/720-drag-autoscroll.md` decision 9).
     /// The live drags (a clip edge, the loop band) already count through the
     /// clips and the region.
@@ -280,28 +283,26 @@ impl Display {
         self.render.arranger_scroll_x = scrolled_offset(scroll_x, 0.0, max_scroll_x);
     }
 
-    /// The arranger's scroll clamp at scale `ppt` (`arranger_max_scroll_x`):
-    /// the last content tick, a held drag's preview end
-    /// (`drag_preview_end`) or the end a released one reached
-    /// (`RenderState::arranger_drag_end`), at the left edge, or the
-    /// overview's end at the right edge, whichever is further. The drag
-    /// counts here only: in `arranger_last_content_tick` it would resize the
-    /// overview and the zoom-out floor with every step of the drag.
+    /// How far right the arranger can be scrolled at scale `ppt`: until the
+    /// view's right edge is at the `arranger_end_tick` of the last content or
+    /// of a held drag's preview (`drag_preview_end`). The drag counts here
+    /// only: in `arranger_last_content_tick` it would resize the overview and
+    /// the zoom-out floor with every step.
+    ///
+    /// A view already further right stays allowed (`held_scroll_x`): the
+    /// limit stops the user going further, and never pulls the view back when
+    /// the content under it gets shorter.
     pub(in crate::view::display) fn arranger_scroll_limit(&self, ppt: f32) -> f32 {
-        self.arranger_scroll_limit_reaching(self.render.arranger_drag_end, ppt)
-    }
-
-    /// [`arranger_scroll_limit`](Self::arranger_scroll_limit) with `kept`
-    /// as the released drag's end.
-    fn arranger_scroll_limit_reaching(&self, kept: Option<i32>, ppt: f32) -> f32 {
-        let last_content_tick = self.arranger_last_content_tick();
-        let drag_end = self.drag_preview_end().max(kept).unwrap_or(0);
-        arranger_max_scroll_x(
-            last_content_tick.max(drag_end),
-            self.arranger_zoom_out_view_ticks_for(last_content_tick),
-            self.content_w(),
+        let last_tick = self
+            .arranger_last_content_tick()
+            .max(self.drag_preview_end().unwrap_or(0));
+        let content_w = self.content_w();
+        arranger_max_scroll_x(last_tick, content_w, ppt).max(held_scroll_x(
+            self.render.arranger_scroll_x,
+            px_per_beat_to_ppt(self.arranger_px_per_beat()),
             ppt,
-        )
+            content_w,
+        ))
     }
 
     /// The arranger's view as (fractional) ticks: its left edge and its
@@ -327,11 +328,11 @@ impl Display {
     /// Keeps the arranger view offset in step with the transport cursor: pages
     /// `scroll_x` in steps of two structural grid units (`GridTiers::bar_ticks`
     /// — 2 bars at the default zoom, 2 × 4 bars zoomed far out) whenever the
-    /// cursor moves past a viewport edge, and clamps it into the valid range
-    /// (`0.0 ..= arranger_max_scroll_x`). A trackpad/wheel scroll
+    /// cursor moves past a viewport edge, no further than
+    /// `arranger_scroll_limit`. A trackpad/wheel scroll
     /// (`scroll_arranger_by`) suspends the paging until the cursor next moves,
-    /// so the view can be parked anywhere; the clamp still applies so material
-    /// shrinking (clips deleted, region shortened) can't strand it. A zoom
+    /// so the view can be parked anywhere, and stays there when the material
+    /// under it shrinks (clips deleted, region shortened). A zoom
     /// (`zoom_arranger_by`) suspends the paging the same way. Also latches the
     /// default zoom on the first arranger frame (`latch_arranger_zoom`).
     pub(in crate::view::display) fn sync_arranger_scroll(&mut self) {
@@ -347,28 +348,17 @@ impl Display {
             self.render.arranger_follow_suspended = false;
         }
 
-        let ppt = self.pixels_per_tick();
-        let content_holds_view =
-            self.render.arranger_scroll_x <= self.arranger_scroll_limit_reaching(None, ppt);
-        self.render.arranger_drag_end = kept_drag_end(
-            self.render.arranger_drag_end,
-            self.drag_preview_end(),
-            content_holds_view,
-        );
-        let max_scroll_x = self.arranger_scroll_limit(ppt);
-
-        self.render.arranger_scroll_x = if self.render.arranger_follow_suspended {
-            self.render.arranger_scroll_x.clamp(0.0, max_scroll_x)
-        } else {
-            followed_scroll_x(
+        if !self.render.arranger_follow_suspended {
+            let ppt = self.pixels_per_tick();
+            self.render.arranger_scroll_x = followed_scroll_x(
                 self.render.arranger_scroll_x,
                 cursor_tick as f32,
                 ppt,
                 self.content_w(),
-                (0.0, max_scroll_x),
+                (0.0, self.arranger_scroll_limit(ppt)),
                 2 * self.grid_tiers().bar_ticks,
-            )
-        };
+            );
+        }
     }
 
     /// Sends the marquee to the sequencer when it changed since last sent:
@@ -458,42 +448,23 @@ fn is_drag_own_move(
         && (!track_changed || selected_track == Some(anchor_track))
 }
 
-/// The arranger's kept drag end (`RenderState::arranger_drag_end`) for this
-/// frame: while a drag is held, the furthest its preview `preview` has
-/// reached; once released, kept until the content alone holds the view
-/// (`content_holds_view`: the drop has landed, or the user has scrolled
-/// back), then dropped.
-fn kept_drag_end(kept: Option<i32>, preview: Option<i32>, content_holds_view: bool) -> Option<i32> {
-    match preview {
-        Some(end) => Some(kept.map_or(end, |kept| kept.max(end))),
-        None if content_holds_view => None,
-        None => kept,
-    }
-}
-
 /// The smallest span holding both `a` and `b`, in ticks.
 pub(in crate::view::display) fn span_union(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
     (a.0.min(b.0), a.1.max(b.1))
 }
 
-/// Upper bound for arranger `scroll_x`, in pixels: `last_content_tick` (the
-/// furthest-right of the last clip end, cursor, and region end) placed at the
-/// left content edge, i.e. one viewport of empty space past the arrangement —
-/// or, when further, the view's right edge at `reach_tick`, the end of the
-/// fully zoomed-out view the overview maps (`archive/590-arranger-overview.md`), so
-/// every part of the overview can be scrolled to and zoomed into. Without
-/// it, in a project whose end is near the cursor a zoom toward a later bar
-/// was dragged back to the cursor at each step. `content_w` is the view's
-/// width in pixels.
-pub(super) fn arranger_max_scroll_x(
-    last_content_tick: i32,
-    reach_tick: f32,
-    content_w: f32,
-    ppt: f32,
-) -> f32 {
-    (last_content_tick.max(0) as f32 * ppt)
-        .max(reach_tick * ppt - content_w)
-        .max(0.0)
+/// Upper bound for arranger `scroll_x`, in pixels: a `content_w`-wide view's
+/// right edge at the `arranger_end_tick` of material ending at `last_tick`.
+fn arranger_max_scroll_x(last_tick: i32, content_w: f32, ppt: f32) -> f32 {
+    (arranger_end_tick(last_tick) as f32 * ppt - content_w).max(0.0)
+}
+
+/// The scroll that keeps the right edge of a view at `scroll_x` and `old_ppt`
+/// where it is at `new_ppt`. Exactly `scroll_x` when the scale is unchanged,
+/// so using it as a limit every frame never creeps.
+fn held_scroll_x(scroll_x: f32, old_ppt: f32, new_ppt: f32, content_w: f32) -> f32 {
+    let ratio = new_ppt / old_ppt;
+    scroll_x * ratio + content_w * (ratio - 1.0)
 }
 
 /// Pure core of a trackpad/wheel scroll gesture on either axis: apply
@@ -561,8 +532,8 @@ fn followed_scroll_x(
 #[cfg(test)]
 mod tests {
     use super::{
-        arranger_max_scroll_x, clip_scroll_range, followed_scroll_x, is_drag_own_move,
-        kept_drag_end, rescaled_clip_scroll_x, scrolled_offset, span_union,
+        arranger_max_scroll_x, clip_scroll_range, followed_scroll_x, held_scroll_x,
+        is_drag_own_move, rescaled_clip_scroll_x, scrolled_offset, span_union,
     };
     use crate::core::time::Meter;
     use crate::view::display::state::zoom::zoomed_scroll_x;
@@ -603,18 +574,39 @@ mod tests {
     }
 
     #[test]
-    fn max_scroll_x_picks_largest_tick_and_never_negative() {
-        assert_eq!(arranger_max_scroll_x(400, 0.0, 100.0, 2.0), 800.0);
-        assert_eq!(arranger_max_scroll_x(-100, 0.0, 100.0, 2.0), 0.0);
+    fn the_scroll_ends_a_fixed_room_past_the_content() {
+        // However long the song and whatever the zoom, the view's right edge
+        // stops the same 8 bars after the end.
+        let content_w = 1000.0;
+        for bars in [40, 68, 200] {
+            let end = Meter::FOUR_FOUR.bars_to_ticks(bars);
+            for ppt in [0.01, 0.05, 1.0] {
+                let right_edge = (arranger_max_scroll_x(end, content_w, ppt) + content_w) / ppt;
+                let bars_past = (right_edge - end as f32) / Meter::FOUR_FOUR.bar_ticks() as f32;
+                assert!((bars_past - 8.0).abs() < 1e-2, "{bars} bars: {bars_past}");
+            }
+        }
     }
 
     #[test]
-    fn max_scroll_x_reaches_the_overviews_end() {
-        // Content ends at tick 400, the overview at 4000: zoomed in to a
-        // 100px view at 2px a tick (50 ticks), the view can reach 3950.
-        assert_eq!(arranger_max_scroll_x(400, 4000.0, 100.0, 2.0), 7900.0);
-        // Zoomed out so the whole overview fits, the content rule wins.
-        assert_eq!(arranger_max_scroll_x(400, 4000.0, 10_000.0, 2.0), 800.0);
+    fn a_short_project_scrolls_to_the_default_views_end() {
+        let default_end = Meter::FOUR_FOUR.bars_to_ticks(32) as f32;
+        assert_eq!(
+            arranger_max_scroll_x(0, 1000.0, 0.5),
+            default_end * 0.5 - 1000.0
+        );
+        // The whole of it on screen: nothing to scroll.
+        assert_eq!(arranger_max_scroll_x(0, 1000.0, 0.001), 0.0);
+    }
+
+    #[test]
+    fn a_view_past_the_end_is_held_where_it_is() {
+        // Same scale: exactly the scroll it has, frame after frame.
+        assert_eq!(held_scroll_x(123_456.78, 0.013, 0.013, 1274.3), 123_456.78);
+        // Zoomed out: the right edge stays on its tick.
+        let (scroll_x, content_w) = (9_000.0, 1000.0);
+        let held = held_scroll_x(scroll_x, 0.5, 0.25, content_w);
+        assert_eq!((held + content_w) / 0.25, (scroll_x + content_w) / 0.5);
     }
 
     #[test]
@@ -711,18 +703,5 @@ mod tests {
         assert_eq!(span_union((960, 3840), (0, 1920)), (0, 3840));
         assert_eq!(span_union((960, 3840), (1920, 7680)), (960, 7680));
         assert_eq!(span_union((960, 3840), (1920, 2880)), (960, 3840));
-    }
-
-    #[test]
-    fn a_drag_end_is_kept_past_the_release_until_the_content_holds_the_view() {
-        // Held: the furthest the preview has reached, never less.
-        assert_eq!(kept_drag_end(None, Some(7680), false), Some(7680));
-        assert_eq!(kept_drag_end(Some(9600), Some(7680), true), Some(9600));
-        assert_eq!(kept_drag_end(Some(7680), Some(9600), true), Some(9600));
-        // Released past the content: kept, so the clamp doesn't pull back.
-        assert_eq!(kept_drag_end(Some(9600), None, false), Some(9600));
-        // The drop landed, or the user scrolled back inside: dropped.
-        assert_eq!(kept_drag_end(Some(9600), None, true), None);
-        assert_eq!(kept_drag_end(None, None, true), None);
     }
 }

@@ -41,6 +41,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
   place you point at is always on screen. A clip you haven't zoomed stays put.
 - `X` in the clip view goes back to the whole clip when there is no `Z` to step
   back from.
+- The arranger stops scrolling 8 bars after the end of the song, and the
+  overview ends there too. You could scroll until the whole view was empty, and
+  the overview's empty part grew with the song. Put the cursor in those 8 bars,
+  or drag a clip or a marker there, and the arranger goes on from it. The view is never
+  pulled back by itself, even when you delete the last clip.
 - `⌘J` lines a clip's bars up with the arranger's, whether it crops one clip
   or merges several: a clip on a bar line starts at bar 1 in the clip view, and
   one starting on beat 4 starts on beat 4. A start set off the grid no longer

@@ -2,6 +2,8 @@
 
 **Status: drafted and agreed 2026-11-25, built the same day, the open questions left to hand-testing. Issue: #48.** A thin strip at the top of the arranger shows the whole arrangement in miniature, with a box around the part on screen. Drag the box sideways to scroll and up or down to zoom; click elsewhere on the strip to jump the view there. It moves the view only, never the cursor. Today the arranger is navigated by the wheel, the zoom keys and cursor-follow paging, which gets tedious once an arrangement runs past five minutes, and the performance lane (`110`, `520`) makes long arrangements quick to produce. The interaction is Ableton's overview (also in Cubase and Bitwig, and in code editors' minimaps). Only its behaviour is taken; it is drawn in Stev's own theme.
 
+*Changed 2026-12-28:* the strip and the arranger's scroll now both end 8 bars after the last content (`ARRANGER_END_ROOM_BARS`), in place of the 1.25 headroom and of a scroll that could run past the strip's end; `030` § Arranger Navigation.
+
 ## Background
 
 - **The arranger's view state** is two numbers: `RenderState::arranger_scroll_x` and `arranger_px_per_beat` (`030` § Arranger Navigation). The scroll is clamped to `0 ..= arranger_last_content_tick() × ppt` (the latest clip end, the cursor, the region end or the marquee's end). Zoom goes through `zoom_arranger_by(factor, pointer_x)`, which keeps an anchor tick on its pixel, applies the content-relative zoom-out floor, clears the `Z` history and suspends cursor-follow. A scroll suspends follow too, and the next cursor *change* re-latches it and pages the view back to the cursor.

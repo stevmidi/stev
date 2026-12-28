@@ -54,14 +54,15 @@ pub const HELD_NOTE_SPREAD_TICKS: i32 = PPQN;
 pub const BARS_IN_VIEWPORT: i32 = 32;
 /// Hard floor on the arranger scale, in pixels per beat — ≈ 160 bars across a
 /// 1300px content width. The zoom-out limit is normally content-relative
-/// (whole arrangement + [`ARRANGER_ZOOM_OUT_HEADROOM`], never less than the
+/// (whole arrangement + [`ARRANGER_END_ROOM_BARS`], never less than the
 /// default `BARS_IN_VIEWPORT`); this only binds for very long arrangements,
 /// and keeps the grid from ever facing absurd scales.
 pub const ARRANGER_MIN_PX_PER_BEAT: f32 = 2.0;
-/// How far past the arrangement's end a full zoom-out reaches, as a factor of
-/// its length: 1.25 leaves a quarter of empty timeline after the last
-/// material — room to see where the song ends without drowning it in nothing.
-pub const ARRANGER_ZOOM_OUT_HEADROOM: f32 = 1.25;
+/// Empty timeline the arranger shows after the last material, in bars of 4/4
+/// (in every meter, like the default view): where its scroll, a full zoom-out
+/// and the overview strip all end. A fixed length, so the empty part doesn't
+/// grow with the song. See `030-ui-design.md` § Arranger Navigation.
+pub const ARRANGER_END_ROOM_BARS: i32 = 8;
 /// Most zoomed-in horizontal scale, in pixels per beat, in the arranger and
 /// the clip views alike: four pixels per tick (`PPQN` = 960). Set by `Z`: a
 /// one-beat selection must still fill the width (less `ZOOM_FIT_MARGIN` a

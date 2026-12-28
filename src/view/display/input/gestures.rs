@@ -10,7 +10,7 @@ use egui::Pos2;
 use crate::core::audio::mix::{db_from_fader_pos, fader_pos_from_db};
 use crate::models::clip::{ClipEdge, NoteBounds, NoteDrag};
 use crate::view::display::overview::{
-    OverviewDrag, overview_clamped_start, overview_grab_frac, overview_view_start,
+    OverviewDrag, overview_grab_frac, overview_panned_start, overview_view_start,
     overview_zoom_factor,
 };
 use crate::view::display::pointer_state::AxisFilter;
@@ -743,7 +743,7 @@ impl Display {
         self.gesture.overview_hover = false;
         if !in_box {
             let start = overview_view_start(map.tick_at(x), grab_frac, view.1 - view.0);
-            self.scroll_overview_view_to(start);
+            self.scroll_arranger_to_tick(start);
         }
         let (view_start, view_end) = self.arranger_view_ticks();
         self.gesture.overview_drag = Some(OverviewDrag {
@@ -758,7 +758,8 @@ impl Display {
     /// edge), one axis at a time (`AxisFilter::one_axis`): `dy` zooms (down
     /// in, up out) about the drag's fixed anchor tick, `dx` moves the view
     /// by the ticks those strip pixels cover, from the view as it is now, so
-    /// turning around at bar 1 or the song's end acts at once. A pan carries
+    /// turning around at bar 1 or the song's end acts at once, also with the
+    /// view held past the end (`overview_panned_start`). A pan carries
     /// the anchor by what the view actually moved.
     pub(super) fn extend_overview_drag(&mut self, dx: f32, dy: f32) {
         let Some(mut drag) = self.gesture.overview_drag else {
@@ -767,14 +768,16 @@ impl Display {
         let (dx, dy) = drag.axes.filter(dx, dy);
         if dy != 0.0 {
             self.zoom_arranger_about(overview_zoom_factor(dy), drag.anchor_tick);
-            // A zoom out near the strip's end would carry the view past it.
-            let (view_start, _) = self.arranger_view_ticks();
-            self.scroll_overview_view_to(view_start);
         }
         if dx != 0.0 {
-            let (before, _) = self.arranger_view_ticks();
-            let step = self.overview_map().ticks_for_px(dx);
-            self.scroll_overview_view_to(before + step);
+            let (before, view_end) = self.arranger_view_ticks();
+            let map = self.overview_map();
+            self.scroll_arranger_to_tick(overview_panned_start(
+                before,
+                map.ticks_for_px(dx),
+                view_end - before,
+                map.span_end(),
+            ));
             drag.anchor_tick += self.arranger_view_ticks().0 - before;
         }
         self.gesture.overview_drag = Some(drag);
@@ -794,19 +797,6 @@ impl Display {
             .x_of(drag.anchor_tick)
             .clamp(self.content_origin_x(), self.content_right_x());
         self.gesture.pointer_release_at = Some(Pos2::new(x, drag.press_y));
-    }
-
-    /// Scrolls the arranger so its view starts at `start`, held inside the
-    /// overview's span (`overview_clamped_start`), so the box stops at both
-    /// ends of the strip.
-    fn scroll_overview_view_to(&mut self, start: f32) {
-        let (view_start, view_end) = self.arranger_view_ticks();
-        let span_end = self.arranger_zoom_out_view_ticks();
-        self.scroll_arranger_to_tick(overview_clamped_start(
-            start,
-            view_end - view_start,
-            span_end,
-        ));
     }
 
     /// Updates whether the pointer is over the overview's content, for the

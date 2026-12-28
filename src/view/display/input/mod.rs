@@ -35,6 +35,7 @@ mod wheel_lane;
 
 pub(super) use automation_lane::AutomationMark;
 pub(super) use edge_scroll::EdgeArming;
+pub(super) use marker_focus::last_flag_tick;
 pub(super) use midi_drag::DragPointer;
 
 use self::gestures::past_drag_threshold;
