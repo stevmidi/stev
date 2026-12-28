@@ -25,6 +25,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- A clip keeps its zoom and vertical scroll while Stev is running: look at
+  another clip, or hide the clip view, and it comes back as you left it. A
+  zoomed-in clip opens centred on the cursor. Back from a stopped `/`, the clip
+  is exactly where you left it.
+- `X` in the clip view goes back to the whole clip when there is no `Z` to step
+  back from.
 - `⌘J` lines a clip's bars up with the arranger's, whether it crops one clip
   or merges several: a clip on a bar line starts at bar 1 in the clip view, and
   one starting on beat 4 starts on beat 4. A start set off the grid no longer

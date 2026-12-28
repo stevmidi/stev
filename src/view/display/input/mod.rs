@@ -994,6 +994,7 @@ impl Display {
                 && self.view_state() == ViewState::Arranger
                 && self.render.clip_panel.visible =>
             {
+                self.leave_clip_framing();
                 self.render.clip_panel.visible = false;
                 true
             }

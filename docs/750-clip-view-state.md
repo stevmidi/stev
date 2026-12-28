@@ -1,6 +1,6 @@
 # The Clip View Keeps Its View and Follows the Cursor
 
-**Status: agreed 2026-12-28. Nothing built yet.** A clip's zoom and vertical scroll are remembered while Stev runs, so leaving a clip and coming back shows it as it was left. Where it is scrolled to in time isn't remembered: the arranger cursor decides that. A zoomed-in clip opens centred on the cursor, and moving the cursor in the arranger centres the clip view on it. Two phases.
+**Status: agreed 2026-12-28. Phase 1 built and hand-tested 2026-12-28; phase 2 not built. Issue: #69.** A clip's zoom and vertical scroll are remembered while Stev runs, so leaving a clip and coming back shows it as it was left. Where it is scrolled to in time isn't remembered: the arranger cursor decides that. A zoomed-in clip opens centred on the cursor, and moving the cursor in the arranger centres the clip view on it. Two phases.
 
 ## Background
 
@@ -20,7 +20,7 @@ The clip view doesn't follow the cursor either. An arranger cursor move already 
 ### What is kept (phase 1)
 
 1. **Three values per clip:** the horizontal zoom, the row height (the octave-legend drag) and the vertical centre. Each is kept only if the user changed it, so an untouched clip still opens at home and a clip zoomed only in time still gets its rows fitted.
-2. **Not the horizontal scroll.** The cursor decides it (decisions 6 and 9). Keeping it as well would give two answers to where a clip opens.
+2. **Not the horizontal scroll.** The cursor decides it (decisions 6 and 9), except across a take session (decision 15). Keeping it as well would give two answers to where a clip opens.
 3. **For the session, not in the project file.** Kept in the view by clip id, and dropped when a project is loaded or a new one started. Density, triplets and snap aren't saved either (`710` decisions 7, 10 and 14); saving view state is a wider topic. `PROJECT_FORMAT` doesn't change.
 4. **It belongs to the clip, not to its copies.** A duplicate, a paste and the right half of a split have new ids and open at home. A clip that goes and comes back by undo keeps its view.
 5. **What drops it:** a crop (`⌘J`, its undo and redo), which frames the clip afresh as it does today, whether or not the clip is open. A capture insert that lands out of view fits the rows again as today, and that drops the kept row height and vertical centre. A retime (`Enter`, `⌥=`/`⌥-`, undo and redo) of a clip that isn't open maps its kept zoom, as `follow_clip_retime` does for the open one.
@@ -30,6 +30,8 @@ The clip view doesn't follow the cursor either. An arranger cursor move already 
 6. **A clip with a kept zoom opens centred on its clip cursor**, held within the clip view's scroll range. When the lead clip changes, that cursor has just been set from the arranger's. When the clip view is hidden and shown, it is where the user left it, so the view comes back to where they were working. A clip with no kept zoom opens at home, as today.
 7. **Never on an empty screen.** If none of the notes in the clip's window would be in view vertically (they were transposed from the arranger, say), the rows and the vertical centre open at home instead. Decided from what would be on screen, as `reframe_after_capture` does. A clip with no notes keeps its view.
 8. **`X` goes home when there is no `Z` to step back from.** Reopening a clip is how the view is reset today, and this design takes that away. Vertical scroll has no other way back, and a stray two-finger scroll would stay with the clip for the session. In the clip view, `X` with an empty history frames the clip as on its first opening, zoom, rows and scroll together, and drops what was kept. With a `Z` to step back from it does what it does now, and a second press goes home. The arranger's `X` is unchanged.
+
+15. **A take session puts the clip's view back exactly as it was** (added 2026-12-28 from hand-testing). The stopped `/` in a clip shows the take in its place, and `Enter` or `Esc` returns to the clip. That is a detour, not a move to another place, so everything comes back, the horizontal scroll included. Centring on the cursor there moved the view for no reason the user could see. The take itself opens at home, as it is other music at other ticks. Two things still differ: an insert that lands out of view vertically fits the rows, as today, and a session opened while the clip view was hidden has no view to put back.
 
 ### Following the cursor (phase 2)
 
@@ -66,7 +68,7 @@ The clip view doesn't follow the cursor either. An arranger cursor move already 
 
 - A map from clip id to the three `Option`s in the view (`RenderState`), written from `clip_px_per_beat`, `clip_row_h` and `clip_centre_row` just before they are reset. The render state has to know which clip those fields belong to: `lead_clip_time` outlives `ClipExited`, so a lead change while the clip view is hidden would otherwise overwrite a kept view with the reset values.
 - `show_lead_clip` frames the clip at home first, since the home span and reach are needed either way, then applies what was kept: the zoom through `clip_zoom_state`, which holds it to the clip as it is now, and the scroll through `clip_scroll_bounds`.
-- A take session (`020` § Views) shows a take of its own: nothing is kept for it, and the clip it opened from comes back by decision 6.
+- A take session (`020` § Views) shows a take of its own: nothing is kept for it. The view's whole framing is set aside when the session opens (`ClipFraming`) and put back when it ends on the same clip (decision 15).
 - `zoom_clip_back` goes home on an empty history.
 - Tests: the pure parts in `mod tests` (the centred and clamped scroll, whether any note is in view, what is kept from which fields), and the case above, a lead change while hidden.
 
@@ -75,6 +77,10 @@ The clip view doesn't follow the cursor either. An arranger cursor move already 
 - The sequencer tells the view, with a `UiEvent` sent after the clip cursor has been set, from the workflows that are the user's cursor moves: `TransportCommand::MoveCursor`, `set_cursor_workflow` and the band press (`SequencerCommand::SelectClipSpan`; sent by the command, not by `select_clip_span_workflow`, which clip moves and imports run too). Watching the cursor's atomic from the view, as `sync_arranger_scroll` does, can't tell a user's move from an undo's, misses a click on the same spot, and can read the clip cursor a frame early.
 - The view centres through the same helper as decision 6.
 - Tests: which commands send the event (an undo that moves the cursor doesn't), and decision 10 on the pure helper.
+
+### Changes while building
+
+- **The bookkeeping is a type of its own** (`kept_clip_views.rs`, `KeptClipViews`): the kept views and which clip the fields on screen belong to. A clip owns them only while the clip view shows it. Hidden, or with a take on screen, nothing owns them, so nothing is kept from them and what was kept waits. `Shift+Tab` from the arranger hides the panel without a `ClipExited`, so it keeps the view itself.
 
 ### Docs the build owes
 

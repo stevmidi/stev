@@ -3,6 +3,8 @@
 //! [`ClipShape`] /
 //! [`EventShape`].
 
+use crate::view::display::kept_clip_views::KeptClipView;
+
 use super::*;
 
 impl Display {
@@ -65,8 +67,16 @@ impl Display {
 
     /// Makes `clip_view` the lead clip the clip view shows (`ClipEntered`,
     /// `LeadClipChanged`): its timing, its event shapes (none with no clip —
-    /// the pane then reads "No clip at the cursor") and its home framing.
+    /// the pane then reads "No clip at the cursor") and its framing: home,
+    /// then what was kept of its view when it was last left
+    /// (`750-clip-view-state.md`). With the clip view hidden, or for a take
+    /// session's take, home alone: what is kept waits until the clip shows.
     pub(super) fn show_lead_clip(&mut self, clip_view: Option<ClipView>) {
+        self.leave_clip_framing();
+        let framed_clip = clip_view
+            .as_ref()
+            .map(|clip_view| clip_view.clip_id)
+            .filter(|_| self.is_pane_visible(Pane::Clip) && self.take_session.is_none());
         self.lead_clip_time = clip_view.as_ref().map(ClipTimeAtomics::of);
         match clip_view {
             Some(clip_view) => self.set_lead_clip_shapes(
@@ -76,13 +86,27 @@ impl Display {
             ),
             None => self.clear_lead_clip_shapes(),
         }
-        // Each clip starts at its home framing.
         self.frame_clip_afresh();
+        let kept = self.render.kept_clip_views.open(framed_clip);
+        if framed_clip.is_some() {
+            self.in_pane(Pane::Clip, |d| d.apply_kept_clip_view(kept));
+        }
+    }
+
+    /// Keeps the open clip's zoom, row height and vertical scroll before the
+    /// clip view shows something else or hides.
+    pub(in crate::view::display) fn leave_clip_framing(&mut self) {
+        self.render.kept_clip_views.leave(KeptClipView {
+            px_per_beat: self.render.clip_px_per_beat,
+            row_h: self.render.clip_row_h,
+            centre_row: self.render.clip_centre_row,
+        });
     }
 
     /// Puts the clip view at the home framing of the lead clip as it is now,
-    /// dropping the user's zoom and scroll: on opening a clip and after a
-    /// crop (`UiEvent::ClipCropped`). The event shapes must already be
+    /// dropping the user's zoom and scroll: on opening a clip, after a crop
+    /// (`UiEvent::ClipCropped`) and on `X` with no `Z` to step back from
+    /// (`zoom_clip_back`). The event shapes must already be
     /// rebuilt.
     pub(super) fn frame_clip_afresh(&mut self) {
         self.reset_clip_zoom();

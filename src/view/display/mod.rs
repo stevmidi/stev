@@ -79,6 +79,7 @@ mod grid;
 mod input;
 mod instrument;
 mod instrument_restore;
+mod kept_clip_views;
 mod knob_panel;
 mod knob_params;
 mod modal_focus;
@@ -116,7 +117,7 @@ use self::pane::{
 };
 use self::project_dialog::{DialogButton, ProjectDialog};
 use self::project_state::ProjectViewState;
-use self::render_state::RenderState;
+use self::render_state::{ClipFraming, RenderState};
 use self::rendering::{ARRANGER_LANE_SEAM_W, ARRANGER_MIN_LANE_H};
 use self::settings::SettingsModal;
 use self::settings::midi_tab::MidiTab;
@@ -206,6 +207,10 @@ struct TakeSessionView {
     room: Option<i32>,
     /// Whether the clip panel showed before the session opened it.
     panel_was_visible: bool,
+    /// The clip the view was on and how it stood, put back exactly when the
+    /// session ends on that clip (`750-clip-view-state.md` decision 15).
+    /// `None` if the panel was hidden.
+    framing_before: Option<(Uuid, ClipFraming)>,
 }
 
 /// The `eframe::App` — the whole render side. See the module docs.

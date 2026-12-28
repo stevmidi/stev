@@ -79,6 +79,7 @@ impl Display {
                 UiEvent::ClipCropped { clip_id } => {
                     // The crop may have moved the clip's ticks under them.
                     self.clear_clip_time_spans();
+                    self.render.kept_clip_views.forget(clip_id);
                     if self.is_open_clip(clip_id) {
                         self.frame_clip_afresh();
                     }
@@ -97,28 +98,46 @@ impl Display {
                     start_tick,
                     room,
                 } => {
+                    // Kept as any clip's left view is, too, in case the
+                    // session ends on another clip.
+                    let open_clip = self.render.kept_clip_views.open_clip();
+                    self.leave_clip_framing();
+                    let framing_before =
+                        open_clip.map(|clip_id| (clip_id, self.render.take_clip_framing()));
                     self.take_session = Some(TakeSessionView {
                         start_tick,
                         room,
                         panel_was_visible: self.render.clip_panel.visible,
+                        framing_before,
                     });
                     self.render.clip_panel.visible = true;
                     self.show_lead_clip(clip_view);
                     self.clear_gestures();
                 }
                 UiEvent::TakeFramingEnded { clip_view } => {
-                    let panel_was_visible = self
-                        .take_session
-                        .take()
-                        .is_none_or(|session| session.panel_was_visible);
+                    let (panel_was_visible, framing_before) =
+                        self.take_session.take().map_or((true, None), |session| {
+                            (session.panel_was_visible, session.framing_before)
+                        });
                     // Shown while the lead clip is framed, which measures
                     // the pane, then as it was before the session.
                     self.render.clip_panel.visible = true;
                     self.show_lead_clip(clip_view);
+                    // The take was a detour from this clip: its view comes
+                    // back as it was, the horizontal scroll included.
+                    if let Some((clip_id, framing)) = framing_before
+                        && self.is_open_clip(clip_id)
+                    {
+                        self.render.restore_clip_framing(framing);
+                    }
+                    if !panel_was_visible {
+                        self.leave_clip_framing();
+                    }
                     self.render.clip_panel.visible = panel_was_visible;
                     self.clear_gestures();
                 }
                 UiEvent::ClipExited => {
+                    self.leave_clip_framing();
                     // Leaving the clip view hides the panel.
                     self.render.clip_panel.visible = false;
                     self.clear_lead_clip_shapes();
@@ -223,6 +242,7 @@ impl Display {
                     self.render.clip_scroll_x = 0.;
                     self.rearm_arranger_follow();
                     self.reset_clip_zoom();
+                    self.render.kept_clip_views.clear();
                     self.lead_clip_time = None;
                     self.clear_gestures();
                     for clip in clips {

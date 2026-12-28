@@ -264,6 +264,15 @@ impl NoteAreaGeom {
         top >= self.scroll_y - 0.5 && bottom <= self.scroll_y + self.h + 0.5
     }
 
+    /// Whether any of `pitches` has its row at least partly in view, or
+    /// there are none to show.
+    fn shows_any_of(&self, pitches: &[u8]) -> bool {
+        pitches.is_empty()
+            || pitches
+                .iter()
+                .any(|pitch| (self.note_lo..=self.note_hi).contains(pitch))
+    }
+
     /// The note area's top and bottom screen y: the band whose edges the
     /// drag auto-scroll watches (`input/edge_scroll.rs`).
     pub(super) fn y_span(&self) -> (f32, f32) {
@@ -315,13 +324,27 @@ impl Display {
     /// don't shrink the rows. Of all its notes when none does. The window is
     /// read live: a clip just opened has no frame snapshot of its own yet.
     fn current_home_notes(&self) -> (u8, u8) {
-        home_note_range(notes_in_window(
+        home_note_range(self.current_window_notes())
+    }
+
+    /// The pitches of the open clip's notes that sound in its window, or of
+    /// all of them when none does (`notes_in_window`).
+    fn current_window_notes(&self) -> Vec<u8> {
+        notes_in_window(
             self.region_bounds_snapshot(),
             self.render
                 .event_shapes
                 .iter()
                 .map(|s| (s.start_tick(), s.end_tick(), s.note_number())),
-        ))
+        )
+    }
+
+    /// Whether any of the notes the clip is framed on has its row in view,
+    /// or there are none: a kept vertical scroll never opens a clip on an
+    /// empty screen (`750-clip-view-state.md` decision 7).
+    pub(in crate::view::display) fn shows_any_home_note(&self) -> bool {
+        self.note_area_geom()
+            .shows_any_of(&self.current_window_notes())
     }
 
     /// Saves the open clip's note range as the vertical home framing and
@@ -554,6 +577,16 @@ mod tests {
         assert_eq!(geom.row_h, KEY_ROW_H);
         assert!(geom.note_lo < 60 && geom.note_hi > 71);
         assert!(((geom.note_lo + geom.note_hi) as i32 - (60 + 71)).abs() <= 1);
+    }
+
+    #[test]
+    fn a_view_scrolled_off_every_note_shows_none_of_them() {
+        // An octave tall, centred on C4's octave.
+        let centre = Some(centre_row_of((60, 71)));
+        let geom = NoteAreaGeom::framed(0.0, 12.0 * KEY_ROW_H, (60, 71), centre, None);
+        assert!(geom.shows_any_of(&[20, 64]));
+        assert!(!geom.shows_any_of(&[20, 100]));
+        assert!(geom.shows_any_of(&[]), "no notes: nothing to miss");
     }
 
     #[test]

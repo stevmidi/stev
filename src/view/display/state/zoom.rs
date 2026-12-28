@@ -14,6 +14,7 @@ use crate::core::config::{
 };
 use crate::core::time::{beats_to_ticks, px_per_beat_to_ppt};
 use crate::models::clip::EventSpaceRetime;
+use crate::view::display::kept_clip_views::KeptClipView;
 use crate::view::display::render_state::Framing;
 
 use super::scroll::{arranger_max_scroll_x, clip_scroll_range};
@@ -293,7 +294,8 @@ impl Display {
     /// Back home, with the frozen home framing and the `Z` history dropped: on
     /// every clip entry and exit, lead-clip change, crop and project load (home
     /// is the piano roll's starting framing, not a preference, and another
-    /// clip's framings mean nothing here). The caller frames the new clip
+    /// clip's framings mean nothing here). What the user set is kept first
+    /// where it should be (`leave_clip_framing`). The caller frames the new clip
     /// (`frame_clip_home`) where a clip view is showing.
     pub(in crate::view::display) fn reset_clip_zoom(&mut self) {
         self.render.clip_px_per_beat = None;
@@ -344,15 +346,52 @@ impl Display {
 
     /// Clip-view `X` — step back to the framing the last `Z` replaced, like
     /// `zoom_arranger_back`. The restored framing is re-clamped to the clip
-    /// as it is now (`apply_clip_framing`). A no-op outside `Clip`
-    /// and with an empty history.
+    /// as it is now (`apply_clip_framing`). With an empty history it goes
+    /// home, zoom, rows and scroll together: a clip keeps its view when it is
+    /// left, so reopening one doesn't reset it (`750-clip-view-state.md`
+    /// decision 8). A no-op outside `Clip`.
     pub(in crate::view::display) fn zoom_clip_back(&mut self) {
         if !self.is_pane_visible(Pane::Clip) {
             return;
         }
-        if let Some(framing) = self.render.clip_zoom_history.pop() {
-            self.apply_clip_framing(framing);
+        match self.render.clip_zoom_history.pop() {
+            Some(framing) => self.apply_clip_framing(framing),
+            None => self.frame_clip_afresh(),
         }
+    }
+
+    /// Puts back what was kept of the clip just framed at home
+    /// (`show_lead_clip`): the rows, unless they would show none of its
+    /// notes, and the zoom, centred on the clip's cursor. The zoom is judged
+    /// against the clip as it is now (`clip_zoom_state`).
+    pub(in crate::view::display) fn apply_kept_clip_view(&mut self, kept: KeptClipView) {
+        self.render.clip_row_h = kept.row_h;
+        self.render.clip_centre_row = kept.centre_row;
+        if !self.shows_any_home_note() {
+            self.render.clip_row_h = None;
+            self.render.clip_centre_row = None;
+        }
+
+        let home = self.clip_home_px_per_beat();
+        let whole = self.clip_whole_px_per_beat();
+        self.render.clip_px_per_beat = kept
+            .px_per_beat
+            .and_then(|px_per_beat| clip_zoom_state(px_per_beat, whole, home));
+        if self.render.clip_px_per_beat.is_some() {
+            self.centre_clip_on_cursor();
+        }
+    }
+
+    /// Scrolls the clip view so the clip's cursor is in the middle, held
+    /// within the scroll range.
+    fn centre_clip_on_cursor(&mut self) {
+        let cursor_tick = self.cursor_tick_atomic().load(Ordering::Relaxed);
+        let ppt = px_per_beat_to_ppt(self.clip_px_per_beat());
+        let bounds = self.clip_scroll_bounds(self.region_bounds_snapshot(), ppt);
+        self.set_clip_scroll(
+            cursor_centred_scroll_x(cursor_tick, ppt, self.content_w(), bounds),
+            ppt,
+        );
     }
 
     /// What the clip view shows right now, as a restorable framing — the home
@@ -390,6 +429,7 @@ impl Display {
         clip_id: Uuid,
         retime: EventSpaceRetime,
     ) {
+        self.render.kept_clip_views.retime(clip_id, retime.scale);
         if !self.is_open_clip(clip_id) {
             return;
         }
@@ -539,6 +579,17 @@ fn centred_scroll_x(start: i32, end: i32, ppt: f32, content_w: f32) -> f32 {
     (start + end) as f32 / 2.0 * ppt - content_w / 2.0
 }
 
+/// The scroll that puts `cursor_tick` in the middle of a view `content_w`
+/// wide, held to `bounds`: near the clip's ends the cursor sits off the middle.
+fn cursor_centred_scroll_x(
+    cursor_tick: i32,
+    ppt: f32,
+    content_w: f32,
+    (min_scroll_x, max_scroll_x): (f32, f32),
+) -> f32 {
+    centred_scroll_x(cursor_tick, cursor_tick, ppt, content_w).clamp(min_scroll_x, max_scroll_x)
+}
+
 /// The default arranger view's width in quarter notes: `BARS_IN_VIEWPORT`
 /// bars of 4/4 in every meter. Zoom is pixels per quarter, so a meter change
 /// never refits or rescrolls the view (`archive/270-time-signature.md`).
@@ -646,9 +697,9 @@ fn zoom_anchor_tick(
 mod tests {
     use super::{
         Framing, centred_scroll_x, clip_fit_framing, clip_zoom_state, clip_zoom_to_fit_range,
-        default_arranger_px_per_beat, fit_framing, fit_px_per_beat, min_arranger_px_per_beat,
-        retimed_framing, zoom_anchor_tick, zoom_to_fit_range, zoomed_clip_state,
-        zoomed_px_per_beat, zoomed_scroll_x,
+        cursor_centred_scroll_x, default_arranger_px_per_beat, fit_framing, fit_px_per_beat,
+        min_arranger_px_per_beat, retimed_framing, zoom_anchor_tick, zoom_to_fit_range,
+        zoomed_clip_state, zoomed_px_per_beat, zoomed_scroll_x,
     };
     use crate::core::config::{
         ARRANGER_MIN_PX_PER_BEAT, ARRANGER_ZOOM_OUT_HEADROOM, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
@@ -1094,6 +1145,15 @@ mod tests {
         let beat = beats_to_ticks(1.0);
         let framing = clip_fit_framing((0, beat), (0, beat), 4000.0, 4000.0);
         assert_eq!(framing.px_per_beat, MAX_PX_PER_BEAT);
+    }
+
+    #[test]
+    fn a_kept_zoom_opens_centred_on_the_cursor_within_the_clip() {
+        // A tenth of a pixel per tick: 1000px shows 10,000 ticks of 40,000.
+        let scroll = |cursor| cursor_centred_scroll_x(cursor, 0.1, 1000.0, (0.0, 3000.0));
+        assert_eq!(scroll(20_000), 1500.0, "in the middle");
+        assert_eq!(scroll(2_000), 0.0, "held at the clip's start");
+        assert_eq!(scroll(39_000), 3000.0, "held at its end");
     }
 
     /// Regression: Enter's tempo fit on a long capture rescaled the clip's

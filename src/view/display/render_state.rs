@@ -8,12 +8,15 @@
 //! `render_*` frozen-value accessors) stays on `Display` and reaches in through
 //! `self.render`. See `030-ui-design.md`.
 
+use std::mem::take;
+
 use egui::Rect;
 
 use super::clip_lane::ClipLane;
 use super::clip_shape::ClipShape;
 use super::event_shape::EventShape;
 use super::grid::PaneGrid;
+use super::kept_clip_views::KeptClipViews;
 use super::pane::{ClipPanel, Pane};
 use super::status_message::StatusMessage;
 use crate::metadata::clip_view::ControllerMoves;
@@ -93,9 +96,9 @@ pub(super) struct RenderState {
     /// is opened, so an edit that changes the clip's length never re-fits
     /// the view. `Some` once the user zooms in, and
     /// back to `None` when a zoom lands on that scale again; zooming out goes
-    /// on past it to all the clip holds (`clip_whole_px_per_beat`). Reset on
-    /// every clip entry and exit, since the home framing is the piano roll's
-    /// start. See `archive/200-clip-view-zoom.md`.
+    /// on past it to all the clip holds (`clip_whole_px_per_beat`). Kept per
+    /// clip when one is left (`kept_clip_views`). See
+    /// `archive/200-clip-view-zoom.md`.
     pub(super) clip_px_per_beat: Option<f32>,
     /// The clip views' counterpart of `arranger_zoom_history`: the framings
     /// clip-view `Z` replaced, for `X`. Cleared with the zoom itself
@@ -141,6 +144,9 @@ pub(super) struct RenderState {
     /// through pane-size changes (held to the zoom's range); dropped with the
     /// home framing (`latch_clip_home_notes`, `reset_clip_zoom`).
     pub(super) clip_row_h: Option<f32>,
+    /// The zoom, row height and vertical scroll of the clips that aren't
+    /// open, for when they are again (`750-clip-view-state.md`).
+    pub(super) kept_clip_views: KeptClipViews,
     /// The clip view's scale last frame, in pixels per tick, so a scale
     /// change the user didn't make (a window resize at the home framing)
     /// keeps the same tick at the left edge (`sync_clip_scroll`).
@@ -205,6 +211,7 @@ impl RenderState {
             clip_home_notes: None,
             clip_centre_row: None,
             clip_row_h: None,
+            kept_clip_views: KeptClipViews::default(),
             clip_last_ppt: None,
             clip_frame_region_bounds: None,
             clip_frame_running: None,
@@ -217,6 +224,66 @@ impl RenderState {
             status: None,
         }
     }
+
+    /// Takes everything the clip view is framed by, for
+    /// [`restore_clip_framing`](Self::restore_clip_framing) to put back.
+    /// The caller frames what is shown meanwhile.
+    pub(super) fn take_clip_framing(&mut self) -> ClipFraming {
+        ClipFraming {
+            px_per_beat: self.clip_px_per_beat,
+            scroll_x: self.clip_scroll_x,
+            last_ppt: self.clip_last_ppt,
+            home_span: self.clip_home_span,
+            home_reach: self.clip_home_reach,
+            drag_span: self.clip_drag_span,
+            home_notes: self.clip_home_notes,
+            centre_row: self.clip_centre_row,
+            row_h: self.clip_row_h,
+            zoom_history: take(&mut self.clip_zoom_history),
+        }
+    }
+
+    /// Puts back a framing [`take_clip_framing`](Self::take_clip_framing)
+    /// took, home and `Z` history included.
+    pub(super) fn restore_clip_framing(&mut self, framing: ClipFraming) {
+        self.clip_px_per_beat = framing.px_per_beat;
+        self.clip_scroll_x = framing.scroll_x;
+        self.clip_last_ppt = framing.last_ppt;
+        self.clip_home_span = framing.home_span;
+        self.clip_home_reach = framing.home_reach;
+        self.clip_drag_span = framing.drag_span;
+        self.clip_home_notes = framing.home_notes;
+        self.clip_centre_row = framing.centre_row;
+        self.clip_row_h = framing.row_h;
+        self.clip_zoom_history = framing.zoom_history;
+    }
+}
+
+/// The clip view exactly as it stands, set aside while a take session shows
+/// its take in the clip's place (`750-clip-view-state.md` decision 15). Each
+/// field is its `RenderState::clip_*` namesake.
+pub(super) struct ClipFraming {
+    /// The zoom, `None` at home.
+    px_per_beat: Option<f32>,
+    /// The horizontal scroll.
+    scroll_x: f32,
+    /// The scale the scroll was set at, so a window resized meanwhile still
+    /// keeps the same tick at the left edge.
+    last_ppt: Option<f32>,
+    /// The home framing.
+    home_span: Option<(i32, i32)>,
+    /// What the view can zoom out to.
+    home_reach: Option<(i32, i32)>,
+    /// How far a note drag widened the scroll range.
+    drag_span: Option<(i32, i32)>,
+    /// The vertical home framing.
+    home_notes: Option<(u8, u8)>,
+    /// The vertical scroll.
+    centre_row: Option<f32>,
+    /// The row height.
+    row_h: Option<f32>,
+    /// The framings `X` steps back through.
+    zoom_history: ZoomHistory,
 }
 
 /// One framing of the arranger or a clip view: scale and horizontal scroll
@@ -276,13 +343,42 @@ impl ZoomHistory {
 
 #[cfg(test)]
 mod tests {
-    use super::{Framing, ZoomHistory};
+    use super::{Framing, RenderState, ZoomHistory};
 
     fn framing(px_per_beat: f32) -> Framing {
         Framing {
             px_per_beat,
             scroll_x: px_per_beat * 10.0,
         }
+    }
+
+    /// Regression: back from a stopped take, the clip opened centred on its
+    /// cursor instead of where it was scrolled to.
+    #[test]
+    fn a_framing_set_aside_comes_back_whole() {
+        let mut render = RenderState::new();
+        render.clip_px_per_beat = Some(200.0);
+        render.clip_scroll_x = 1234.0;
+        render.clip_last_ppt = Some(0.2);
+        render.clip_home_span = Some((0, 3840));
+        render.clip_centre_row = Some(60.0);
+        render.clip_zoom_history.push(framing(1.0));
+        let set_aside = render.take_clip_framing();
+
+        // The take's own framing.
+        render.clip_px_per_beat = None;
+        render.clip_scroll_x = 0.0;
+        render.clip_last_ppt = Some(0.05);
+        render.clip_home_span = Some((9600, 11520));
+        render.clip_centre_row = None;
+        render.restore_clip_framing(set_aside);
+
+        assert_eq!(render.clip_px_per_beat, Some(200.0));
+        assert_eq!(render.clip_scroll_x, 1234.0);
+        assert_eq!(render.clip_last_ppt, Some(0.2));
+        assert_eq!(render.clip_home_span, Some((0, 3840)));
+        assert_eq!(render.clip_centre_row, Some(60.0));
+        assert_eq!(render.clip_zoom_history.pop(), Some(framing(1.0)));
     }
 
     #[test]
