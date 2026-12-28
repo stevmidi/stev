@@ -209,6 +209,12 @@ pub(super) fn instrument_track_0(sequencer: &mut Sequencer) {
     sequencer.tracks_mut()[0].set_output(stub_instrument(Vec::new()));
 }
 
+/// A key's edge at `tick`: `status` `0x90` presses `pitch`, `0x80` releases
+/// it. Length unpaired.
+pub(crate) fn key(tick: i32, status: u8, pitch: u8) -> Event {
+    Event::new(tick, 0, vec![status, pitch, 100])
+}
+
 /// A middle-C `NoteOn` (velocity 100) at `tick`, length unpaired.
 pub(crate) fn note_on(tick: i32) -> Event {
     Event::new(tick, 0, vec![0x90, 60, 100])

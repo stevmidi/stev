@@ -396,18 +396,10 @@ impl Display {
         self.in_pane(Pane::Clip, |d| {
             // Read before the home span moves: home's scale depends on it.
             let framing = retimed_framing(d.clip_framing(), retime);
-            d.render.clip_home_span = d
-                .render
-                .clip_home_span
-                .map(|(start, end)| (retime.map_tick(start), retime.map_tick(end)));
-            d.render.clip_home_reach = d
-                .render
-                .clip_home_reach
-                .map(|(start, end)| (retime.map_tick(start), retime.map_tick(end)));
-            d.render.clip_drag_span = d
-                .render
-                .clip_drag_span
-                .map(|(start, end)| (retime.map_tick(start), retime.map_tick(end)));
+            let map = |(start, end)| (retime.map_tick(start), retime.map_tick(end));
+            d.render.clip_home_span = d.render.clip_home_span.map(map);
+            d.render.clip_home_reach = d.render.clip_home_reach.map(map);
+            d.render.clip_drag_span = d.render.clip_drag_span.map(map);
             d.render
                 .clip_zoom_history
                 .map(|framing| retimed_framing(framing, retime));

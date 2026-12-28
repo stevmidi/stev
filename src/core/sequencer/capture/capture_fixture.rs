@@ -210,7 +210,7 @@ mod tests {
         let fixtures = CaptureFixture::load_dir(&CaptureFixture::checked_in_dir());
         assert!(!fixtures.is_empty(), "fixtures/captures/ is empty");
         for (path, fixture) in fixtures {
-            let (start, _) = Sequencer::detected_phrase_window(
+            let start = Sequencer::detected_phrase_start(
                 &fixture.to_clip(),
                 fixture.loop_reference_length,
                 fixture.meter(),

@@ -126,6 +126,17 @@ impl Clip {
             .collect()
     }
 
+    /// Whether `note`'s last edge is a `NoteOn`: it is still held at the end
+    /// of a capture buffer. Read from the end without pairing the notes, as
+    /// it is asked per note-off that comes in.
+    pub(crate) fn is_note_open(&self, note: u8) -> bool {
+        self.events
+            .iter()
+            .rev()
+            .find(|event| event.is_note_edge() && event.note_number() == Some(note))
+            .is_some_and(|last| last.event_type() == Some(EventType::NoteOn))
+    }
+
     /// Index of the `NoteOn` carrying each id in `ids`, in `ids` order; an id
     /// with no `NoteOn` is skipped. One pass over the events, not one per id.
     pub(super) fn note_on_indices(&self, ids: &[Uuid]) -> Vec<usize> {

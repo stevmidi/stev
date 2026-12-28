@@ -41,19 +41,18 @@ impl Display {
         })
     }
 
-    /// Everything the open clip holds: its home framing together with the
-    /// reach frozen beside it (`RenderState::clip_home_reach`), or its current
-    /// reach before that. The furthest the view zooms out.
+    /// Everything the open clip holds: the reach frozen when it was opened
+    /// (`RenderState::clip_home_reach`; the home framing lies within it), or
+    /// its current reach before that. The furthest the view zooms out.
     pub(super) fn clip_whole_span(&self) -> (i32, i32) {
-        let reach = self
-            .render
+        self.render
             .clip_home_reach
-            .unwrap_or_else(|| self.clip_reach_of(self.region_bounds_for_render()));
-        span_union(self.clip_home_span(), reach)
+            .unwrap_or_else(|| self.clip_reach_of(self.region_bounds_for_render()))
     }
 
     /// Where the clip view can scroll, in event ticks: all the clip held when
-    /// it was opened (`clip_whole_span`), its current reach and wherever a note drag's auto-scroll has
+    /// it was opened (`clip_whole_span`), its current reach and wherever a
+    /// note drag's auto-scroll has
     /// carried the view (`RenderState::clip_drag_span`) together, so an edit
     /// that shortens the reach can never shrink the range under the view and
     /// move it.

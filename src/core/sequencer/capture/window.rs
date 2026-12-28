@@ -8,8 +8,7 @@
 //!   pass holding the clip's most recently *inserted* note, so repeated loops
 //!   of the same phrase yield the same loop-relative crop and the cursor
 //!   position never shifts the events. See `100-running-capture.md`.
-//! - **Stopped capture** (`calculate_phrase_window_*`, `phrase_end_*`,
-//!   `clamp_*`) sizes the window of a just-recorded phrase from its last note
+//! - **Stopped capture** (`phrase_end_with_tail`, `clamp_*`) sizes the window of a just-recorded phrase from its last note
 //!   plus a tail, floored at one bar. See `040-phrase-detection.md`.
 //!
 //! `stopped_capture.rs`, `take_framing.rs` and `mod.rs` (the running capture)
@@ -87,31 +86,21 @@ impl Sequencer {
             .map_or(0, Event::tick)
     }
 
-    /// A `(start, end)` phrase window of `region_length` ending at the clip's
-    /// last event of `event_type`.
-    pub(in crate::core::sequencer) fn calculate_phrase_window_from_last_note(
-        clip: &Clip,
-        event_type: EventType,
-        region_length: i32,
-    ) -> (i32, i32) {
-        let last_note_tick = Self::max_event_tick(clip.events(), event_type);
-
-        let start = (last_note_tick - region_length).max(0);
-        let mut end = start + region_length;
-
-        if end <= region_length {
-            end = last_note_tick;
-        }
-
-        (start, end)
-    }
-
     /// Where a phrase ends: a two-beat tail after its last note edge. That is
     /// its last `NoteOff`, or the press of a note still held.
     pub(in crate::core::sequencer) fn phrase_end_with_tail(events: &[Event]) -> i32 {
-        let last_edge = Self::max_event_tick(events, EventType::NoteOn)
-            .max(Self::max_event_tick(events, EventType::NoteOff));
-        last_edge + Self::phrase_default_tail_ticks()
+        Self::last_note_edge_tick(events).unwrap_or(0) + Self::phrase_default_tail_ticks()
+    }
+
+    /// The tick of the last note edge in `events`, where what was played
+    /// ends: a `NoteOff`, or the press of a note still held. `None` without a
+    /// note.
+    pub(in crate::core::sequencer) fn last_note_edge_tick(events: &[Event]) -> Option<i32> {
+        events
+            .iter()
+            .filter(|event| event.is_note_edge())
+            .map(Event::tick)
+            .max()
     }
 
     /// Widens `region_end` so the phrase window is at least one bar of `meter`.

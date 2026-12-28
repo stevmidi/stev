@@ -436,18 +436,11 @@ impl Sequencer {
     /// since. Everything else the lane is sent stays out of the buffer.
     pub(crate) fn record_release_while_armed(&mut self, message: &[u8], tick: i32) {
         let event = Event::from_midi(message);
-        if event.event_type() != Some(EventType::NoteOff) {
-            return;
-        }
-        let is_held = self
-            .capture_clip
-            .events()
-            .iter()
-            .rev()
-            .filter(|earlier| earlier.is_note_edge())
-            .find(|earlier| earlier.note_number() == event.note_number())
-            .is_some_and(|last| last.event_type() == Some(EventType::NoteOn));
-        if is_held {
+        if event.event_type() == Some(EventType::NoteOff)
+            && event
+                .note_number()
+                .is_some_and(|note| self.capture_clip.is_note_open(note))
+        {
             self.handle_midi_input(message, tick);
         }
     }

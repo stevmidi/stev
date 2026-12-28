@@ -97,20 +97,24 @@ impl Sequencer {
         // final note does not drag older phrase material back into tokenization.
         let window_start = Self::phrase_token_window_start_tick(clip, meter);
         let held_until = window_start + time::beats_to_ticks(1.0);
-        // Over every note, not one per tick: any note of a chord can be the
-        // one held.
-        let first_tick = clip
-            .events()
-            .iter()
-            .filter(|event| event.event_type() == Some(EventType::NoteOn))
-            .filter(|event| event.end_tick() >= held_until)
-            .map(Event::tick)
-            .fold(window_start, i32::min);
+        let first_tick = Self::earliest_start_sounding_at(clip, held_until, window_start);
 
         Self::all_note_on_events(clip)
             .into_iter()
             .filter(|event| event.tick() >= first_tick)
             .collect()
+    }
+
+    /// The start of the earliest note that lasts to `tick` or later, or `from`
+    /// when none starts before it. Over every note, not one per tick: any
+    /// note of a chord can be the long one.
+    fn earliest_start_sounding_at(clip: &Clip, tick: i32, from: i32) -> i32 {
+        clip.events()
+            .iter()
+            .filter(|event| event.event_type() == Some(EventType::NoteOn))
+            .filter(|note| note.end_tick() >= tick)
+            .map(Event::tick)
+            .fold(from, i32::min)
     }
 
     /// Returns the deduplicated, sorted NoteOn ticks within the last
@@ -183,14 +187,7 @@ impl Sequencer {
         if Self::silence_ticks_between(previous, held) >= Self::phrase_absolute_gap_ticks() {
             return held.tick();
         }
-        // Over every note, not one per tick: any of a chord's can be the
-        // long one.
-        clip.events()
-            .iter()
-            .filter(|event| event.event_type() == Some(EventType::NoteOn))
-            .filter(|note| note.tick() < held.tick() && note.end_tick() >= previous.tick())
-            .map(Event::tick)
-            .fold(previous.tick(), i32::min)
+        Self::earliest_start_sounding_at(clip, previous.tick(), previous.tick())
     }
 
     /// Silence long enough to be a phrase boundary on its own, no musical support needed.
@@ -478,25 +475,19 @@ impl Sequencer {
     }
 
     /// Where a new clip framed from `capture` (sorted, lengths calculated,
-    /// trimmed to the buffer) starts, and the raw window end: the raw window
-    /// of `loop_reference_length` ending at the last note, its start snapped
-    /// to a phrase start ([`snap_region_start_to_note_on`](Self::snap_region_start_to_note_on)).
-    /// The one place the stopped `/` picks the
-    /// start, and what the capture fixtures record.
-    pub(in crate::core::sequencer) fn detected_phrase_window(
+    /// trimmed to the buffer) starts: `loop_reference_length` back from the
+    /// last note-on, snapped to a phrase start
+    /// ([`snap_region_start_to_note_on`](Self::snap_region_start_to_note_on)).
+    /// The one place the stopped `/` picks the start, and what the capture
+    /// fixtures record.
+    pub(in crate::core::sequencer) fn detected_phrase_start(
         capture: &Clip,
         loop_reference_length: i32,
         meter: Meter,
-    ) -> (i32, i32) {
-        let (start, end) = Self::calculate_phrase_window_from_last_note(
-            capture,
-            EventType::NoteOn,
-            loop_reference_length,
-        );
-        (
-            Self::snap_region_start_to_note_on(capture, start, meter),
-            end,
-        )
+    ) -> i32 {
+        let last_on = Self::max_event_tick(capture.events(), EventType::NoteOn);
+        let start = (last_on - loop_reference_length).max(0);
+        Self::snap_region_start_to_note_on(capture, start, meter)
     }
 
     /// Snaps `region_start` to the selected phrase-token start within the last
@@ -580,7 +571,7 @@ impl Sequencer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::sequencer::test_support::{note_off, note_on};
+    use crate::core::sequencer::test_support::{key, note_off, note_on};
 
     fn clip_with_note_ons(ticks: &[i32]) -> Clip {
         let mut clip = Clip::new();
@@ -946,7 +937,6 @@ mod tests {
     /// whichever comes first in the buffer.
     #[test]
     fn the_longest_of_a_chord_on_one_tick_fills_a_gap() {
-        let key = |tick, status, pitch| Event::new(tick, 0, vec![status, pitch, 100]);
         for (short, long) in [(60, 64), (64, 60)] {
             let mut clip = Clip::new();
             clip.restore_events(vec![
@@ -966,7 +956,6 @@ mod tests {
     /// And the one held into the detection window brings the chord into it.
     #[test]
     fn the_longest_of_a_chord_on_one_tick_reaches_the_window() {
-        let key = |tick, status, pitch| Event::new(tick, 0, vec![status, pitch, 100]);
         for (short, long) in [(60, 64), (64, 60)] {
             let mut clip = Clip::new();
             clip.restore_events(vec![

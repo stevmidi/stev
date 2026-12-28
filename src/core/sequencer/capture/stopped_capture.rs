@@ -89,8 +89,7 @@ impl Sequencer {
 
         let loop_reference_length = self.loop_reference_length();
         let meter = self.meter();
-        let (detected_start, _) =
-            Self::detected_phrase_window(&capture, loop_reference_length, meter);
+        let detected_start = Self::detected_phrase_start(&capture, loop_reference_length, meter);
         CaptureFixture::from_capture(
             &capture,
             self.tempo_us(),
@@ -128,7 +127,7 @@ impl Sequencer {
         source
     }
 
-    /// The [`detected_phrase_window`](Self::detected_phrase_window) start of `capture`
+    /// The [`detected_phrase_start`](Self::detected_phrase_start) of `capture`
     /// (a [`capture_source`](Self::capture_source)), read from its
     /// [`phrase_source`](Self::phrase_source) alone.
     pub(in crate::core::sequencer) fn detect_phrase(
@@ -136,7 +135,7 @@ impl Sequencer {
         capture: &Clip,
         reference_length: i32,
     ) -> i32 {
-        Self::detected_phrase_window(&self.phrase_source(capture), reference_length, self.meter()).0
+        Self::detected_phrase_start(&self.phrase_source(capture), reference_length, self.meter())
     }
 
     /// The swing of `clip`'s [`phrase_source`](Self::phrase_source): what was
@@ -227,7 +226,7 @@ impl Sequencer {
             return 0;
         }
         let last_on = Self::max_event_tick(events, EventType::NoteOn);
-        let last_edge = last_on.max(Self::max_event_tick(events, EventType::NoteOff));
+        let last_edge = Self::last_note_edge_tick(events).unwrap_or(0);
         let past_the_window = (last_edge - start - length).max(0);
         let to_last_edge = (past_the_window + bar - 1) / bar * bar;
         let to_last_on = (last_on - start).max(0) / bar * bar;
@@ -261,13 +260,7 @@ impl Sequencer {
     /// lengths paired first, and a wheel moved after the last note (a bend
     /// easing back) doesn't move it.
     fn trim_to_last_bars(capture: &mut Clip, bars: i32, meter: Meter) {
-        let Some(capture_end_tick) = capture
-            .events()
-            .iter()
-            .rev()
-            .find(|event| event.is_note_edge())
-            .map(|event| event.tick())
-        else {
+        let Some(capture_end_tick) = Self::last_note_edge_tick(capture.events()) else {
             return;
         };
 
@@ -293,8 +286,8 @@ mod tests {
                 ClipInstrumentEvent, CommitClipEdit, ResizeClipEdit, RetimeClipEdit, SequencerEdit,
                 capture::MarqueeRefusal,
                 test_support::{
-                    clip_at, instrument_track_0, note_off, note_on, rect, sections, sequencer_with,
-                    set_sections, tick_and_collect, tick_and_collect_messages,
+                    clip_at, instrument_track_0, key, note_off, note_on, rect, sections,
+                    sequencer_with, set_sections, tick_and_collect, tick_and_collect_messages,
                 },
             },
         },
@@ -415,7 +408,6 @@ mod tests {
     /// `note`, and returns the first clip the stopped `/` makes of it.
     fn commit_held_chord(chord_off: Option<i32>, note: (i32, i32)) -> Clip {
         let mut seq = make_seq();
-        let key = |tick, status, pitch| Event::new(tick, 0, vec![status, pitch, 100]);
         let chord = [(500, 48), (510, 52), (520, 55)];
         let mut events: Vec<Event> = chord.map(|(tick, pitch)| key(tick, 0x90, pitch)).into();
         events.push(key(note.0, 0x90, 72));
@@ -484,7 +476,6 @@ mod tests {
     #[test]
     fn notes_still_held_last_to_the_end_of_the_clip() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
-        let key = |tick, status, pitch| Event::new(tick, 0, vec![status, pitch, 100]);
         // A chord held under a short note.
         let clip = commit_held_chord(None, (bar * 2, bar * 2 + 480));
         assert_eq!(clip.region_length(), bar * 2 + 480 - 500 + bar / 2);
