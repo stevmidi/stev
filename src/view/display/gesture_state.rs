@@ -264,11 +264,18 @@ impl GestureState {
     }
 
     /// Whether `action` does nothing for now: `⌘J` and undo/redo while the
-    /// mouse holds notes. A crop, or taking one back, frames the clip view
-    /// afresh, which would move the grid under the held pointer and the notes
-    /// with it.
+    /// mouse holds notes, the window band or the piano roll's marquee. A crop,
+    /// or taking one back, moves the clip's event ticks and frames the clip
+    /// view afresh, while the drag goes on from ticks taken at its press.
     pub(super) fn blocks_action(&self, action: Action) -> bool {
-        self.holds_notes() && matches!(action, Action::CropClip | Action::Undo | Action::Redo)
+        let holds_clip_ticks = self.holds_notes()
+            || self.window_edge_drag.is_some()
+            || self.event_marquee_anchor.is_some();
+        holds_clip_ticks
+            && matches!(
+                action,
+                Action::CropClip | Action::Merge | Action::Undo | Action::Redo
+            )
     }
 
     /// The tick an automation-lane press landed on while its button is held
@@ -305,7 +312,8 @@ impl GestureState {
 mod tests {
     use super::GestureState;
     use crate::core::keymap::Action;
-    use crate::view::display::pointer_state::VelocityDrag;
+    use crate::models::clip::ClipEdge;
+    use crate::view::display::pointer_state::{MarqueeAnchor, VelocityDrag, WindowEdgeDrag};
 
     #[test]
     fn no_drag_is_not_a_snapping_drag() {
@@ -336,6 +344,37 @@ mod tests {
             assert!(!marquee.blocks_action(action));
         }
         assert!(!velocity.blocks_action(Action::TogglePlayback));
+    }
+
+    /// The window band and the piano roll's marquee hold event ticks from the
+    /// press, which a crop or an undo of one would move under them.
+    #[test]
+    fn a_drag_holding_clip_ticks_blocks_the_crop_and_undo() {
+        let window_edge = GestureState {
+            window_edge_drag: Some(WindowEdgeDrag {
+                edge: ClipEdge::End,
+                reach: (0, 3840),
+                room: None,
+                target: None,
+            }),
+            ..GestureState::default()
+        };
+        let marquee = GestureState {
+            event_marquee_anchor: Some(MarqueeAnchor {
+                x: 0.0,
+                y: 0.0,
+                tick: 0,
+                row: 0.0,
+                last_sent: None,
+            }),
+            ..GestureState::default()
+        };
+        for gesture in [window_edge, marquee] {
+            for action in [Action::CropClip, Action::Merge, Action::Undo, Action::Redo] {
+                assert!(gesture.blocks_action(action));
+            }
+            assert!(!gesture.blocks_action(Action::TogglePlayback));
+        }
     }
 
     #[test]

@@ -918,7 +918,7 @@ impl Display {
             return true;
         }
         match self.resolve_action(input_event) {
-            // `⌘J` and undo/redo wait for the notes the mouse holds.
+            // `⌘J` and undo/redo wait for the clip-view drag the mouse holds.
             InputEvent::Action(action) if self.gesture.blocks_action(action) => true,
             // ⌘+K turns the computer keyboard on or off, from any key
             // focus (`computer_keys.rs`). View-local: the keyboard is

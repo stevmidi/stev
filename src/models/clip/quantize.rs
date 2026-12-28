@@ -166,6 +166,18 @@ impl Clip {
         nudges
     }
 
+    /// Sets the swing after this clip's events moved `shift` ticks from where
+    /// they had `swing_pct`: the same when the beats still fall where they
+    /// did, else measured again
+    /// ([`detect_and_store_swing`](Self::detect_and_store_swing)).
+    pub(super) fn carry_swing(&mut self, swing_pct: u8, shift: i32) {
+        if shift % time::PPQN == 0 {
+            self.set_swing_pct(swing_pct);
+        } else {
+            self.detect_and_store_swing();
+        }
+    }
+
     /// Analyses the NoteOn events in this clip and stores the detected swing percentage
     /// (50–75) in `self.swing_pct`. The two swingable 16th positions within each beat
     /// are at offsets `straight` and `3 × straight` (240 and 720 ticks at PPQN=960).

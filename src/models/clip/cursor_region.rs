@@ -16,6 +16,7 @@ use std::sync::{
 use log::debug;
 
 use crate::core::time::{self, Meter};
+use crate::models::event::Event;
 
 use super::Clip;
 
@@ -30,6 +31,20 @@ pub(crate) struct ClipBounds {
     pub(crate) region_start: i32,
     /// Window end, in event ticks.
     pub(crate) region_end: i32,
+}
+
+/// What an edit that moves a clip's whole event space changes on it, before or
+/// after: a retime (`RetimeClipEdit`) or a crop (`CropClipEdit`).
+#[derive(Clone)]
+pub(crate) struct ClipContent {
+    /// The clip's bounds.
+    pub(crate) bounds: ClipBounds,
+    /// The clip's events, shared with the clip (`Clip::shared_events`).
+    pub(crate) events: Arc<Vec<Event>>,
+    /// The clip cursor, in event ticks: it moves with the events.
+    pub(crate) cursor_tick: i32,
+    /// The clip's swing, measured against its event-space beats.
+    pub(crate) swing_pct: u8,
 }
 
 impl ClipBounds {
@@ -242,6 +257,25 @@ impl Clip {
         self.set_start_tick(bounds.start_tick);
         self.region
             .set_region(Some(bounds.region_start), Some(bounds.region_end));
+    }
+
+    /// What the clip holds and where, for [`set_content`](Self::set_content).
+    pub(crate) fn content(&self) -> ClipContent {
+        ClipContent {
+            bounds: self.bounds(),
+            events: Arc::clone(self.shared_events()),
+            cursor_tick: self.cursor_tick(),
+            swing_pct: self.swing_pct(),
+        }
+    }
+
+    /// Makes the clip hold `content`, in place: it keeps its id and its shared
+    /// atomics.
+    pub(crate) fn set_content(&mut self, content: &ClipContent) {
+        self.set_bounds(content.bounds);
+        self.restore_shared_events(Arc::clone(&content.events));
+        self.set_cursor_tick(content.cursor_tick);
+        self.set_swing_pct(content.swing_pct);
     }
 
     /// The edit cursor's position, in event-tick space.

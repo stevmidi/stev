@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::core::midi::message::{Controller, parse_resting};
 use crate::models::{
-    clip::{Clip, CroppedEvents, NoteDrag, NoteNudge, min_max},
+    clip::{Clip, ClipContent, CroppedClip, NoteDrag, NoteNudge, min_max},
     event::{Event, EventType},
 };
 
@@ -775,84 +775,93 @@ impl ClearControllerSpanEdit {
 }
 
 // ---------------------------------------------------------------------------
-// CropClipEdit — hand-rolled around `ClipEventsEditState`: it acts on the
-// whole clip, not the selection (which it keeps, less the notes that go), and
-// refuses a clip with nothing hidden, so no empty step enters the record.
+// CropClipEdit — holds the whole clip content before and after, since the
+// window and cursor move with the events. It acts on the whole clip, not the
+// selection (which it keeps, less the notes that go), and refuses a clip with
+// nothing to crop, so no empty step enters the record.
 // ---------------------------------------------------------------------------
 
-/// The clip view's `⌘+J`, and the arranger's with only one clip to act on: it is
-/// cropped to its window ([`Clip::cropped_events`]). It sounds as it did and keeps
-/// its id, place, length, swing and mute, with what the window hid gone and
-/// its events, window and cursor moved together so its bar lines are the
-/// arranger's, so `[`/`]` can't bring it back; `undo()` does. `⌘+J` over a
-/// marquee (`PasteClipsEdit::merging`) replaces the clip instead.
+/// The clip view's `⌘+J`, and the arranger's with only one clip to act on: it
+/// is cropped to its window ([`Clip::cropped`]). It sounds as it did and keeps
+/// its id, place, length and mute, and its swing unless its beats moved. What the window hid is gone, so
+/// `[`/`]` can't bring it back; `undo()` does. `⌘+J` over a marquee
+/// (`PasteClipsEdit::merging`) replaces the clip instead.
 pub(crate) struct CropClipEdit {
-    /// The target clip, its selection, and the pre-edit snapshot.
-    state: ClipEventsEditState,
-    /// The cropped events and how far they moved, put in by every `edit()`.
-    cropped: CroppedEvents,
-    /// The selected notes the crop keeps, the selection after it.
-    kept_selection: Vec<Uuid>,
+    /// Track the clip is on.
+    track_idx: usize,
+    /// The clip.
+    clip_id: Uuid,
+    /// The clip and its event selection before the crop.
+    before: (ClipContent, Vec<Uuid>),
+    /// The same after it: the selection less the notes that went.
+    after: (ClipContent, Vec<Uuid>),
+    /// Whether the crop drops anything.
+    drops_hidden: bool,
 }
 
 impl CropClipEdit {
     /// The crop of `clip_id` on `track_idx`. `None` when that clip isn't
-    /// there, or its window hides nothing and its bars already line up.
+    /// there, or has nothing to crop.
     pub(crate) fn new(sequencer: &Sequencer, track_idx: usize, clip_id: Uuid) -> Option<Self> {
         let clip = sequencer.clip_on(track_idx, clip_id)?;
-        let cropped = clip.cropped_events(sequencer.meter())?;
-        let state = ClipEventsEditState {
+        let CroppedClip {
+            content,
+            drops_hidden,
+        } = clip.cropped(sequencer.meter())?;
+        let selection = clip.selected_event_ids();
+        let mut kept_selection = selection.clone();
+        if drops_hidden && !kept_selection.is_empty() {
+            let kept: HashSet<Uuid> = content.events.iter().map(Event::id).collect();
+            kept_selection.retain(|id| kept.contains(id));
+        }
+        Some(Self {
             track_idx,
             clip_id,
-            selected_event_ids: clip.selected_event_ids(),
-            pre_events: None,
-        };
-        let kept: HashSet<Uuid> = cropped.events.iter().map(Event::id).collect();
-        let mut kept_selection = state.selected_event_ids.clone();
-        kept_selection.retain(|id| kept.contains(id));
-        Some(Self {
-            state,
-            cropped,
-            kept_selection,
+            before: (clip.content(), selection),
+            after: (content, kept_selection),
+            drops_hidden,
         })
     }
 
     /// Whether the crop drops anything, rather than only moving the clip to
     /// the arranger's bar lines.
     pub(crate) fn drops_hidden(&self) -> bool {
-        self.cropped.drops_hidden
+        self.drops_hidden
     }
 
-    /// Puts the cropped events in; the notes still there stay selected.
+    /// Puts the cropped clip in; the notes still there stay selected.
     pub(super) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        let cropped = Arc::clone(&self.cropped.events);
-        let shift = self.cropped.shift;
-        let selection = self.kept_selection.clone();
-        let result = self.state.edit_with(sequencer, |clip| {
-            clip.restore_shared_events(cropped);
-            clip.shift_window(shift);
-            clip.restore_event_selection(&selection);
-            selection
-        });
-        as_cropped(result)
+        self.restore(sequencer, &self.after)
     }
 
-    /// Restores the clip's events from before, and its window.
+    /// Puts the clip back as it was.
     pub(super) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        let shift = self.cropped.shift;
-        as_cropped(
-            self.state
-                .undo_with(sequencer, |clip| clip.shift_window(-shift)),
-        )
+        self.restore(sequencer, &self.before)
     }
-}
 
-/// `result` marked as a crop's (`EditResult::EventsModified::cropped`).
-fn as_cropped(mut result: EditResult) -> EditResult {
-    if let EditResult::EventsModified { cropped, .. } = &mut result {
-        *cropped = true;
+    /// Makes the clip hold `content` with `selection` selected, through
+    /// [`Sequencer::edit_clip_events`] as every note edit.
+    fn restore(
+        &self,
+        sequencer: &mut Sequencer,
+        (content, selection): &(ClipContent, Vec<Uuid>),
+    ) -> EditResult {
+        let edited = sequencer.edit_clip_events(self.track_idx, self.clip_id, |clip| {
+            clip.set_content(content);
+            clip.restore_event_selection(selection);
+        });
+        if edited.is_none() {
+            return EditResult::NoOp;
+        }
+        EditResult::EventsModified {
+            track_idx: self.track_idx,
+            clip_id: self.clip_id,
+            selected_event_ids: selection.clone(),
+            inserted_take: None,
+            duplicate_span: None,
+            cropped: true,
+        }
     }
-    result
 }
 
 // ---------------------------------------------------------------------------
@@ -932,22 +941,11 @@ impl ClipEventsEditState {
     /// [`edit_with`](Self::edit_with). The snapshot is shared, not copied:
     /// every `edit()` takes a fresh one first.
     fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
-        self.undo_with(sequencer, |_| {})
-    }
-
-    /// [`undo`](Self::undo), running `restore_rest` on the clip as part of the
-    /// same edit, for what the edit changed besides its events.
-    fn undo_with(
-        &mut self,
-        sequencer: &mut Sequencer,
-        restore_rest: impl FnOnce(&mut Clip),
-    ) -> EditResult {
         let Some(pre_events) = self.pre_events.take() else {
             return EditResult::NoOp;
         };
         let Some(()) = sequencer.edit_clip_events(self.track_idx, self.clip_id, |clip| {
-            clip.restore_shared_events(pre_events);
-            restore_rest(clip);
+            clip.restore_shared_events(pre_events)
         }) else {
             return EditResult::NoOp;
         };
@@ -1402,7 +1400,7 @@ mod tests {
     }
 
     /// The crop moves the window and the clip cursor with the notes, and
-    /// undo and redo put all three back; the clip stays put in the
+    /// undo and redo put them and the swing back; the clip stays put in the
     /// arrangement.
     #[test]
     fn a_crop_moves_the_window_and_cursor_until_undone() {
@@ -1410,9 +1408,16 @@ mod tests {
         let clip = sequencer.selected_clip_mut().unwrap();
         clip.region_mut().set_region(Some(400), Some(960));
         clip.set_cursor_tick(450);
+        clip.set_swing_pct(62);
         let state = |sequencer: &Sequencer| {
             let clip = sequencer.selected_clip().unwrap();
-            (clip.bounds(), clip.cursor_tick(), clip.events()[0].tick())
+            let first_note = clip.events()[0].tick();
+            (
+                clip.bounds(),
+                clip.cursor_tick(),
+                first_note,
+                clip.swing_pct(),
+            )
         };
         let before = state(&sequencer);
 
@@ -1420,10 +1425,11 @@ mod tests {
         assert!(!edit.drops_hidden());
         for _ in 0..2 {
             edit.edit(&mut sequencer);
-            let (bounds, cursor, first_note) = state(&sequencer);
+            let (bounds, cursor, first_note, swing) = state(&sequencer);
             assert_eq!(bounds.start_tick, before.0.start_tick);
             assert_eq!((bounds.region_start, bounds.region_end), (0, 560));
             assert_eq!((cursor, first_note), (50, 100));
+            assert_eq!(swing, 50, "measured again off the old beats");
             edit.undo(&mut sequencer);
             assert_eq!(state(&sequencer), before);
         }

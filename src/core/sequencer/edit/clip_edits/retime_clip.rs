@@ -12,15 +12,12 @@
 //! Either is refused, with a footer line, when it would set a tempo the
 //! BPM chip couldn't (issue #42).
 
-use std::sync::Arc;
-
 use uuid::Uuid;
 
 use crate::core::time::{Meter, TEMPO_BPM_MAX, TEMPO_BPM_MIN, clamp_tempo_us, format_bpm};
 use crate::metadata::clip_metadata::ClipMetadata;
 use crate::models::{
-    clip::{Clip, ClipBounds, EventSpaceRetime},
-    event::Event,
+    clip::{Clip, ClipContent, EventSpaceRetime},
     tempo_map::TempoMap,
 };
 
@@ -71,35 +68,6 @@ impl RetimeRefusal {
                 "No room before the next clip to give this one its own tempo".to_owned()
             }
         }
-    }
-}
-
-/// What a retime changes on the clip: where it sits and its events.
-#[derive(Clone)]
-struct RetimedState {
-    /// The clip's bounds.
-    bounds: ClipBounds,
-    /// The clip's events, shared with the clip (`Clip::shared_events`).
-    events: Arc<Vec<Event>>,
-    /// The clip cursor, event ticks — a retime rescales it with the events.
-    cursor_tick: i32,
-}
-
-impl RetimedState {
-    /// `clip` as it stands.
-    fn of(clip: &Clip) -> Self {
-        RetimedState {
-            bounds: clip.bounds(),
-            events: Arc::clone(clip.shared_events()),
-            cursor_tick: clip.cursor_tick(),
-        }
-    }
-
-    /// Makes `clip` as it was, in place.
-    fn put_in(&self, clip: &mut Clip) {
-        clip.set_bounds(self.bounds);
-        clip.restore_shared_events(Arc::clone(&self.events));
-        clip.set_cursor_tick(self.cursor_tick);
     }
 }
 
@@ -163,9 +131,9 @@ pub(crate) struct RetimeClipEdit {
     /// shared section already has, which needs no section.
     tempo_maps: Option<(TempoMap, TempoMap)>,
     /// State before the first `edit()`.
-    before: RetimedState,
+    before: ClipContent,
     /// State after it, applied by `edit()`, a redo too.
-    after: RetimedState,
+    after: ClipContent,
     /// How it moves the clip's event ticks; undo reports its inverse.
     retime: EventSpaceRetime,
 }
@@ -260,9 +228,9 @@ impl RetimeClipEdit {
         }
 
         // A clip of its own, not a clone: that would share the cursor.
-        let state = RetimedState::of(clip);
+        let state = clip.content();
         let mut retimed = Clip::new();
-        state.put_in(&mut retimed);
+        retimed.set_content(&state);
         let retime = retime_kind.apply(&mut retimed, current_tempo, sequencer.meter());
 
         let mut tempo_maps = None;
@@ -286,7 +254,7 @@ impl RetimeClipEdit {
             clip_id: clip.id(),
             tempo_maps,
             before: state,
-            after: RetimedState::of(&retimed),
+            after: retimed.content(),
             retime,
         })
     }
@@ -334,7 +302,7 @@ impl RetimeClipEdit {
     fn restore(
         &self,
         sequencer: &mut Sequencer,
-        state: &RetimedState,
+        state: &ClipContent,
         tempo_map: Option<&TempoMap>,
         retime: EventSpaceRetime,
     ) -> EditResult {
@@ -343,7 +311,7 @@ impl RetimeClipEdit {
         };
         let was = clip.bounds().span();
         let Some((metadata, _)) = self.edit_clip(sequencer, |clip| {
-            state.put_in(clip);
+            clip.set_content(state);
             (ClipMetadata::from_clip(self.track_idx, clip), retime)
         }) else {
             return EditResult::NoOp;
@@ -372,6 +340,7 @@ mod tests {
 
     use crate::core::time::{self, Meter};
     use crate::models::clip::{Clip, ClipEdge};
+    use crate::models::event::Event;
 
     use crate::core::sequencer::test_support::{
         clip_at, drain, instrument_track_0, note_off, note_on, sections, sequencer_with,

@@ -60,10 +60,17 @@ impl PasteClipsEdit {
                 continue;
             }
             let merged = Clip::merged(&pieces, window);
-            if merged.lossless
-                && only_clip_spanning(sequencer, track_idx, rect)
-                    .is_some_and(|clip| clip.is_lined_up(meter))
-            {
+            let on_track = TimeSelectionRect {
+                track_start: track_idx,
+                track_end: track_idx,
+                ..rect
+            };
+            let unchanged = merged.lossless
+                && sequencer
+                    .only_clip_spanning(on_track)
+                    .and_then(|(_, clip_id)| sequencer.clip_on(track_idx, clip_id))
+                    .is_some_and(|clip| clip.is_lined_up(meter));
+            if unchanged {
                 continue;
             }
 
@@ -81,22 +88,6 @@ impl PasteClipsEdit {
                 })
         });
         Self::from_targets(sequencer, targets, lead)
-    }
-}
-
-/// The only clip on `track_idx` overlapping `rect`, if it spans exactly its
-/// tick range.
-fn only_clip_spanning(
-    sequencer: &Sequencer,
-    track_idx: usize,
-    rect: TimeSelectionRect,
-) -> Option<&Clip> {
-    let track = sequencer.tracks().get(track_idx)?;
-    match track.find_clip_ids_in(rect.start, rect.end)[..] {
-        [only] => track
-            .get_clip_by_id(only)
-            .filter(|clip| clip.start_tick() == rect.start && clip.end_tick() == rect.end),
-        _ => None,
     }
 }
 
@@ -269,6 +260,7 @@ mod tests {
             (merged.region().start(), merged.region().end()),
             (2880, 4320)
         );
+        assert_eq!(merged.cursor_tick(), 2880);
         assert_eq!(note_starts(&sequencer, 0), before);
     }
 

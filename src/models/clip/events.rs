@@ -165,20 +165,12 @@ impl Clip {
             event.set_tick(event.tick() + delta);
         }
 
-        self.shift_window(delta);
-        self.update_delta_ticks();
-    }
-
-    /// The region and cursor half of
-    /// [`shift_event_space`](Self::shift_event_space), for events replaced
-    /// with ones already moved (a crop, `CropClipEdit`). A cursor before the
-    /// window stops at tick 0.
-    pub(crate) fn shift_window(&mut self, delta: i32) {
         let region_start = self.region.start();
         let region_end = self.region.end();
         self.region
             .set_region(Some(region_start + delta), Some(region_end + delta));
-        self.set_cursor_tick((self.cursor_tick() + delta).max(0));
+        self.set_cursor_tick(self.cursor_tick() + delta);
+        self.update_delta_ticks();
     }
 
     /// Shifts the event space (see [`shift_event_space`](Self::shift_event_space))

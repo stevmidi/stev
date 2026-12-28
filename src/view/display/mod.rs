@@ -1065,6 +1065,13 @@ impl Display {
         self.gesture.time_selection_settling = None;
     }
 
+    /// Drops the clip view's time selections, the piano roll's and the lower
+    /// lane's: they are in the lead clip's event ticks.
+    fn clear_clip_time_spans(&mut self) {
+        self.gesture.duplicate_span = None;
+        self.clear_wheel_span();
+    }
+
     /// Drops the hover cursor line and every view-local gesture — selection,
     /// marquee, drags and their hovers. On every clip entry and exit and on
     /// project load.
@@ -1072,8 +1079,7 @@ impl Display {
         self.gesture.hover_cursor = None;
         self.clear_time_selection();
         self.clear_event_marquee();
-        self.gesture.duplicate_span = None;
-        self.clear_wheel_span();
+        self.clear_clip_time_spans();
         self.gesture.automation_mark = None;
         self.clear_note_drag();
         self.clear_clip_resize();

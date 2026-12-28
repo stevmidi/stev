@@ -123,6 +123,16 @@ impl Sequencer {
         })
     }
 
+    /// The clip `rect` covers, with its track, when it is the only one and
+    /// spans exactly the tick range.
+    pub(crate) fn only_clip_spanning(&self, rect: TimeSelectionRect) -> Option<(usize, Uuid)> {
+        let mut covered = self.clip_ids_in(rect);
+        let (track_idx, clip_id) = covered.next().filter(|_| covered.next().is_none())?;
+        let clip = self.clip_on(track_idx, clip_id)?;
+        ((clip.start_tick(), clip.end_tick()) == (rect.start, rect.end))
+            .then_some((track_idx, clip_id))
+    }
+
     /// Clears the clip selection, returning the ids that were selected.
     pub(crate) fn clear_clip_selection(&mut self) -> Vec<Uuid> {
         self.clip_selection.clear_selection()

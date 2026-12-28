@@ -78,8 +78,7 @@ impl Display {
                 }
                 UiEvent::ClipCropped { clip_id } => {
                     // The crop may have moved the clip's ticks under them.
-                    self.gesture.duplicate_span = None;
-                    self.clear_wheel_span();
+                    self.clear_clip_time_spans();
                     if self.is_open_clip(clip_id) {
                         self.frame_clip_afresh();
                     }
@@ -151,8 +150,7 @@ impl Display {
                 UiEvent::LeadClipChanged { clip_view } => {
                     self.show_lead_clip(clip_view);
                     self.clear_event_marquee();
-                    self.gesture.duplicate_span = None;
-                    self.clear_wheel_span();
+                    self.clear_clip_time_spans();
                 }
                 UiEvent::EventsUpdated { clip_view } => {
                     self.lead_clip_time = Some(ClipTimeAtomics::of(&clip_view));

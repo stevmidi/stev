@@ -23,15 +23,6 @@ use crate::core::sequencer::{
 
 use super::*;
 
-/// The clip `rect` covers, with its track, when it is the only one and spans
-/// exactly the tick range.
-fn only_clip_spanning(sequencer: &Sequencer, rect: TimeSelectionRect) -> Option<(usize, Uuid)> {
-    let mut covered = sequencer.clip_ids_in(rect);
-    let (track_idx, clip_id) = covered.next().filter(|_| covered.next().is_none())?;
-    let clip = sequencer.clip_on(track_idx, clip_id)?;
-    ((clip.start_tick(), clip.end_tick()) == (rect.start, rect.end)).then_some((track_idx, clip_id))
-}
-
 /// The rect over exactly the lead clip, if there is one.
 fn lead_clip_rect(sequencer: &Sequencer) -> Option<TimeSelectionRect> {
     let track_idx = sequencer.selected_track_index()?;
@@ -348,7 +339,7 @@ impl EventHandlers {
             self.crop_lead_clip_workflow(sequencer, undo_record);
             return;
         };
-        if let Some(clip) = only_clip_spanning(sequencer, rect) {
+        if let Some(clip) = sequencer.only_clip_spanning(rect) {
             self.crop_clip_workflow(sequencer, undo_record, clip);
         } else {
             let edit = PasteClipsEdit::merging(sequencer, rect);
@@ -373,8 +364,8 @@ impl EventHandlers {
     }
 
     /// Crops a clip, given with its track, to its window, its bar lines moved
-    /// to the arranger's. The footer says so, or that nothing changed: the arranger doesn't show what a window
-    /// hides.
+    /// to the arranger's. The footer says so, or that nothing changed: the
+    /// arranger doesn't show what a window hides.
     fn crop_clip_workflow(
         &self,
         sequencer: &mut Sequencer,
@@ -383,14 +374,11 @@ impl EventHandlers {
     ) {
         let edit = CropClipEdit::new(sequencer, track_idx, clip_id);
         let drops_hidden = edit.as_ref().is_some_and(CropClipEdit::drops_hidden);
-        let message = if self.record_edit(sequencer, undo_record, edit) {
-            if drops_hidden {
-                "Cropped the clip to its window"
-            } else {
-                "Lined the clip's bars up with the arranger"
-            }
-        } else {
-            "Nothing outside the clip's window to crop"
+        let recorded = self.record_edit(sequencer, undo_record, edit);
+        let message = match (recorded, drops_hidden) {
+            (true, true) => "Cropped the clip to its window",
+            (true, false) => "Lined the clip's bars up with the arranger",
+            (false, _) => "Nothing outside the clip's window to crop",
         };
         self.send_status_ui_event(message.to_owned());
     }
