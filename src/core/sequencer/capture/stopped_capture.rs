@@ -67,7 +67,7 @@ impl Sequencer {
 
         clip.sort_events_by_tick();
         clip.calculate_note_lengths();
-        clip.detect_and_store_swing();
+        clip.set_swing_pct(self.phrase_swing_pct(&clip));
 
         self.tracks
             .get(track_idx)?
@@ -80,7 +80,7 @@ impl Sequencer {
     /// (`capture_fixture.rs`). Call before the commit consumes the buffer.
     #[cfg(debug_assertions)]
     pub(crate) fn write_stopped_capture_fixture(&self) {
-        let capture = self.detection_capture_source();
+        let capture = self.phrase_source(&self.capture_source());
         if !capture.has_notes() {
             return;
         }
@@ -99,27 +99,54 @@ impl Sequencer {
         .write_if_requested();
     }
 
-    /// The capture buffer as phrase detection reads it: sorted, note lengths
+    /// The take a stopped `/` keeps: the capture buffer sorted, note lengths
     /// calculated, trimmed to the last
     /// [`CAPTURE_BUFFER_BARS`](config::CAPTURE_BUFFER_BARS). A fresh clip —
     /// its own region and cursor, never the capture buffer's shared ones —
     /// so the builders can frame it in place.
-    pub(in crate::core::sequencer) fn detection_capture_source(&self) -> Clip {
+    pub(in crate::core::sequencer) fn capture_source(&self) -> Clip {
         let mut capture = Clip::new();
         capture.restore_events(self.capture_clip.events().to_vec());
         // Pairs the note lengths, over the trimmed buffer only.
-        Self::trim_capture_source(&mut capture, self.meter());
+        Self::trim_to_last_bars(&mut capture, config::CAPTURE_BUFFER_BARS, self.meter());
         capture
+    }
+
+    /// The end of `capture` that detection reads: its last
+    /// [`PHRASE_SOURCE_BARS`](config::PHRASE_SOURCE_BARS), at the same ticks.
+    fn phrase_source(&self, capture: &Clip) -> Clip {
+        let mut source = Clip::new();
+        source.restore_events(capture.events().to_vec());
+        Self::trim_to_last_bars(&mut source, config::PHRASE_SOURCE_BARS, self.meter());
+        source
+    }
+
+    /// [`detected_phrase_window`](Self::detected_phrase_window) of `capture`
+    /// (a [`capture_source`](Self::capture_source)), read from its
+    /// [`phrase_source`](Self::phrase_source) alone.
+    pub(in crate::core::sequencer) fn detect_phrase(
+        &self,
+        capture: &Clip,
+        reference_length: i32,
+    ) -> (i32, i32) {
+        Self::detected_phrase_window(&self.phrase_source(capture), reference_length, self.meter())
+    }
+
+    /// The swing of `clip`'s [`phrase_source`](Self::phrase_source): what was
+    /// played minutes before the phrase has no say in its feel.
+    fn phrase_swing_pct(&self, clip: &Clip) -> u8 {
+        let mut source = self.phrase_source(clip);
+        source.detect_and_store_swing();
+        source.swing_pct()
     }
 
     /// The detected phrase as a clip: every event of the capture source in
     /// absolute tick space, the window from the detected phrase start to the
     /// last `NoteOff` plus two beats (at least a bar), placed at the cursor.
     pub(in crate::core::sequencer) fn build_detected_phrase_clip(&self) -> Clip {
-        let capture = self.detection_capture_source();
+        let capture = self.capture_source();
         let meter = self.meter();
-        let (region_start_tick, end) =
-            Self::detected_phrase_window(&capture, self.loop_reference_length(), meter);
+        let (region_start_tick, end) = self.detect_phrase(&capture, self.loop_reference_length());
         let maybe_default_tail_end =
             Self::phrase_end_from_last_note_off_with_tail(&capture, region_start_tick);
         let region_end_tick = Self::clamp_phrase_end_to_min_window(
@@ -204,28 +231,29 @@ impl Sequencer {
     /// after it. Like [`build_detected_phrase_clip`](Self::build_detected_phrase_clip),
     /// every event of the capture source stays in the clip.
     fn build_marquee_phrase_clip(&self, start_tick: i32, length: i32) -> Clip {
-        let capture = self.detection_capture_source();
-        let (region_start_tick, _) = Self::detected_phrase_window(&capture, length, self.meter());
+        let capture = self.capture_source();
+        let (region_start_tick, _) = self.detect_phrase(&capture, length);
         let mut clip = Self::framed(capture, region_start_tick, region_start_tick + length);
         clip.set_start_tick(start_tick);
         clip
     }
 
-    /// `capture` (a [`detection_capture_source`](Self::detection_capture_source))
+    /// `capture` (a [`capture_source`](Self::capture_source))
     /// with its window set to `[start, end)`.
     pub(in crate::core::sequencer) fn framed(mut capture: Clip, start: i32, end: i32) -> Clip {
         capture.region_mut().set_region(Some(start), Some(end));
         capture
     }
 
-    /// Drops all but the most recent [`CAPTURE_BUFFER_BARS`](config::CAPTURE_BUFFER_BARS)
-    /// of the capture source (sorted), so a long recording session can't
-    /// influence phrase-token detection, and calculates the survivors' note
-    /// lengths. The buffer ends at its last note edge's tick — no note ends
+    /// Drops all but the most recent `bars` of a take (sorted) and calculates
+    /// the survivors' note lengths. A note still sounding at that point is kept whole, with all
+    /// played since it started: a chord held for longer than that is
+    /// what the player is playing, not old material
+    /// ([`Clip::trim_history`]). The buffer ends at its last note edge's tick — no note ends
     /// later than its own note-off, so the cutoff needs no lengths paired
     /// first; a wheel moved after the last note (a bend easing back) doesn't
     /// move it.
-    fn trim_capture_source(capture: &mut Clip, meter: Meter) {
+    fn trim_to_last_bars(capture: &mut Clip, bars: i32, meter: Meter) {
         let Some(capture_end_tick) = capture
             .events()
             .iter()
@@ -236,15 +264,14 @@ impl Sequencer {
             return;
         };
 
-        let buffer_ticks = meter.bars_to_ticks(config::CAPTURE_BUFFER_BARS);
-        let cutoff_tick = (capture_end_tick - buffer_ticks).max(0);
-        capture.trim_before_tick(cutoff_tick);
+        let cutoff_tick = (capture_end_tick - meter.bars_to_ticks(bars)).max(0);
+        capture.trim_history(cutoff_tick, capture_end_tick);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::Ordering;
+    use std::{ops::Range, sync::atomic::Ordering};
 
     use rtrb::Consumer;
     use undo::Record;
@@ -374,6 +401,121 @@ mod tests {
 
         assert_eq!(with_bend.region_length(), plain.region_length());
         assert_eq!(window_note_ons(&with_bend), window_note_ons(&plain));
+    }
+
+    /// Captures a three-note chord pressed at tick 500 and released at
+    /// `chord_off` (`None`: still held at the `/`), then one note over
+    /// `note`, and returns the first clip the stopped `/` makes of it.
+    fn commit_held_chord(chord_off: Option<i32>, note: (i32, i32)) -> Clip {
+        let mut seq = make_seq();
+        let key = |tick, status, pitch| Event::new(tick, 0, vec![status, pitch, 100]);
+        let chord = [(500, 48), (510, 52), (520, 55)];
+        let mut events: Vec<Event> = chord.map(|(tick, pitch)| key(tick, 0x90, pitch)).into();
+        events.push(key(note.0, 0x90, 72));
+        events.push(key(note.1, 0x80, 72));
+        if let Some(off) = chord_off {
+            events.extend(chord.map(|(_, pitch)| key(off, 0x80, pitch)));
+        }
+        events.sort_by_key(Event::tick);
+        for event in events {
+            seq.capture_clip.add_event(event);
+        }
+        seq.cursor_tick.store(0, Ordering::Relaxed);
+        seq.build_stopped_capture_clip(None).unwrap().1
+    }
+
+    /// A chord held for longer than the detection window, or than the
+    /// capture buffer itself, is part of the take: a note added over it, or
+    /// after it, doesn't leave the clip with that note alone.
+    #[test]
+    fn a_long_held_chord_is_kept_with_the_note_added_to_it() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        for bars in [3, 5, 7, 9, 20, 150] {
+            let on = bar * bars;
+            let note = (on, on + bar / 2);
+            let last = [0, 10, 20, on - 500];
+            for chord_off in [Some(on + bar), Some(on - bar / 4), Some(on - bar / 2), None] {
+                let clip = commit_held_chord(chord_off, note);
+                assert_eq!(window_note_ons(&clip), last, "{bars} bars, {chord_off:?}");
+            }
+        }
+    }
+
+    /// The same when the added note is itself longer than the detection
+    /// window, so that the chord may be over before the window starts: the
+    /// take that showed the bug (2026-12-28) ended in a note of 4.3 bars.
+    #[test]
+    fn a_long_held_chord_is_kept_with_a_long_note_added_to_it() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        for bars in [3, 5, 9, 20, 150] {
+            let on = bar * bars;
+            let note = (on, on + bar * 43 / 10);
+            let last = [0, 10, 20, on - 500];
+            for chord_off in [
+                Some(note.1 + bar),
+                Some(note.1),
+                Some(on + bar),
+                Some(on + 100),
+                Some(on - bar / 4),
+                None,
+            ] {
+                let clip = commit_held_chord(chord_off, note);
+                assert_eq!(window_note_ons(&clip), last, "{bars} bars, {chord_off:?}");
+            }
+
+            // Two beats of rest before a long note start a phrase, so the
+            // window opens on the note, but `[` still finds the chord.
+            let clip = commit_held_chord(Some(on - bar / 2), note);
+            assert_eq!(window_note_ons(&clip), vec![0], "{bars} bars");
+            assert_eq!(clip.checked_notes().len(), 4, "{bars} bars");
+        }
+    }
+
+    /// Everything played in the last `CAPTURE_BUFFER_BARS` stays in the clip
+    /// for `[` to reach, and only what is older goes; the clip still opens on
+    /// the last phrase.
+    #[test]
+    fn a_stopped_commit_keeps_the_last_128_bars() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = make_seq();
+        for start in [0, bar * 20, bar * 80] {
+            quarters(&mut seq, start, 4);
+        }
+        quarters(&mut seq, bar * 140, 4);
+        seq.cursor_tick.store(0, Ordering::Relaxed);
+
+        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+
+        assert_eq!(clip.checked_notes().len(), 12, "all but bar 1's");
+        assert_eq!(window_note_ons(&clip), vec![0, 960, 1920, 2880]);
+    }
+
+    /// What the clip keeps beyond `PHRASE_SOURCE_BARS` decides neither where
+    /// it opens nor its swing: unbroken legato, straight for forty bars and
+    /// swung at the end, gives what its last bars alone give.
+    #[test]
+    fn older_material_moves_neither_the_start_nor_the_swing() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let sixteenths = |seq: &mut Sequencer, bars: Range<i32>, late: i32| {
+            for i in bars.start * 16..bars.end * 16 {
+                let at = |i: i32| i * 240 + if i % 2 == 1 { late } else { 0 };
+                seq.capture_clip.add_event(note_on(at(i)));
+                seq.capture_clip.add_event(note_off(at(i + 1)));
+            }
+        };
+        let mut recent = make_seq();
+        sixteenths(&mut recent, 40..50, 80);
+        let mut long = make_seq();
+        sixteenths(&mut long, 0..40, 0);
+        sixteenths(&mut long, 40..50, 80);
+
+        let (_, recent) = recent.build_stopped_capture_clip(None).unwrap();
+        let (_, long) = long.build_stopped_capture_clip(None).unwrap();
+
+        assert!(long.events().len() > recent.events().len());
+        assert_eq!(long.region_length(), recent.region_length());
+        assert!(long.region_length() <= bar * 9);
+        assert_eq!((long.swing_pct(), recent.swing_pct()), (67, 67));
     }
 
     /// The stopped `/`'s window for a later clip, pinned to what an unedited
@@ -895,11 +1037,7 @@ mod tests {
         assert_eq!(clip.start_tick(), bar * 8);
         assert_eq!(clip.region_length(), length);
         assert_eq!(clip.events().len(), captured, "nothing is cropped away");
-        let (detected, _) = Sequencer::detected_phrase_window(
-            &seq.detection_capture_source(),
-            length,
-            Meter::FOUR_FOUR,
-        );
+        let (detected, _) = seq.detect_phrase(&seq.capture_source(), length);
         assert_eq!(window_note_ons(&clip)[0], bar * 3 + 300 - detected);
     }
 

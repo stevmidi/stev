@@ -40,16 +40,34 @@ struct PhraseBoundaryCandidate {
 
 impl Sequencer {
     /// The clip's `NoteOn` events, sorted by tick and deduplicated to one per
-    /// tick (a chord counts once).
+    /// tick (a chord counts once). One followed by another while an earlier
+    /// note still sounds has its length reach that note's end: a short note
+    /// over a held chord is followed by no silence. Otherwise it keeps its
+    /// own, since the small gaps between chords are the baseline a longer
+    /// silence is scored against.
     fn all_note_on_events(clip: &Clip) -> Vec<Event> {
-        let mut events: Vec<Event> = clip
+        let mut notes: Vec<Event> = clip
             .events()
             .iter()
             .filter(|e| e.event_type() == Some(EventType::NoteOn))
             .cloned()
             .collect();
-        events.sort_unstable_by_key(|event| event.tick());
+        notes.sort_unstable_by_key(|event| event.tick());
+        let mut events = notes.clone();
         events.dedup_by_key(|event| event.tick());
+
+        let mut started = notes.iter().peekable();
+        let mut sounding_until = i32::MIN;
+        for idx in 1..events.len() {
+            let next_tick = events[idx].tick();
+            while let Some(note) = started.next_if(|note| note.tick() < next_tick) {
+                sounding_until = sounding_until.max(note.end_tick());
+            }
+            if sounding_until >= next_tick {
+                let event = &mut events[idx - 1];
+                event.set_length(sounding_until - event.tick());
+            }
+        }
         events
     }
 
@@ -69,15 +87,22 @@ impl Sequencer {
         (Self::phrase_token_window_end_tick(clip) - window_ticks).max(0)
     }
 
-    /// The `NoteOn` events inside the phrase-analysis window, anchored to the capture-buffer end so a held final note can't drag older material in.
+    /// The `NoteOn` events inside the phrase-analysis window, anchored to the
+    /// capture-buffer end so a held final note can't drag older material in.
+    /// The window reaches back to the start of a note held well into it (a
+    /// beat or more): a long chord is what is being played there, though it
+    /// was pressed before. A shorter tail is the end of what came before.
     fn note_on_events_in_window(clip: &Clip, meter: Meter) -> Vec<Event> {
         // Anchor the analysis window to the actual capture-buffer end so a held
         // final note does not drag older phrase material back into tokenization.
         let window_start = Self::phrase_token_window_start_tick(clip, meter);
+        let held_until = window_start + time::beats_to_ticks(1.0);
 
+        // Sorted by tick, so the first one in or held into the window is
+        // where it starts.
         Self::all_note_on_events(clip)
             .into_iter()
-            .filter(|event| event.tick() >= window_start)
+            .skip_while(|event| event.tick() < window_start && event.end_tick() < held_until)
             .collect()
     }
 
@@ -838,6 +863,37 @@ mod tests {
         let starts = Sequencer::phrase_token_starts(&clip, Meter::FOUR_FOUR);
 
         assert_eq!(starts, vec![0, 4_200]);
+    }
+
+    /// Two short notes far apart over a held one: the held note fills the
+    /// gap between them, so it is no silence and no boundary.
+    #[test]
+    fn a_note_held_under_a_gap_is_not_silence() {
+        let clip =
+            clip_with_note_pairs(&[(0, BAR * 3), (BAR, BAR + 200), (BAR * 2, BAR * 2 + 200)]);
+        let starts = Sequencer::phrase_token_starts(&clip, Meter::FOUR_FOUR);
+        assert_eq!(starts, vec![0]);
+    }
+
+    /// Of two notes pressed on the same tick, the one held on fills the gap,
+    /// whichever comes first in the buffer.
+    #[test]
+    fn the_longest_of_a_chord_on_one_tick_fills_a_gap() {
+        let key = |tick, status, pitch| Event::new(tick, 0, vec![status, pitch, 100]);
+        for (short, long) in [(60, 64), (64, 60)] {
+            let mut clip = Clip::new();
+            clip.restore_events(vec![
+                key(0, 0x90, 60),
+                key(0, 0x90, 64),
+                key(200, 0x80, short),
+                key(BAR * 2, 0x90, 72),
+                key(BAR * 2 + 200, 0x80, 72),
+                key(BAR * 3, 0x80, long),
+            ]);
+            clip.calculate_note_lengths();
+            let starts = Sequencer::phrase_token_starts(&clip, Meter::FOUR_FOUR);
+            assert_eq!(starts, vec![0], "{long} held");
+        }
     }
 
     #[test]

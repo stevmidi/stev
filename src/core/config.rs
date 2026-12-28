@@ -83,10 +83,18 @@ pub const ZOOM_FIT_MARGIN: f32 = 0.04;
 /// views. 1.25 takes ~3 presses to double, fine enough to frame precisely
 /// without feeling sluggish.
 pub const ZOOM_KEY_STEP: f32 = 1.25;
-/// Maximum amount of live capture history a stopped `/` frames from. Older
-/// material is discarded from the detection source so long recording
-/// sessions cannot influence phrase-token detection.
-pub const CAPTURE_BUFFER_BARS: i32 = 8;
+/// How much of the take a stopped `/` keeps, back from its last note edge:
+/// what `[` can reach outside the clip's window. Generous, since the commit
+/// empties the buffer and anything older is lost. Bounded because the clip
+/// carries all of it: every edit, undo step and save copies its events, and a
+/// take this long dense with wheel rides already costs an edit 1–4 ms
+/// (`long_take_timing`).
+pub const CAPTURE_BUFFER_BARS: i32 = 128;
+/// How much of the take phrase detection and swing detection read, back from
+/// its last note edge, however much the clip keeps: detection walks back
+/// through unbroken playing, and old material must not decide where the last
+/// phrase starts.
+pub const PHRASE_SOURCE_BARS: i32 = 8;
 /// How many bars at the end of the capture phrase-token detection analyses.
 pub const PHRASE_DETECTION_WINDOW_BARS: i32 = 4;
 /// Minimum span (in bars) the last detected phrase token must cover before a

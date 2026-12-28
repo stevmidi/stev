@@ -28,7 +28,7 @@ Keep the valuable part of the retired modal `PendingClip` view, the phrase **det
 
 A marquee frames the capture only when it has a tick range; a track-only one is no marquee. A marquee commit says what it captured in the footer ("Captured bars 3–4 (marquee)", a punch-in "Inserted bars 3–4 (marquee)") and keeps the marquee; see `archive/470-marquee-capture.md`.
 
-The stopped commit places the clip at the arranger cursor on the selected track. It keeps the detected window: detected start, and tail at last NoteOff + 2 beats. **The project's first clip keeps that window exactly** and leaves the tempo alone (see "Fitting the tempo"). **Every later clip is rounded to the nearest whole bars**, floored to the room before the next clip, keeping the window's end when the room cuts it (`040`). The clip is **not cropped**: the last `CAPTURE_BUFFER_BARS` (8) of the capture stay in it as material outside its window. The event space is rebased so the window starts on a bar line (`Clip::align_window_start_to_bar`), which gives quantize, swing and the clip view the phrase's grid. A commit never changes the event selection; the stopped one puts the loop over the take (below).
+The stopped commit places the clip at the arranger cursor on the selected track. It keeps the detected window: detected start, and tail at last NoteOff + 2 beats. **The project's first clip keeps that window exactly** and leaves the tempo alone (see "Fitting the tempo"). **Every later clip is rounded to the nearest whole bars**, floored to the room before the next clip, keeping the window's end when the room cuts it (`040`). The clip is **not cropped**: the last `CAPTURE_BUFFER_BARS` (128) of the capture stay in it as material outside its window. The event space is rebased so the window starts on a bar line (`Clip::align_window_start_to_bar`), which gives quantize, swing and the clip view the phrase's grid. A commit never changes the event selection; the stopped one puts the loop over the take (below).
 
 ### Fitting the tempo is an action, not a state
 
@@ -107,7 +107,7 @@ Pinned by: `stopped_first_clip_is_exact_and_enter_fits_it`, `stopped_commit_wind
 Settled with the user (2026-09-26):
 
 - **Detection stays, the modal is gone.** Correcting a detected start is a mouse or `[`/`]` job; phrase tokens as cursor stops were dropped (the user didn't miss them).
-- **The stopped commit keeps outside material; the running commit doesn't.** Running passes overlap the same phase, so there's no linear timeline to keep. The kept span is 8 bars, stored like any other event with no DTO change.
+- **The stopped commit keeps outside material; the running commit doesn't.** Running passes overlap the same phase, so there's no linear timeline to keep. The kept span is 128 bars (8 until 2026-12-28, which lost work), stored like any other event with no DTO change.
 - **`[`/`]` in both views** with the operands above. Clip view `[` moves only the start; the end changes only deliberately, with `]`. Clip-view `]` is exact (since 2026-10-12; it rounded up with more than one clip).
 - **Fitting the tempo is an action (Enter), not a stored state.** Every rule reads the clip count when the action happens. No header hint and no automatic fit: Enter is the one way to fit the tempo.
 - **The metronome is out of scope.** If it needs a change, it gets a separate fix.

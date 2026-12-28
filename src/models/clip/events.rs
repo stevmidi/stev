@@ -205,6 +205,41 @@ impl Clip {
         self.update_delta_ticks();
     }
 
+    /// [`trim_before_tick`](Self::trim_before_tick) for a take that ends at
+    /// `end_tick`, which keeps a note still sounding at the cutoff: the
+    /// cutoff moves back to the start of the earliest one, so a chord held
+    /// across it stays whole, with what was played over it. A note with no
+    /// `NoteOff` is still held at the end of the take: it sounds to
+    /// `end_tick` here, and its length is set to reach it.
+    pub(crate) fn trim_history(&mut self, cutoff_tick: i32, end_tick: i32) {
+        let pairing = self.pair_note_events();
+        let paired = pairing
+            .on_to_off
+            .iter()
+            .map(|(&on, &off)| (self.events[on].tick(), self.events[off].tick()));
+        let open = pairing
+            .open_note_ons
+            .iter()
+            .map(|&on| (self.events[on].tick(), end_tick));
+        let cutoff_tick = paired
+            .chain(open)
+            .filter(|&(on, off)| on < cutoff_tick && off > cutoff_tick)
+            .map(|(on, _)| on)
+            .min()
+            .unwrap_or(cutoff_tick);
+        self.trim_before_tick(cutoff_tick);
+
+        let open = self.pair_note_events().open_note_ons;
+        if open.is_empty() {
+            return;
+        }
+        let events = self.events_mut();
+        for on in open {
+            let length = (end_tick - events[on].tick()).max(0);
+            events[on].set_length(length);
+        }
+    }
+
     /// Keeps only what was played over event ticks `[start, end)`, a punch-in
     /// (`archive/470-marquee-capture.md` decision 9): a note that starts inside
     /// stays, closed on the span's last tick if it runs past, as
@@ -616,6 +651,37 @@ mod tests {
 
         let ticks: Vec<i32> = clip.events().iter().map(|event| event.tick()).collect();
         assert_eq!(ticks, vec![1_000, 1_200]);
+    }
+
+    /// A note held across the cutoff keeps its start, and so does what was
+    /// played over it; a note over before the cutoff goes.
+    #[test]
+    fn trim_history_keeps_a_note_sounding_at_the_cutoff() {
+        let mut clip = Clip::new();
+        clip.restore_events(vec![
+            on(0, 50),
+            off(90, 50),
+            on(100, 60),
+            on(200, 61),
+            off(300, 61),
+            off(1_000, 60),
+        ]);
+
+        clip.trim_history(900, 1_000);
+
+        assert_eq!(clip.checked_notes(), vec![(100, 1_000, 60), (200, 300, 61)]);
+    }
+
+    /// A note not released yet sounds to the end of the take.
+    #[test]
+    fn trim_history_keeps_a_note_still_held() {
+        let mut clip = Clip::new();
+        clip.restore_events(vec![on(100, 60), on(950, 61), off(1_000, 61)]);
+
+        clip.trim_history(900, 1_000);
+
+        assert_eq!(clip.events().len(), 3);
+        assert_eq!(clip.events()[0].end_tick(), 1_000);
     }
 
     #[test]
