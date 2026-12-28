@@ -84,10 +84,7 @@ impl Display {
                         self.clear_clip_time_spans();
                     }
                     if self.is_open_clip(clip_id) {
-                        // The row height is the user's: only they change it.
-                        let row_h = self.render.clip_row_h;
                         self.frame_clip_afresh();
-                        self.render.clip_row_h = row_h;
                     }
                 }
                 UiEvent::ClipRetimed { clip_id, retime } => {
@@ -116,14 +113,7 @@ impl Display {
                         framing_before,
                     });
                     self.render.clip_panel.visible = true;
-                    // The take goes into the clip on screen, so it is shown
-                    // at that clip's row height.
-                    let row_h = self
-                        .render
-                        .clip_row_h
-                        .filter(|_| self.render.kept_clip_views.open_clip().is_some());
                     self.show_lead_clip(clip_view);
-                    self.render.clip_row_h = row_h;
                     self.clear_gestures();
                 }
                 UiEvent::TakeFramingEnded { clip_view } => {
@@ -252,6 +242,7 @@ impl Display {
                     self.render.clip_scroll_x = 0.;
                     self.rearm_arranger_follow();
                     self.reset_clip_zoom();
+                    self.render.clip_row_h = None;
                     self.render.kept_clip_views.clear();
                     self.lead_clip_time = None;
                     self.clear_gestures();

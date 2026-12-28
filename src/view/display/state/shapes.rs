@@ -88,6 +88,11 @@ impl Display {
         }
         self.frame_clip_afresh();
         let kept = self.render.kept_clip_views.open(framed_clip);
+        // A take goes into the clip that was on screen, so it is shown at
+        // that clip's row height.
+        if self.take_session.is_none() {
+            self.render.clip_row_h = kept.row_h;
+        }
         if framed_clip.is_some() {
             self.in_pane(Pane::Clip, |d| d.apply_kept_clip_view(kept));
         }
@@ -107,12 +112,13 @@ impl Display {
     /// view's fields belong to no clip.
     pub(in crate::view::display) fn hide_clip_panel(&mut self) {
         self.leave_clip_framing();
+        self.render.clip_row_h = None;
         self.render.clip_panel.visible = false;
     }
 
     /// Puts the clip view at the home framing of the lead clip as it is now,
-    /// dropping the user's zoom, row height and scroll: on opening a clip, after
-    /// a crop (`UiEvent::ClipCropped`, which puts the row height back) and on `X` with no `Z` to step back from
+    /// dropping the user's zoom and scroll but not the row height: on opening a
+    /// clip, after a crop (`UiEvent::ClipCropped`) and on `X` with no `Z` to step back from
     /// (`zoom_clip_back`). The event shapes must already be
     /// rebuilt.
     pub(super) fn frame_clip_afresh(&mut self) {

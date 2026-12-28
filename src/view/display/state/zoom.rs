@@ -296,7 +296,9 @@ impl Display {
     /// is the piano roll's starting framing, not a preference, and another
     /// clip's framings mean nothing here). What the user set is kept first
     /// where it should be (`leave_clip_framing`). The caller frames the new clip
-    /// (`frame_clip_home`) where a clip view is showing.
+    /// (`frame_clip_home`) where a clip view is showing. The row height isn't
+    /// touched: it changes only with the clip on screen (`show_lead_clip`,
+    /// `hide_clip_panel`) or by the user.
     pub(in crate::view::display) fn reset_clip_zoom(&mut self) {
         self.render.clip_px_per_beat = None;
         self.render.clip_home_span = None;
@@ -304,7 +306,6 @@ impl Display {
         self.render.clip_drag_span = None;
         self.render.clip_home_notes = None;
         self.render.clip_centre_row = None;
-        self.render.clip_row_h = None;
         self.render.clip_last_ppt = None;
         self.render.clip_zoom_history.clear();
     }
@@ -365,11 +366,10 @@ impl Display {
     }
 
     /// Puts back what was kept of the clip just framed at home
-    /// (`show_lead_clip`): the row height, the vertical scroll, unless it
-    /// would show none of its notes, and the zoom, centred on the clip's cursor. The zoom is judged
+    /// (`show_lead_clip`, which has set its row height): the vertical scroll,
+    /// unless it would show none of its notes, and the zoom, centred on the clip's cursor. The zoom is judged
     /// against the clip as it is now (`clip_zoom_state`).
     pub(in crate::view::display) fn apply_kept_clip_view(&mut self, kept: KeptClipView) {
-        self.render.clip_row_h = kept.row_h;
         self.render.clip_centre_row = kept.centre_row;
         if kept.centre_row.is_some() && !self.shows_any_home_note() {
             self.render.clip_centre_row = None;

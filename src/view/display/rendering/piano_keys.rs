@@ -252,7 +252,7 @@ impl NoteAreaGeom {
     /// The view's centre in row units after the smallest scroll that shows
     /// `span`, at the row height it has (`centre_row_showing`).
     pub(super) fn centre_row_showing(&self, span: PitchSpan) -> f32 {
-        let centre_row = (self.scroll_y + self.h * 0.5) / self.row_h;
+        let centre_row = clamped_centre_row(self.scroll_y, self.row_h, self.h);
         centre_row_showing(span, centre_row, self.h / self.row_h)
     }
 

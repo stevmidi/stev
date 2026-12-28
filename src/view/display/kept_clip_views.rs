@@ -58,10 +58,8 @@ impl KeptClipViews {
     /// its row height, which only the user changes.
     pub(super) fn crop(&mut self, clip_id: Uuid) {
         if let Some(view) = self.views.get_mut(&clip_id) {
-            *view = KeptClipView {
-                row_h: view.row_h,
-                ..KeptClipView::default()
-            };
+            view.px_per_beat = None;
+            view.centre_row = None;
         }
     }
 
