@@ -214,11 +214,11 @@ impl Display {
     /// app never zooms or scrolls the clip view on the user's behalf
     /// (`220-capture-without-pending-view.md`): no re-fit after an edit, no
     /// following the clip cursor or the playhead (an arranger cursor move is
-    /// the user's, and arrives as an event: `follow_arranger_cursor`). This only keeps the view valid — a zoom back at the
-    /// home scale becomes home again (`clip_zoom_state`), a scale that changed
-    /// without the user (a window resize at home) keeps the same tick at the
-    /// left edge, and the scroll stays within `clip_scroll_span`, which edits
-    /// can't shrink.
+    /// the user's, and arrives as an event: `follow_arranger_cursor`). This
+    /// only keeps the view valid — a zoom back at the home scale becomes home
+    /// again (`clip_zoom_state`), a scale that changed without the user (a
+    /// window resize at home) keeps the same tick at the left edge, and the
+    /// scroll stays within `clip_scroll_span`, which edits can't shrink.
     fn sync_clip_scroll(&mut self) {
         self.render.clip_px_per_beat = self.render.clip_px_per_beat.and_then(|px_per_beat| {
             clip_zoom_state(px_per_beat, 0.0, self.clip_home_px_per_beat())

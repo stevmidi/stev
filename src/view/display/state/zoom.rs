@@ -386,14 +386,15 @@ impl Display {
 
     /// Scrolls the clip view so the clip's cursor is in the middle, held
     /// within the scroll range: near the clip's ends it sits off the middle.
+    /// The scroll alone, never through `apply_clip_framing`: that floors the
+    /// scale at the whole clip, and a pane made wider leaves a zoom below it
+    /// (`sync_clip_scroll`), which a cursor move must not change.
     fn centre_clip_on_cursor(&mut self) {
         let cursor_tick = self.cursor_tick_atomic().load(Ordering::Relaxed);
-        let px_per_beat = self.clip_px_per_beat();
-        let ppt = px_per_beat_to_ppt(px_per_beat);
-        self.apply_clip_framing(Framing {
-            px_per_beat,
-            scroll_x: centred_scroll_x(cursor_tick, cursor_tick, ppt, self.content_w()),
-        });
+        let ppt = px_per_beat_to_ppt(self.clip_px_per_beat());
+        let range = self.clip_scroll_bounds(self.region_bounds_snapshot(), ppt);
+        let scroll_x = clip_scroll_centred_on(cursor_tick, ppt, self.content_w(), range);
+        self.set_clip_scroll(scroll_x, ppt);
     }
 
     /// The user moved the arranger cursor (`UiEvent::ArrangerCursorMoved`):
@@ -407,8 +408,7 @@ impl Display {
         }
         self.in_pane(Pane::Clip, |d| {
             let cursor_tick = d.cursor_tick_atomic().load(Ordering::Relaxed);
-            let ppt = px_per_beat_to_ppt(d.clip_px_per_beat());
-            let cursor_px = cursor_tick as f32 * ppt - d.render.clip_scroll_x;
+            let cursor_px = d.tick_to_x(cursor_tick) - d.content_origin_x();
             let at_home = d.render.clip_px_per_beat.is_none();
             if cursor_move_centres(at_home, cursor_px, d.content_w()) {
                 d.centre_clip_on_cursor();
@@ -503,9 +503,26 @@ impl Display {
 /// zoomed, so where the cursor lands on screen is known in advance; at home
 /// only when it is out of view, since the scroll range reaches past the home
 /// framing and centring would shift a clip that was never zoomed
-/// (`750-clip-view-state.md` decisions 9 and 10).
+/// (`750-clip-view-state.md` decisions 9 and 10). A cursor within
+/// [`EDGE_SLACK_PX`] of an edge is in view.
 fn cursor_move_centres(at_home: bool, cursor_px: f32, viewport_w: f32) -> bool {
-    !at_home || !(0.0..=viewport_w).contains(&cursor_px)
+    !at_home || !(-EDGE_SLACK_PX..=viewport_w + EDGE_SLACK_PX).contains(&cursor_px)
+}
+
+/// How far past the view's edge a cursor still counts as in view, in pixels:
+/// a clip often opens with its start exactly on the left edge, and float
+/// rounding puts a cursor there a hair outside it.
+const EDGE_SLACK_PX: f32 = 1.0;
+
+/// The clip-view scroll at `ppt` that puts `cursor_tick` in the middle of a
+/// `viewport_w`-wide view, held within the scroll range `(min, max)`.
+fn clip_scroll_centred_on(
+    cursor_tick: i32,
+    ppt: f32,
+    viewport_w: f32,
+    (min, max): (f32, f32),
+) -> f32 {
+    centred_scroll_x(cursor_tick, cursor_tick, ppt, viewport_w).clamp(min, max)
 }
 
 /// What clip-view `Z` frames: the hull of the selected notes' `[start, end)`
@@ -717,10 +734,10 @@ fn zoom_anchor_tick(
 #[cfg(test)]
 mod tests {
     use super::{
-        Framing, centred_scroll_x, clip_fit_framing, clip_zoom_state, clip_zoom_to_fit_range,
-        cursor_move_centres, default_arranger_px_per_beat, fit_framing, fit_px_per_beat,
-        min_arranger_px_per_beat, retimed_framing, zoom_anchor_tick, zoom_to_fit_range,
-        zoomed_clip_state, zoomed_px_per_beat, zoomed_scroll_x,
+        Framing, centred_scroll_x, clip_fit_framing, clip_scroll_centred_on, clip_zoom_state,
+        clip_zoom_to_fit_range, cursor_move_centres, default_arranger_px_per_beat, fit_framing,
+        fit_px_per_beat, min_arranger_px_per_beat, retimed_framing, zoom_anchor_tick,
+        zoom_to_fit_range, zoomed_clip_state, zoomed_px_per_beat, zoomed_scroll_x,
     };
     use crate::core::config::{
         ARRANGER_MIN_PX_PER_BEAT, ARRANGER_ZOOM_OUT_HEADROOM, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
@@ -729,6 +746,7 @@ mod tests {
     use crate::core::input_event::TimeSelectionRect;
     use crate::core::time::{Meter, beats_to_ticks, px_per_beat_to_ppt};
     use crate::models::clip::EventSpaceRetime;
+    use crate::view::display::state::scroll::clip_scroll_range;
 
     #[test]
     fn the_default_view_is_128_quarters_wide_whatever_the_meter() {
@@ -872,9 +890,43 @@ mod tests {
         for in_view in [0.0, 400.0, 1000.0] {
             assert!(!cursor_move_centres(true, in_view, 1000.0));
         }
-        for out_of_view in [-1.0, 1001.0] {
+        for out_of_view in [-2.0, 1002.0] {
             assert!(cursor_move_centres(true, out_of_view, 1000.0));
         }
+    }
+
+    /// Regression: a clip opened with its start on the left edge, the cursor
+    /// on it. Mapped through the pane's origin it rounds to a hair left of
+    /// the edge, which counted as out of view and scrolled an unzoomed clip.
+    #[test]
+    fn a_cursor_rounded_off_the_edge_is_in_view_at_home() {
+        let (content_w, origin_x) = (1100.0_f32, 400.0_f32);
+        let start = Meter::FOUR_FOUR.bars_to_ticks(7);
+        let ppt = content_w / Meter::FOUR_FOUR.bars_to_ticks(2) as f32;
+        let scroll_x = start as f32 * ppt;
+        let cursor_px = (start as f32 * ppt + origin_x - scroll_x) - origin_x;
+        assert!(cursor_px < 0.0, "the rounding this guards against");
+        assert!(!cursor_move_centres(true, cursor_px, content_w));
+    }
+
+    /// Regression: a pane made wider leaves a zoomed clip below the
+    /// whole-clip scale, where the scroll range is one point. The follow
+    /// scrolls at that scale, onto the clip's start, instead of raising it.
+    #[test]
+    fn centring_works_at_a_scale_wider_than_the_whole_clip() {
+        let (start, end) = (0, Meter::FOUR_FOUR.bars_to_ticks(2));
+        let content_w = 1600.0;
+        let ppt = 1000.0 / end as f32;
+        let range = clip_scroll_range(start, end, ppt, content_w);
+        assert_eq!(clip_scroll_centred_on(end, ppt, content_w, range), 0.0);
+
+        // Zoomed in past it, the cursor is in the middle, held at the ends.
+        let ppt = 4.0 * content_w / end as f32;
+        let range = clip_scroll_range(start, end, ppt, content_w);
+        let centred = |tick| clip_scroll_centred_on(tick, ppt, content_w, range);
+        assert_eq!(centred(end / 2), 2.0 * content_w - content_w / 2.0);
+        assert_eq!(centred(start), 0.0);
+        assert_eq!(centred(end), 3.0 * content_w);
     }
 
     #[test]
