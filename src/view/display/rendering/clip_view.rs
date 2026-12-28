@@ -95,8 +95,9 @@ impl Display {
     /// A capture commit put a take of `pitches` into clip `clip_id`
     /// (`UiEvent::CaptureInserted`): if it is the open clip and any of the
     /// take's rows is out of view, scrolls the piano roll just far enough to
-    /// show them (`NoteAreaGeom::centre_row_showing`), never changing the row
-    /// height. A take already in view moves nothing. Decided from what is on
+    /// show them (`NoteAreaGeom::scroll_to_show`), never changing the row
+    /// height. A take already in view moves nothing, nor does one too tall to
+    /// show whole while its median note is in view. Decided from what is on
     /// screen, never from whether the user has scrolled (`220`: no stored
     /// mode-like state). The time axis is left alone.
     pub(in crate::view::display) fn scroll_to_take(&mut self, clip_id: Uuid, pitches: PitchSpan) {
@@ -104,9 +105,8 @@ impl Display {
             return;
         }
         self.in_pane(Pane::Clip, |d| {
-            let geom = d.note_area_geom();
-            if !geom.shows_rows((pitches.lo, pitches.hi)) {
-                d.render.clip_centre_row = Some(geom.centre_row_showing(pitches));
+            if let Some(centre_row) = d.note_area_geom().scroll_to_show(pitches) {
+                d.render.clip_centre_row = Some(centre_row);
             }
         });
     }

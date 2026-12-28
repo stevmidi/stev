@@ -132,6 +132,11 @@ fn centre_row_of(span: PitchSpan) -> f32 {
     (cum_height_from_top(span.hi, 1.0) + cum_height_from_top(span.lo, 1.0) + 1.0) * 0.5
 }
 
+/// How many rows `span` covers.
+fn span_rows(span: PitchSpan) -> f32 {
+    f32::from(span.hi - span.lo) + 1.0
+}
+
 /// The centre nearest `centre_row` (row units) that shows all of `span` in a
 /// view `view_rows` rows tall. When it is too tall for that, the median note
 /// in the middle, the view held inside the span: never the empty rows between
@@ -142,7 +147,7 @@ fn centre_row_showing(span: PitchSpan, centre_row: f32, view_rows: f32) -> f32 {
     let half = view_rows * 0.5;
     // `max` then `min`, not `clamp`: at an exact fit the bounds may cross by
     // a rounding error.
-    if bottom - top <= view_rows {
+    if span_rows(span) <= view_rows {
         centre_row.max(bottom - half).min(top + half)
     } else {
         let median_row = cum_height_from_top(span.median, 1.0) + 0.5;
@@ -250,10 +255,21 @@ impl NoteAreaGeom {
     }
 
     /// The view's centre in row units after the smallest scroll that shows
-    /// `span`, at the row height it has (`centre_row_showing`).
-    pub(super) fn centre_row_showing(&self, span: PitchSpan) -> f32 {
+    /// `span`, at the row height it has (`centre_row_showing`). `None` when
+    /// the view can stay: all of the span is in view, or it is too tall for
+    /// that and its median note is.
+    pub(super) fn scroll_to_show(&self, span: PitchSpan) -> Option<f32> {
+        let view_rows = self.h / self.row_h;
+        let must_show = if span_rows(span) <= view_rows {
+            (span.lo, span.hi)
+        } else {
+            (span.median, span.median)
+        };
+        if self.shows_rows(must_show) {
+            return None;
+        }
         let centre_row = clamped_centre_row(self.scroll_y, self.row_h, self.h);
-        centre_row_showing(span, centre_row, self.h / self.row_h)
+        Some(centre_row_showing(span, centre_row, view_rows))
     }
 
     /// Screen y of the top edge of `note`'s row.
@@ -279,10 +295,8 @@ impl NoteAreaGeom {
         self.top + row * self.row_h - self.scroll_y
     }
 
-    /// Whether every row of `lo..=hi` is wholly inside the viewport — a
-    /// capture's take landed in view, so the view stays put
-    /// (`Display::scroll_to_take`).
-    pub(super) fn shows_rows(&self, (lo, hi): (u8, u8)) -> bool {
+    /// Whether every row of `lo..=hi` is wholly inside the viewport.
+    fn shows_rows(&self, (lo, hi): (u8, u8)) -> bool {
         // Half a pixel of slack for float error at an exact fit.
         let top = cum_height_from_top(hi, self.row_h);
         let bottom = cum_height_from_top(lo, self.row_h) + self.row_h;
@@ -674,7 +688,7 @@ mod tests {
         let h = 12.0 * KEY_ROW_H;
         let geom = framed(0.0, h, (60, 71), None, None);
         let scrolled = |pitches| {
-            let centre = geom.centre_row_showing(span(pitches));
+            let centre = geom.scroll_to_show(span(pitches)).unwrap();
             framed(0.0, h, (60, 71), Some(centre), None)
         };
         for (pitches, rows) in [((70, 74), (63, 74)), ((50, 52), (50, 61))] {
@@ -684,6 +698,25 @@ mod tests {
         }
         // Too tall to show whole: its median note.
         assert!(scrolled((20, 60)).shows_rows((40, 40)));
+        assert_eq!(geom.scroll_to_show(span((62, 70))), None, "in view");
+    }
+
+    /// Regression: a take too tall to show whole was never "in view", so the
+    /// view jumped to its median note on every capture and redo.
+    #[test]
+    fn a_take_too_tall_to_show_leaves_a_view_on_its_median_note_alone() {
+        // Rows 60..=71 on screen.
+        let geom = framed(0.0, 12.0 * KEY_ROW_H, (60, 71), None, None);
+        let take = |median| PitchSpan {
+            lo: 36,
+            hi: 84,
+            median,
+        };
+        assert_eq!(geom.scroll_to_show(take(62)), None);
+        let centre = geom.scroll_to_show(take(48)).unwrap();
+        let after = framed(0.0, geom.h, (60, 71), Some(centre), None);
+        assert!(after.shows_rows((48, 48)));
+        assert_eq!(after.scroll_to_show(take(48)), None, "the next capture");
     }
 
     #[test]
