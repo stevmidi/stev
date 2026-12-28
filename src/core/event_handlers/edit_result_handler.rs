@@ -301,6 +301,11 @@ impl EventHandlers {
                         let clip = ClipMetadata::from_clip(track_idx, clip);
                         self.ui_event_tx.send(UiEvent::ClipUpdated { clip }).ok();
                     }
+                    // The view kept for the clip goes, open or not
+                    // (`750-clip-view-state.md` decision 5).
+                    if cropped {
+                        self.ui_event_tx.send(UiEvent::ClipCropped { clip_id }).ok();
+                    }
                     return;
                 }
 

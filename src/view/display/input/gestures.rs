@@ -513,8 +513,7 @@ impl Display {
     /// the click is not forwarded as a normal `MouseClickedTicks`.
     ///
     /// First selects the clip exactly as a plain click there would
-    /// (`SelectTrackAt` + `SetCursorAndSelectClip`, via a synthesized
-    /// `MouseClickedTicks`), using the clip's own `start_tick` rather than
+    /// (`PlaceCursorOnTrack`, via a synthesized `MouseClickedTicks`), using the clip's own `start_tick` rather than
     /// the raw press position — that's always inside the clip regardless of
     /// which edge was grabbed, sidestepping the exclusive-end hit-test edge
     /// case. The subsequent drag then drives the "selected clip" resize

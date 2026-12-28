@@ -70,7 +70,7 @@ The clip view doesn't follow the cursor either. An arranger cursor move already 
 - `show_lead_clip` frames the clip at home first, since the home span and reach are needed either way, then applies what was kept: the zoom through `clip_zoom_state`, which holds it to the clip as it is now, and the scroll through `clip_scroll_bounds`.
 - A take session (`020` § Views) shows a take of its own: nothing is kept for it. The view's whole framing is set aside when the session opens (`ClipFraming`) and put back when it ends on the same clip (decision 15).
 - `zoom_clip_back` goes home on an empty history.
-- Tests: the pure parts in `mod tests` (the centred and clamped scroll, whether any note is in view, what is kept from which fields), and the case above, a lead change while hidden.
+- Tests: the pure parts in `mod tests` (whether any note is in view, what is kept and when, the framing set aside and put back), and the case above, a lead change while hidden.
 
 **Phase 2: the follow.**
 
@@ -80,7 +80,7 @@ The clip view doesn't follow the cursor either. An arranger cursor move already 
 
 ### Changes while building
 
-- **The bookkeeping is a type of its own** (`kept_clip_views.rs`, `KeptClipViews`): the kept views and which clip the fields on screen belong to. A clip owns them only while the clip view shows it. Hidden, or with a take on screen, nothing owns them, so nothing is kept from them and what was kept waits. `Shift+Tab` from the arranger hides the panel without a `ClipExited`, so it keeps the view itself.
+- **The bookkeeping is a type of its own** (`kept_clip_views.rs`, `KeptClipViews`): the kept views and which clip the fields on screen belong to. A clip owns them only while the clip view shows it. Hidden, or with a take on screen, nothing owns them, so nothing is kept from them and what was kept waits. `Shift+Tab` from the arranger hides the panel without a `ClipExited`, so every hide goes through `hide_clip_panel`, which keeps the view first.
 
 ### Docs the build owes
 

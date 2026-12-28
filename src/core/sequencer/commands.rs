@@ -438,6 +438,15 @@ pub(crate) enum SequencerCommand {
     /// Mouse-driven track selection: selects the track at `idx` directly,
     /// e.g. a click on an arranger lane. No-ops on an out-of-range index.
     SelectTrackAt(usize),
+    /// A click in an arranger lane: the cursor to `tick`, then the track and
+    /// the clip under the cursor selected. One command, so the clip view
+    /// never opens the clip around the cursor's old place.
+    PlaceCursorOnTrack {
+        /// The clicked lane's track. Out of range, only the cursor moves.
+        track_idx: usize,
+        /// Absolute tick, snapped by the view.
+        tick: i32,
+    },
     /// Set a track's output routing (a MIDI channel or a hosted instrument
     /// plugin — see [`TrackOutput`]). Sent from the track header's output
     /// menu and the browser panel's Plugins category. Answered with

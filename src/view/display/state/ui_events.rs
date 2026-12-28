@@ -77,9 +77,15 @@ impl Display {
                     self.reframe_after_capture(clip_id, pitch_range);
                 }
                 UiEvent::ClipCropped { clip_id } => {
-                    // The crop may have moved the clip's ticks under them.
-                    self.clear_clip_time_spans();
                     self.render.kept_clip_views.forget(clip_id);
+                    let is_lead = self
+                        .lead_clip_time
+                        .as_ref()
+                        .is_some_and(|lead| lead.clip_id == clip_id);
+                    if is_lead {
+                        // The crop may have moved the clip's ticks under them.
+                        self.clear_clip_time_spans();
+                    }
                     if self.is_open_clip(clip_id) {
                         self.frame_clip_afresh();
                     }
@@ -98,12 +104,11 @@ impl Display {
                     start_tick,
                     room,
                 } => {
-                    // Kept as any clip's left view is, too, in case the
-                    // session ends on another clip.
-                    let open_clip = self.render.kept_clip_views.open_clip();
-                    self.leave_clip_framing();
-                    let framing_before =
-                        open_clip.map(|clip_id| (clip_id, self.render.take_clip_framing()));
+                    let framing_before = self
+                        .render
+                        .kept_clip_views
+                        .open_clip()
+                        .map(|clip_id| (clip_id, self.render.take_clip_framing()));
                     self.take_session = Some(TakeSessionView {
                         start_tick,
                         room,
@@ -131,15 +136,12 @@ impl Display {
                         self.render.restore_clip_framing(framing);
                     }
                     if !panel_was_visible {
-                        self.leave_clip_framing();
+                        self.hide_clip_panel();
                     }
-                    self.render.clip_panel.visible = panel_was_visible;
                     self.clear_gestures();
                 }
                 UiEvent::ClipExited => {
-                    self.leave_clip_framing();
-                    // Leaving the clip view hides the panel.
-                    self.render.clip_panel.visible = false;
+                    self.hide_clip_panel();
                     self.clear_lead_clip_shapes();
                     // The arranger keeps its own scroll; follow re-arms, so
                     // it pages to the cursor if the clip view moved it off

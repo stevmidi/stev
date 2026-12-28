@@ -95,12 +95,19 @@ impl Display {
 
     /// Keeps the open clip's zoom, row height and vertical scroll before the
     /// clip view shows something else or hides.
-    pub(in crate::view::display) fn leave_clip_framing(&mut self) {
+    fn leave_clip_framing(&mut self) {
         self.render.kept_clip_views.leave(KeptClipView {
             px_per_beat: self.render.clip_px_per_beat,
             row_h: self.render.clip_row_h,
             centre_row: self.render.clip_centre_row,
         });
+    }
+
+    /// Hides the clip panel, the open clip's view kept first: hidden, the
+    /// view's fields belong to no clip.
+    pub(in crate::view::display) fn hide_clip_panel(&mut self) {
+        self.leave_clip_framing();
+        self.render.clip_panel.visible = false;
     }
 
     /// Puts the clip view at the home framing of the lead clip as it is now,

@@ -246,16 +246,29 @@ impl RenderState {
     /// Puts back a framing [`take_clip_framing`](Self::take_clip_framing)
     /// took, home and `Z` history included.
     pub(super) fn restore_clip_framing(&mut self, framing: ClipFraming) {
-        self.clip_px_per_beat = framing.px_per_beat;
-        self.clip_scroll_x = framing.scroll_x;
-        self.clip_last_ppt = framing.last_ppt;
-        self.clip_home_span = framing.home_span;
-        self.clip_home_reach = framing.home_reach;
-        self.clip_drag_span = framing.drag_span;
-        self.clip_home_notes = framing.home_notes;
-        self.clip_centre_row = framing.centre_row;
-        self.clip_row_h = framing.row_h;
-        self.clip_zoom_history = framing.zoom_history;
+        // Destructured, so a field added to `ClipFraming` can't be missed here.
+        let ClipFraming {
+            px_per_beat,
+            scroll_x,
+            last_ppt,
+            home_span,
+            home_reach,
+            drag_span,
+            home_notes,
+            centre_row,
+            row_h,
+            zoom_history,
+        } = framing;
+        self.clip_px_per_beat = px_per_beat;
+        self.clip_scroll_x = scroll_x;
+        self.clip_last_ppt = last_ppt;
+        self.clip_home_span = home_span;
+        self.clip_home_reach = home_reach;
+        self.clip_drag_span = drag_span;
+        self.clip_home_notes = home_notes;
+        self.clip_centre_row = centre_row;
+        self.clip_row_h = row_h;
+        self.clip_zoom_history = zoom_history;
     }
 }
 

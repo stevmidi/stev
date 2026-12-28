@@ -257,6 +257,20 @@ impl EventHandlers {
         sequencer.sync_selected_clip_cursor_with_arranger();
     }
 
+    /// A click in a track's lane: the cursor first, so the lead clip is
+    /// picked once, at the click, and announced with its cursor already there
+    /// (the clip view opens a zoomed-in clip centred on it).
+    pub(super) fn place_cursor_on_track_workflow(
+        &self,
+        sequencer: &mut Sequencer,
+        track_idx: usize,
+        tick: i32,
+    ) {
+        sequencer.set_cursor_tick(tick);
+        self.select_track_workflow(sequencer, track_idx);
+        self.sync_clip_selection_to_cursor_workflow(sequencer);
+    }
+
     /// The arranger clip band press: puts the cursor on the clip's start,
     /// selects its track and the clip, and marquees exactly its span — the
     /// one-press equivalent of dragging a time selection edge to edge over
@@ -404,6 +418,26 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Regression: a click on another track announced the clip under the old
+    /// cursor before the cursor moved, so a zoomed-in clip could open centred
+    /// on the old place.
+    #[test]
+    fn a_click_on_another_track_announces_the_clip_with_its_cursor_at_the_click() {
+        let mut h = harness();
+        let (clip_id, _) = add_clip(&mut h.sequencer, 0);
+        h.handlers.select_track_workflow(&mut h.sequencer, 1);
+        h.ui_events.try_iter().for_each(drop);
+
+        h.handlers
+            .place_cursor_on_track_workflow(&mut h.sequencer, 0, 960);
+
+        let cursor = h.sequencer.selected_clip().map(|clip| clip.cursor_tick());
+        assert_eq!(cursor, Some(960));
+        assert_eq!(h.sequencer.cursor_tick(), 960);
+        let announced: Vec<_> = lead_changes(&h.ui_events).into_iter().flatten().collect();
+        assert_eq!(announced, [clip_id], "once, not at the old cursor first");
     }
 
     /// Moving the cursor onto another clip makes it the lead clip, tells the

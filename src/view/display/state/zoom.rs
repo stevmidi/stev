@@ -365,11 +365,13 @@ impl Display {
     /// notes, and the zoom, centred on the clip's cursor. The zoom is judged
     /// against the clip as it is now (`clip_zoom_state`).
     pub(in crate::view::display) fn apply_kept_clip_view(&mut self, kept: KeptClipView) {
-        self.render.clip_row_h = kept.row_h;
-        self.render.clip_centre_row = kept.centre_row;
-        if !self.shows_any_home_note() {
-            self.render.clip_row_h = None;
-            self.render.clip_centre_row = None;
+        if kept.row_h.is_some() || kept.centre_row.is_some() {
+            self.render.clip_row_h = kept.row_h;
+            self.render.clip_centre_row = kept.centre_row;
+            if !self.shows_any_home_note() {
+                self.render.clip_row_h = None;
+                self.render.clip_centre_row = None;
+            }
         }
 
         let home = self.clip_home_px_per_beat();
@@ -383,15 +385,15 @@ impl Display {
     }
 
     /// Scrolls the clip view so the clip's cursor is in the middle, held
-    /// within the scroll range.
+    /// within the scroll range: near the clip's ends it sits off the middle.
     fn centre_clip_on_cursor(&mut self) {
         let cursor_tick = self.cursor_tick_atomic().load(Ordering::Relaxed);
-        let ppt = px_per_beat_to_ppt(self.clip_px_per_beat());
-        let bounds = self.clip_scroll_bounds(self.region_bounds_snapshot(), ppt);
-        self.set_clip_scroll(
-            cursor_centred_scroll_x(cursor_tick, ppt, self.content_w(), bounds),
-            ppt,
-        );
+        let px_per_beat = self.clip_px_per_beat();
+        let ppt = px_per_beat_to_ppt(px_per_beat);
+        self.apply_clip_framing(Framing {
+            px_per_beat,
+            scroll_x: centred_scroll_x(cursor_tick, cursor_tick, ppt, self.content_w()),
+        });
     }
 
     /// What the clip view shows right now, as a restorable framing — the home
@@ -579,17 +581,6 @@ fn centred_scroll_x(start: i32, end: i32, ppt: f32, content_w: f32) -> f32 {
     (start + end) as f32 / 2.0 * ppt - content_w / 2.0
 }
 
-/// The scroll that puts `cursor_tick` in the middle of a view `content_w`
-/// wide, held to `bounds`: near the clip's ends the cursor sits off the middle.
-fn cursor_centred_scroll_x(
-    cursor_tick: i32,
-    ppt: f32,
-    content_w: f32,
-    (min_scroll_x, max_scroll_x): (f32, f32),
-) -> f32 {
-    centred_scroll_x(cursor_tick, cursor_tick, ppt, content_w).clamp(min_scroll_x, max_scroll_x)
-}
-
 /// The default arranger view's width in quarter notes: `BARS_IN_VIEWPORT`
 /// bars of 4/4 in every meter. Zoom is pixels per quarter, so a meter change
 /// never refits or rescrolls the view (`archive/270-time-signature.md`).
@@ -697,9 +688,9 @@ fn zoom_anchor_tick(
 mod tests {
     use super::{
         Framing, centred_scroll_x, clip_fit_framing, clip_zoom_state, clip_zoom_to_fit_range,
-        cursor_centred_scroll_x, default_arranger_px_per_beat, fit_framing, fit_px_per_beat,
-        min_arranger_px_per_beat, retimed_framing, zoom_anchor_tick, zoom_to_fit_range,
-        zoomed_clip_state, zoomed_px_per_beat, zoomed_scroll_x,
+        default_arranger_px_per_beat, fit_framing, fit_px_per_beat, min_arranger_px_per_beat,
+        retimed_framing, zoom_anchor_tick, zoom_to_fit_range, zoomed_clip_state,
+        zoomed_px_per_beat, zoomed_scroll_x,
     };
     use crate::core::config::{
         ARRANGER_MIN_PX_PER_BEAT, ARRANGER_ZOOM_OUT_HEADROOM, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
@@ -1145,15 +1136,6 @@ mod tests {
         let beat = beats_to_ticks(1.0);
         let framing = clip_fit_framing((0, beat), (0, beat), 4000.0, 4000.0);
         assert_eq!(framing.px_per_beat, MAX_PX_PER_BEAT);
-    }
-
-    #[test]
-    fn a_kept_zoom_opens_centred_on_the_cursor_within_the_clip() {
-        // A tenth of a pixel per tick: 1000px shows 10,000 ticks of 40,000.
-        let scroll = |cursor| cursor_centred_scroll_x(cursor, 0.1, 1000.0, (0.0, 3000.0));
-        assert_eq!(scroll(20_000), 1500.0, "in the middle");
-        assert_eq!(scroll(2_000), 0.0, "held at the clip's start");
-        assert_eq!(scroll(39_000), 3000.0, "held at its end");
     }
 
     /// Regression: Enter's tempo fit on a long capture rescaled the clip's

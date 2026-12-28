@@ -451,10 +451,18 @@ impl EventHandlers {
                 track_idx,
                 performance_lane_hit,
             } => match pane {
-                Pane::Arranger => {
-                    self.select_arranger_row(*track_idx, *performance_lane_hit);
-                    self.place_cursor(Pane::Arranger, *tick_x);
-                }
+                Pane::Arranger => match track_idx {
+                    Some(track_idx) if !*performance_lane_hit => {
+                        self.send_sequencer(SequencerCommand::PlaceCursorOnTrack {
+                            track_idx: *track_idx,
+                            tick: *tick_x,
+                        });
+                    }
+                    _ => {
+                        self.select_arranger_row(*track_idx, *performance_lane_hit);
+                        self.place_cursor(Pane::Arranger, *tick_x);
+                    }
+                },
                 Pane::Clip => {
                     self.place_cursor(Pane::Clip, *tick_x);
                     self.send_sequencer(SequencerCommand::SelectClipEvent(*event_id));
@@ -838,7 +846,8 @@ impl EventHandlers {
 
     // --- Input routing ---
     /// Selects the arranger row a click landed on: the performance lane, or
-    /// track `track_idx`. The selection half of a lane or header click.
+    /// track `track_idx`. A header click, and the selection half of a click
+    /// on the performance lane.
     fn select_arranger_row(&self, track_idx: Option<usize>, performance_lane_hit: bool) {
         if performance_lane_hit {
             self.send_sequencer(SequencerCommand::SelectPerformanceLane);
@@ -848,8 +857,8 @@ impl EventHandlers {
     }
 
     /// Places `pane`'s cursor at `tick` — the arranger's transport cursor
-    /// (re-syncing the lead clip) or the lead clip's own cursor. The cursor
-    /// half of a lane click, and all of a `SetCursorTick`.
+    /// (re-syncing the lead clip) or the lead clip's own cursor. All of a
+    /// `SetCursorTick`, and the cursor half of a click on no track's lane.
     fn place_cursor(&self, pane: Pane, tick: i32) {
         match pane {
             Pane::Arranger => {
@@ -1003,7 +1012,7 @@ mod tests {
     use crate::core::input_event::{CaptureFrame, InputEvent, TimeSelectionRect};
     use crate::core::sequencer::SequencerCommand;
     use crate::core::transport::TransportCommand;
-    use crate::core::view_state::ViewState;
+    use crate::core::view_state::{Pane, ViewState};
 
     /// `⇧⌘V` is Paste Time in the arranger and `⌘V` the plain paste; the
     /// clip view ignores the ⇧ and pastes notes either way.
@@ -1046,6 +1055,30 @@ mod tests {
             h.sequencer_commands.try_recv(),
             Ok(SequencerCommand::Commit { frame: f }) if f == frame
         ));
+    }
+
+    /// A lane click is one command, the cursor and the track together: as
+    /// two, the clip view could open the clip around the old cursor.
+    #[test]
+    fn a_lane_click_places_the_cursor_and_the_track_together() {
+        let h = harness();
+        h.handlers
+            .handle_input_event(&InputEvent::MouseClickedTicks {
+                pane: Pane::Arranger,
+                tick_x: 960,
+                event_id: None,
+                track_idx: Some(1),
+                performance_lane_hit: false,
+            });
+        assert!(matches!(
+            h.sequencer_commands.try_recv(),
+            Ok(SequencerCommand::PlaceCursorOnTrack {
+                track_idx: 1,
+                tick: 960
+            })
+        ));
+        assert!(h.sequencer_commands.is_empty());
+        assert!(h.transport_commands.is_empty());
     }
 
     /// The note arrows' view-resolved press reaches the sequencer as it

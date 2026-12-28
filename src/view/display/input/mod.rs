@@ -994,8 +994,7 @@ impl Display {
                 && self.view_state() == ViewState::Arranger
                 && self.render.clip_panel.visible =>
             {
-                self.leave_clip_framing();
-                self.render.clip_panel.visible = false;
+                self.hide_clip_panel();
                 true
             }
             // Two-finger trackpad / wheel scroll. View-local (mutates the

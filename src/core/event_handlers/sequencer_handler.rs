@@ -522,6 +522,10 @@ impl EventHandlers {
                 self.select_track_workflow(sequencer, *idx);
             }
 
+            SequencerCommand::PlaceCursorOnTrack { track_idx, tick } => {
+                self.place_cursor_on_track_workflow(sequencer, *track_idx, *tick);
+            }
+
             SequencerCommand::SelectPerformanceLane => {
                 self.select_performance_lane_workflow(sequencer);
             }
@@ -2403,6 +2407,27 @@ mod tests {
         assert_eq!(reframes(&mut h, SequencerCommand::CropClip), 0);
         let quantize = SequencerCommand::QuantizeEvents { span: None };
         assert_eq!(reframes(&mut h, quantize), 0);
+    }
+
+    /// Regression: a crop undone after the lead moved to another clip never
+    /// told the view, which kept the cropped clip's zoom for its next opening.
+    #[test]
+    fn a_crop_undone_on_a_clip_that_is_not_the_lead_tells_the_view() {
+        let (mut h, clip_id, _) = harness_with_clip();
+        add_hidden_note(&mut h, clip_id);
+        let mut record = Record::new();
+        run_command(&mut h, &mut record, SequencerCommand::CropClip);
+        run_command(&mut h, &mut record, SequencerCommand::SelectTrackAt(1));
+        assert_ne!(h.sequencer.selected_clip_id(), Some(clip_id));
+        h.ui_events.try_iter().for_each(drop);
+
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        let cropped = h
+            .ui_events
+            .try_iter()
+            .filter(|event| matches!(event, UiEvent::ClipCropped { clip_id: id } if *id == clip_id))
+            .count();
+        assert_eq!(cropped, 1);
     }
 
     /// The arranger's `⌘J` with no marquee spanning time, or one over

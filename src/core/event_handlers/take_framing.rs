@@ -86,6 +86,7 @@ impl EventHandlers {
             | SequencerCommand::SelectNextTrack
             | SequencerCommand::SelectPrevTrack
             | SequencerCommand::SelectTrackAt(_)
+            | SequencerCommand::PlaceCursorOnTrack { .. }
             | SequencerCommand::SelectPerformanceLane
             | SequencerCommand::SelectClipSpan { .. }
             | SequencerCommand::ProjectAction {

@@ -472,6 +472,14 @@ const CASES: &[Case] = &[
         command: |_| SequencerCommand::SelectTrackAt(MAX_TRACKS - 1),
     },
     Case {
+        name: "PlaceCursorOnTrack",
+        setup: none,
+        command: |_| SequencerCommand::PlaceCursorOnTrack {
+            track_idx: MAX_TRACKS - 1,
+            tick: 0,
+        },
+    },
+    Case {
         name: "SetTrackOutput (to MIDI Out)",
         setup: none,
         command: |_| SequencerCommand::SetTrackOutput {
