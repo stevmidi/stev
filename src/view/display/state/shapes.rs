@@ -165,4 +165,19 @@ mod tests {
         assert!(ClipShape::from_metadata(metadata(true)).is_muted());
         assert!(!ClipShape::from_metadata(metadata(false)).is_muted());
     }
+
+    /// The track's thumbnail scale is derived from these spans, so a note
+    /// edit must move them with the thumbnail.
+    #[test]
+    fn pitch_span_follows_the_thumbnail() {
+        let mut shape = ClipShape::from_metadata(ClipMetadata {
+            note_thumbnails: vec![(0.0, 0.5, 60), (0.5, 1.0, 48)],
+            ..metadata(false)
+        });
+        assert_eq!(shape.pitch_span(), Some((48, 60)));
+        shape.update_note_thumbnails(vec![(0.0, 0.5, 72)]);
+        assert_eq!(shape.pitch_span(), Some((72, 72)));
+        shape.update_note_thumbnails(Vec::new());
+        assert_eq!(shape.pitch_span(), None);
+    }
 }

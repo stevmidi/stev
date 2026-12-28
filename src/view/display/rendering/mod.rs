@@ -44,6 +44,7 @@ use crate::core::config::MAX_TRACKS;
 use crate::core::plugin_host::exit_without_destructors;
 use crate::core::time::monotonic_nanos;
 use crate::models::automation::move_in_force;
+use crate::models::clip::min_max;
 use crate::view::appkit::sync_menu_shortcuts;
 
 use self::arranger::{lane_grid_fill, track_name_color};
@@ -525,6 +526,43 @@ pub(super) fn thumbnail_note_h(body_h: f32) -> f32 {
 /// unit-tested.
 pub(super) fn thumbnail_note_y(body_top: f32, body_h: f32, note_h: f32, pitch_frac: f32) -> f32 {
     body_top + (1.0 - pitch_frac) * (body_h - note_h).max(0.0)
+}
+
+/// The fewest semitones a track's thumbnails span: two octaves, so a line of
+/// a few close notes stays a gentle one instead of filling the clip's height.
+const THUMBNAIL_MIN_SEMITONES: f32 = 24.0;
+
+/// The step a [`THUMBNAIL_MIN_SEMITONES`] window moves by: an octave, C to C.
+const THUMBNAIL_WINDOW_STEP: f32 = 12.0;
+
+/// The smallest span holding both `a` and `b`, each a lowest and highest note.
+pub(super) fn join_pitch_spans(a: Option<(u8, u8)>, b: Option<(u8, u8)>) -> Option<(u8, u8)> {
+    min_max(a.into_iter().chain(b).flat_map(|(lo, hi)| [lo, hi]))
+}
+
+/// The pitches at the bottom and top of a thumbnail's note area for a track
+/// whose clips' notes span `lo..=hi`: that span, or for a narrower one than
+/// [`THUMBNAIL_MIN_SEMITONES`] a window of that size around it. The window
+/// starts on the octave that centres the notes best, moved off it only as far
+/// as holding them all takes. Centred exactly, it would follow every edit of
+/// the highest or lowest note, shifting notes nobody touched and hiding a
+/// transpose of the track's only clip. Pure, unit-tested.
+pub(super) fn thumbnail_pitch_range((lo, hi): (u8, u8)) -> (f32, f32) {
+    let (lo, hi) = (f32::from(lo), f32::from(hi));
+    if hi - lo >= THUMBNAIL_MIN_SEMITONES {
+        return (lo, hi);
+    }
+    let centred = (lo + hi - THUMBNAIL_MIN_SEMITONES) * 0.5;
+    let bottom = ((centred / THUMBNAIL_WINDOW_STEP).round() * THUMBNAIL_WINDOW_STEP)
+        .clamp(hi - THUMBNAIL_MIN_SEMITONES, lo);
+    (bottom, bottom + THUMBNAIL_MIN_SEMITONES)
+}
+
+/// `note`'s height in a thumbnail showing the pitches `lo..=hi`
+/// ([`thumbnail_pitch_range`], which holds every note drawn with it),
+/// `0.0..=1.0` for [`thumbnail_note_y`].
+pub(super) fn thumbnail_pitch_frac(note: u8, (lo, hi): (f32, f32)) -> f32 {
+    (f32::from(note) - lo) / (hi - lo)
 }
 
 /// Width of the arranger's horizontal lane boundaries — the track-to-track
@@ -2149,7 +2187,8 @@ mod tests {
         tick_overlap, track_header_rects, track_name_row,
     };
     use super::{
-        CLIP_CORNER_R, clip_corners, rounded_body_part, thumbnail_note_h, thumbnail_note_y,
+        CLIP_CORNER_R, THUMBNAIL_MIN_SEMITONES, clip_corners, join_pitch_spans, rounded_body_part,
+        thumbnail_note_h, thumbnail_note_y, thumbnail_pitch_frac, thumbnail_pitch_range,
     };
     use super::{
         ClipResizeDrag, ClipResizeEdge, NotePart, clip_edge_hit, note_at_grid_point, note_part_at,
@@ -2487,6 +2526,60 @@ mod tests {
         assert_eq!(thumbnail_note_y(top, h, note_h, 0.0) + note_h, top + h);
         // A note area shorter than a bar pins every note to its top.
         assert_eq!(thumbnail_note_y(top, 1.0, 2.0, 0.0), top);
+    }
+
+    #[test]
+    fn thumbnail_range_fits_the_track_but_never_under_two_octaves() {
+        // Wider than two octaves: the notes themselves.
+        assert_eq!(thumbnail_pitch_range((30, 70)), (30.0, 70.0));
+        // Narrower: two octaves from C to C around the notes.
+        let range = thumbnail_pitch_range((60, 60));
+        assert_eq!(range, (48.0, 72.0));
+        assert_eq!(thumbnail_pitch_frac(60, range), 0.5);
+        // No C-to-C window holds these: moved just far enough to.
+        assert_eq!(thumbnail_pitch_range((59, 75)), (59.0, 83.0));
+    }
+
+    /// Every note must land inside the note area, nothing clamps it there.
+    #[test]
+    fn thumbnail_range_holds_every_note_of_the_track() {
+        for lo in 0..=127 {
+            for hi in lo..=127 {
+                let (bottom, top) = thumbnail_pitch_range((lo, hi));
+                assert!(bottom <= f32::from(lo) && f32::from(hi) <= top);
+                assert!(top - bottom >= THUMBNAIL_MIN_SEMITONES);
+            }
+        }
+    }
+
+    /// Regression: the window was centred exactly on the notes, so raising a
+    /// track's top note lowered all its others, and a transposed only clip
+    /// looked the same as before.
+    #[test]
+    fn a_small_edit_leaves_the_thumbnail_range_alone() {
+        let range = thumbnail_pitch_range((60, 64));
+        assert_eq!(thumbnail_pitch_range((60, 66)), range);
+        assert_eq!(thumbnail_pitch_range((62, 66)), range);
+        assert_eq!(thumbnail_pitch_range((58, 62)), range);
+    }
+
+    /// Notes below C2 used to be flattened onto the bottom edge.
+    #[test]
+    fn thumbnail_keeps_the_shape_of_a_low_bass_line() {
+        let range = thumbnail_pitch_range((24, 35));
+        assert!(thumbnail_pitch_frac(24, range) < thumbnail_pitch_frac(28, range));
+        assert!(thumbnail_pitch_frac(28, range) < thumbnail_pitch_frac(35, range));
+    }
+
+    #[test]
+    fn joined_pitch_spans_hold_both_and_skip_clips_without_notes() {
+        assert_eq!(
+            join_pitch_spans(Some((40, 50)), Some((45, 70))),
+            Some((40, 70))
+        );
+        assert_eq!(join_pitch_spans(Some((40, 50)), None), Some((40, 50)));
+        assert_eq!(join_pitch_spans(None, Some((40, 50))), Some((40, 50)));
+        assert_eq!(join_pitch_spans(None, None), None);
     }
 
     #[test]

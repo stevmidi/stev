@@ -29,6 +29,11 @@ const MIX_BAR_POINTER_W: f32 = 1.5;
 /// Anatomy). Eye-tuned.
 const THUMBNAIL_NOTE_LIFT: f32 = 0.3;
 
+/// Room above and below a clip thumbnail's notes. The track's highest and
+/// lowest notes sit at the ends of the note area, so without it they would
+/// touch the clip's header and its bottom edge.
+const THUMBNAIL_INSET_Y: f32 = 3.0;
+
 /// How far a track's name (or, unnamed, its number) sits from
 /// `theme::fg_dim()` towards `theme::fg()`: above the header's control labels
 /// so it reads as the track's title, short of full `fg`, which shouted
@@ -241,6 +246,7 @@ impl Display {
     /// gets the same ghost, of the clip it will become.
     pub(super) fn draw_arranger_view(&self, painter: &Painter, rect: Rect) {
         let track_count = self.track_count();
+        let pitch_spans = self.track_pitch_spans();
         for shape in &self.render.clip_shapes {
             let track_idx = shape.track_idx();
             if track_idx >= track_count {
@@ -251,6 +257,7 @@ impl Display {
                 painter,
                 rect,
                 shape,
+                &pitch_spans,
                 shape.start_tick(),
                 shape.end_tick(),
                 None,
@@ -260,7 +267,7 @@ impl Display {
         }
 
         if let Some(drag) = self.gesture.clip_move_drag.filter(|drag| drag.dragging) {
-            self.draw_clip_move_ghost(painter, rect, &drag);
+            self.draw_clip_move_ghost(painter, rect, &drag, &pitch_spans);
         }
         if let Some(track_idx) = self.gesture.plugin_drag.as_ref().and_then(|d| d.target) {
             self.draw_plugin_drop_target(painter, rect, track_idx);
@@ -272,6 +279,7 @@ impl Display {
                 painter,
                 rect,
                 ghost,
+                &pitch_spans,
                 tick,
                 tick + ghost.end_tick(),
                 None,
@@ -279,6 +287,20 @@ impl Display {
                 Self::CLIP_GHOST_ALPHA,
             );
         }
+    }
+
+    /// The lowest and highest note across each track's clips, by track index:
+    /// what its thumbnails are scaled to, so clips on one track compare
+    /// (`030-ui-design.md` § Clip Anatomy). Derived each frame from the spans
+    /// the shapes keep, so no edit has to refresh it.
+    fn track_pitch_spans(&self) -> Vec<Option<(u8, u8)>> {
+        let mut spans = vec![None; self.track_count()];
+        for shape in &self.render.clip_shapes {
+            if let Some(span) = spans.get_mut(shape.track_idx()) {
+                *span = join_pitch_spans(*span, shape.pitch_span());
+            }
+        }
+        spans
     }
 
     /// The track a dragged plugin would land on: an accent wash over its
@@ -301,7 +323,13 @@ impl Display {
     /// `draw_clip_at`'s `window` so only its marqueed piece shows — with
     /// the note thumbnails still lined up to where they sit inside the
     /// clip, exactly as the split-out piece will look once dropped.
-    fn draw_clip_move_ghost(&self, painter: &Painter, rect: Rect, drag: &ClipMoveDrag) {
+    fn draw_clip_move_ghost(
+        &self,
+        painter: &Painter,
+        rect: Rect,
+        drag: &ClipMoveDrag,
+        pitch_spans: &[Option<(u8, u8)>],
+    ) {
         let shift = drag.delta_ticks();
         if drag.kind == ClipMoveKind::Marquee {
             self.draw_marquee_ghost_frame(painter, rect, drag);
@@ -331,6 +359,7 @@ impl Display {
                 painter,
                 rect,
                 shape,
+                pitch_spans,
                 shape.start_tick() + shift,
                 shape.end_tick() + shift,
                 Some(window),
@@ -386,6 +415,9 @@ impl Display {
     /// actually painted to that absolute tick sub-span (the band-drag ghost
     /// of a marqueed piece) while the thumbnail math keeps using the full
     /// `[start_tick, end_tick)` extent; `None` paints the whole clip.
+    /// `pitch_spans` is `track_pitch_spans`: the thumbnail is scaled to the
+    /// lane's track, widened to the clip's own notes for a ghost over a
+    /// track it isn't on yet.
     /// Resolves the lane band, the pixel-snapped horizontal extent and the
     /// content-area clipping, then hands off to `draw_clip_body`.
     #[allow(clippy::too_many_arguments)]
@@ -394,6 +426,7 @@ impl Display {
         painter: &Painter,
         rect: Rect,
         shape: &ClipShape,
+        pitch_spans: &[Option<(u8, u8)>],
         start_tick: i32,
         end_tick: i32,
         window: Option<(i32, i32)>,
@@ -447,9 +480,13 @@ impl Display {
             return;
         }
 
+        let track_span = pitch_spans.get(track_idx).copied().flatten();
+        let pitch_range =
+            join_pitch_spans(track_span, shape.pitch_span()).map(thumbnail_pitch_range);
         self.draw_clip_body(
             painter,
             shape,
+            pitch_range,
             Rect::from_min_size(pos2(x, clip_y), vec2(width, clip_h)),
             clip_corners(left_edge, right_edge),
             original_x,
@@ -690,7 +727,8 @@ impl Display {
 
     /// Paints one clip body `body` with rounded `corners`: fill, tint, the
     /// marquee highlight, the header with its accent line, mute dimming and
-    /// the note thumbnail. `alpha` scales every fill (1.0 for a real clip;
+    /// the note thumbnail, showing the pitches `pitch_range` (`None` with no
+    /// notes to draw). `alpha` scales every fill (1.0 for a real clip;
     /// `CLIP_GHOST_ALPHA` for the band-drag ghost, which also skips the
     /// marquee highlight — a ghost is part of no selection).
     #[allow(clippy::too_many_arguments)]
@@ -698,6 +736,7 @@ impl Display {
         &self,
         painter: &Painter,
         shape: &ClipShape,
+        pitch_range: Option<(f32, f32)>,
         body: Rect,
         corners: CornerRadius,
         original_x: f32,
@@ -787,8 +826,8 @@ impl Display {
             base.gamma_multiply(accent_alpha * alpha),
         );
 
-        let body_top = body.top() + CLIP_HEADER_H + 2.0;
-        let body_h = (body.height() - CLIP_HEADER_H - 4.0).max(0.0);
+        let body_top = body.top() + CLIP_HEADER_H + THUMBNAIL_INSET_Y;
+        let body_h = (body.height() - CLIP_HEADER_H - 2.0 * THUMBNAIL_INSET_Y).max(0.0);
 
         // Draw static and live note thumbnails whenever there is a body to
         // draw them in. No minimum clip width: at 32 bars per viewport a
@@ -798,10 +837,13 @@ impl Display {
         // their siblings two beats wide kept theirs. `draw_thumb` already
         // clamps every bar to the drawn rect with a 1px minimum, so narrow
         // clips degrade to slivers rather than needing a cut-off.
-        if body_h > 0.0 {
+        if body_h > 0.0
+            && let Some(pitch_range) = pitch_range
+        {
             self.draw_note_thumbnails(
                 painter,
                 shape,
+                pitch_range,
                 base.lerp_to_gamma(theme::fg(), THUMBNAIL_NOTE_LIFT)
                     .gamma_multiply(note_scale * alpha),
                 body_top,
@@ -820,6 +862,7 @@ impl Display {
         &self,
         painter: &Painter,
         shape: &ClipShape,
+        pitch_range: (f32, f32),
         note_color: Color32,
         body_top: f32,
         body_h: f32,
@@ -828,8 +871,8 @@ impl Display {
         body: Rect,
     ) {
         let note_h = thumbnail_note_h(body_h);
-        // Each thumbnail is normalised (x_start, x_end, pitch) over the clip.
-        for &(x_start, x_end, pitch_frac) in shape.note_thumbnails() {
+        // Each thumbnail's x_start and x_end are normalised over the clip.
+        for &(x_start, x_end, note) in shape.note_thumbnails() {
             let nx_start = original_x + x_start * original_width;
             let nx_end = (original_x + x_end * original_width).max(nx_start + 1.0);
             let draw_x = nx_start.max(body.left());
@@ -838,6 +881,7 @@ impl Display {
                 continue;
             }
 
+            let pitch_frac = thumbnail_pitch_frac(note, pitch_range);
             let ny = thumbnail_note_y(body_top, body_h, note_h, pitch_frac);
             painter.rect_filled(
                 Rect::from_min_size(pos2(draw_x, ny), vec2(draw_end - draw_x, note_h)),

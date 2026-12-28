@@ -338,7 +338,7 @@ impl Display {
     }
 }
 
-/// Compute note thumbnail (x_start_frac, x_end_frac, pitch_frac) triples from
+/// Compute note thumbnail (x_start_frac, x_end_frac, note_number) triples from
 /// arranger-side event metadata. Used to refresh arranger clip shapes when
 /// events change without a full clip rebuild. Delegates the actual overlap
 /// filter/clamp math to `note_thumbnails_from_spans` (`clip_metadata.rs`) —
@@ -350,7 +350,7 @@ fn thumbnails_from_event_metadata(
     events: &[EventMetadata],
     region_start: i32,
     region_end: i32,
-) -> Vec<(f32, f32, f32)> {
+) -> Vec<(f32, f32, u8)> {
     note_thumbnails_from_spans(
         events
             .iter()

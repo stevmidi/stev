@@ -11,6 +11,7 @@
 use uuid::Uuid;
 
 use crate::metadata::clip_metadata::ClipMetadata;
+use crate::models::clip::min_max;
 
 /// One clip rectangle as the arranger draws it. See the module docs.
 #[derive(Debug)]
@@ -25,8 +26,11 @@ pub(crate) struct ClipShape {
     end_tick: i32,
     /// Whether the clip is muted (drawn dimmed).
     is_muted: bool,
-    /// (x_start_frac, x_end_frac, pitch_frac) triples for NoteOn events; all in 0.0..=1.0.
-    note_thumbnails: Vec<(f32, f32, f32)>,
+    /// (x_start_frac, x_end_frac, note_number) triples for NoteOn events; both
+    /// x fracs in 0.0..=1.0.
+    note_thumbnails: Vec<(f32, f32, u8)>,
+    /// Lowest and highest note in `note_thumbnails`, `None` with no notes.
+    pitch_span: Option<(u8, u8)>,
 }
 
 impl ClipShape {
@@ -38,6 +42,7 @@ impl ClipShape {
             start_tick: clip.start_tick,
             end_tick: clip.end_tick,
             is_muted: clip.muted,
+            pitch_span: pitch_span(&clip.note_thumbnails),
             note_thumbnails: clip.note_thumbnails,
         }
     }
@@ -60,7 +65,8 @@ impl ClipShape {
     }
 
     /// Swaps in a fresh thumbnail triple set.
-    pub(crate) fn update_note_thumbnails(&mut self, thumbnails: Vec<(f32, f32, f32)>) {
+    pub(crate) fn update_note_thumbnails(&mut self, thumbnails: Vec<(f32, f32, u8)>) {
+        self.pitch_span = pitch_span(&thumbnails);
         self.note_thumbnails = thumbnails;
     }
 
@@ -96,7 +102,17 @@ impl ClipShape {
     }
 
     /// The thumbnail triples — see the field.
-    pub(crate) fn note_thumbnails(&self) -> &[(f32, f32, f32)] {
+    pub(crate) fn note_thumbnails(&self) -> &[(f32, f32, u8)] {
         &self.note_thumbnails
     }
+
+    /// Lowest and highest note the thumbnail draws, `None` with no notes.
+    pub(crate) fn pitch_span(&self) -> Option<(u8, u8)> {
+        self.pitch_span
+    }
+}
+
+/// Lowest and highest note among thumbnail triples, `None` with no notes.
+fn pitch_span(thumbnails: &[(f32, f32, u8)]) -> Option<(u8, u8)> {
+    min_max(thumbnails.iter().map(|&(_, _, note)| note))
 }

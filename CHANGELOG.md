@@ -25,6 +25,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- Clips in the arranger show the shape of their notes more clearly: the notes
+  are spread over the clip's height to fit the range of the track's clips,
+  where every clip used to show the same five octaves. Low bass lines no longer
+  flatten along the bottom.
 - A clip keeps its zoom and vertical scroll while Stev is running: look at
   another clip, or hide the clip view, and it comes back as you left it. A
   zoomed-in clip opens centred on the cursor. Back from a stopped `/`, the clip

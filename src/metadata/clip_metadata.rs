@@ -22,9 +22,9 @@ pub(crate) struct ClipMetadata {
     pub(crate) start_tick: i32,
     /// Clip end on the arrangement timeline.
     pub(crate) end_tick: i32,
-    /// Normalized (x_start_frac, x_end_frac, pitch_frac) triples for NoteOn events, used to draw
-    /// piano-roll thumbnails on arranger clips.  All components are in 0.0..=1.0.
-    pub(crate) note_thumbnails: Vec<(f32, f32, f32)>,
+    /// (x_start_frac, x_end_frac, note_number) triples for NoteOn events, used to draw
+    /// piano-roll thumbnails on arranger clips. Both x fracs are in 0.0..=1.0.
+    pub(crate) note_thumbnails: Vec<(f32, f32, u8)>,
     /// Whether the clip is muted (drawn dimmed).
     pub(crate) muted: bool,
 }
@@ -48,7 +48,7 @@ impl ClipMetadata {
 /// Extracts `(on_tick, end_tick, note_number)` for every `NoteOn` and hands
 /// off to [`note_thumbnails_from_spans`] for the actual overlap-filter/clamp
 /// math — see that function's doc for why.
-pub(crate) fn build_note_thumbnails(clip: &Clip) -> Vec<(f32, f32, f32)> {
+pub(crate) fn build_note_thumbnails(clip: &Clip) -> Vec<(f32, f32, u8)> {
     let note_ons = clip
         .events()
         .iter()
@@ -58,11 +58,12 @@ pub(crate) fn build_note_thumbnails(clip: &Clip) -> Vec<(f32, f32, f32)> {
     note_thumbnails_from_spans(note_ons, clip.region().start(), clip.region().end())
 }
 
-/// Compute (x_start_frac, x_end_frac, pitch_frac) thumbnail triples for every
+/// Compute (x_start_frac, x_end_frac, note_number) thumbnail triples for every
 /// `(on_tick, end_tick, note_number)` note span overlapping
 /// `[region_start, region_end)`. Both x fracs are the note's phase position
-/// within the region (0.0 = start, 1.0 = end); `pitch_frac` is the note number
-/// normalised to the clip's own pitch range.
+/// within the region (0.0 = start, 1.0 = end). The note number stays as it is:
+/// how high it sits depends on the track's other clips, so the paint pass places
+/// it (`thumbnail_pitch_range` in `view/display/rendering/mod.rs`).
 ///
 /// Shared by [`build_note_thumbnails`] (reading straight from a live [`Clip`])
 /// and the view's `EventsUpdated` refresh (`thumbnails_from_event_metadata` in
@@ -91,7 +92,7 @@ pub(crate) fn note_thumbnails_from_spans(
     notes: impl Iterator<Item = (i32, i32, u8)>,
     region_start: i32,
     region_end: i32,
-) -> Vec<(f32, f32, f32)> {
+) -> Vec<(f32, f32, u8)> {
     let region_len = region_end - region_start;
     if region_len <= 0 {
         return Vec::new();
@@ -105,24 +106,9 @@ pub(crate) fn note_thumbnails_from_spans(
             let end_phase = (end_tick - region_start).clamp(0, region_len);
             let x_start = (start_phase as f32 / rlen).clamp(0.0, 1.0);
             let x_end = (end_phase as f32 / rlen).clamp(0.0, 1.0);
-            (x_start, x_end, pitch_frac(note))
+            (x_start, x_end, note)
         })
         .collect()
-}
-
-/// Lowest note of the thumbnail pitch window (C2).
-const THUMBNAIL_PITCH_MIN: u8 = 36;
-/// Highest note of the thumbnail pitch window (C6).
-const THUMBNAIL_PITCH_MAX: u8 = 96;
-
-/// `note`'s vertical position in a clip thumbnail, `0.0..=1.0`. The window is
-/// a fixed absolute one (C2–C6, MIDI 36–96) shared across all clips, so
-/// y-position is consistent and comparable between clips — a high note in
-/// one clip always sits higher on screen than a lower note in another. Notes
-/// outside the window clamp to its edges.
-pub(crate) fn pitch_frac(note: u8) -> f32 {
-    let range = (THUMBNAIL_PITCH_MAX - THUMBNAIL_PITCH_MIN) as f32;
-    (note.saturating_sub(THUMBNAIL_PITCH_MIN) as f32 / range).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
