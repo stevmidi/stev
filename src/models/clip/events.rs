@@ -5,7 +5,7 @@
 //! sequencer steps the list one tick at a time using each event's cached
 //! `delta_ticks` — with [`controllers_at`](Clip::controllers_at), the
 //! controller values a seek chases. The rest reshape the list around the region: [`crop`](Clip::crop),
-//! [`trim_before_tick`](Clip::trim_before_tick),
+//! [`trim_history`](Clip::trim_history),
 //! [`relocate_late_notes_to_region_start`](Clip::relocate_late_notes_to_region_start).
 //! All of it keeps two invariants: the list stays sorted by tick, and
 //! `delta_ticks` stays consistent — most operations end with
@@ -197,47 +197,29 @@ impl Clip {
 
     /// Discards events before `cutoff_tick` **without** rebasing the survivors —
     /// their ticks keep their absolute values. Prunes the offs thereby
-    /// orphaned. Used to drop stale history from a running capture.
-    pub(crate) fn trim_before_tick(&mut self, cutoff_tick: i32) {
+    /// orphaned. Cuts a note held across the cutoff:
+    /// [`trim_history`](Self::trim_history) is the one to call.
+    fn trim_before_tick(&mut self, cutoff_tick: i32) {
         self.retain_events(|event| event.tick() >= cutoff_tick);
         self.remove_orphan_note_offs();
         self.calculate_note_lengths();
         self.update_delta_ticks();
     }
 
-    /// [`trim_before_tick`](Self::trim_before_tick) for a take that ends at
-    /// `end_tick`, which keeps a note still sounding at the cutoff: the
-    /// cutoff moves back to the start of the earliest one, so a chord held
-    /// across it stays whole, with what was played over it. A note with no
-    /// `NoteOff` is still held at the end of the take: it sounds to
-    /// `end_tick` here, and its length is set to reach it.
-    pub(crate) fn trim_history(&mut self, cutoff_tick: i32, end_tick: i32) {
-        let pairing = self.pair_note_events();
-        let paired = pairing
+    /// [`trim_before_tick`](Self::trim_before_tick), but keeps a note still
+    /// sounding at the cutoff: the cutoff moves back to the start of the
+    /// earliest one, so a chord held across it stays whole, with what was
+    /// played over it. Every note is closed.
+    pub(crate) fn trim_history(&mut self, cutoff_tick: i32) {
+        let cutoff_tick = self
+            .pair_note_events()
             .on_to_off
-            .iter()
-            .map(|(&on, &off)| (self.events[on].tick(), self.events[off].tick()));
-        let open = pairing
-            .open_note_ons
-            .iter()
-            .map(|&on| (self.events[on].tick(), end_tick));
-        let cutoff_tick = paired
-            .chain(open)
+            .into_iter()
+            .map(|(on, off)| (self.events[on].tick(), self.events[off].tick()))
             .filter(|&(on, off)| on < cutoff_tick && off > cutoff_tick)
             .map(|(on, _)| on)
-            .min()
-            .unwrap_or(cutoff_tick);
+            .fold(cutoff_tick, i32::min);
         self.trim_before_tick(cutoff_tick);
-
-        let open = self.pair_note_events().open_note_ons;
-        if open.is_empty() {
-            return;
-        }
-        let events = self.events_mut();
-        for on in open {
-            let length = (end_tick - events[on].tick()).max(0);
-            events[on].set_length(length);
-        }
     }
 
     /// Keeps only what was played over event ticks `[start, end)`, a punch-in
@@ -667,21 +649,9 @@ mod tests {
             off(1_000, 60),
         ]);
 
-        clip.trim_history(900, 1_000);
+        clip.trim_history(900);
 
         assert_eq!(clip.checked_notes(), vec![(100, 1_000, 60), (200, 300, 61)]);
-    }
-
-    /// A note not released yet sounds to the end of the take.
-    #[test]
-    fn trim_history_keeps_a_note_still_held() {
-        let mut clip = Clip::new();
-        clip.restore_events(vec![on(100, 60), on(950, 61), off(1_000, 61)]);
-
-        clip.trim_history(900, 1_000);
-
-        assert_eq!(clip.events().len(), 3);
-        assert_eq!(clip.events()[0].end_tick(), 1_000);
     }
 
     #[test]

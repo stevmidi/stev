@@ -8,7 +8,7 @@
 //! `archive/200-clip-view-zoom.md`.
 
 use crate::core::time::px_per_beat_to_ppt;
-use crate::models::clip::reach_over;
+use crate::models::clip::{opening_span, reach_over};
 
 use super::zoom::clip_zoom_state;
 use super::*;
@@ -20,8 +20,7 @@ impl Display {
     /// can always show where the cursor can go) over its note shapes, for
     /// the window `region`. Material a trim or a stopped capture commit left
     /// outside the window can be scrolled to, and the end pushed later with
-    /// `]` (`220-capture-without-pending-view.md`). The zoom-out floor stays
-    /// the window plus its headroom.
+    /// `]` (`220-capture-without-pending-view.md`).
     pub(in crate::view::display) fn clip_reach_of(&self, region: (i32, i32)) -> (i32, i32) {
         reach_over(
             self.meter(),
@@ -34,21 +33,32 @@ impl Display {
     }
 
     /// The clip view's home framing: the span frozen when the clip was opened
-    /// (`RenderState::clip_home_span`), or the clip's current reach before
-    /// that.
+    /// (`RenderState::clip_home_span`), or before that what it would be now.
     pub(in crate::view::display) fn clip_home_span(&self) -> (i32, i32) {
-        self.render
-            .clip_home_span
-            .unwrap_or_else(|| self.clip_reach_of(self.region_bounds_for_render()))
+        self.render.clip_home_span.unwrap_or_else(|| {
+            let window = self.region_bounds_for_render();
+            opening_span(self.meter(), window, self.clip_reach_of(window))
+        })
     }
 
-    /// Where the clip view can scroll, in event ticks: the home framing, the
-    /// clip's current reach and wherever a note drag's auto-scroll has
+    /// Everything the open clip holds: its home framing together with the
+    /// reach frozen beside it (`RenderState::clip_home_reach`), or its current
+    /// reach before that. The furthest the view zooms out.
+    pub(super) fn clip_whole_span(&self) -> (i32, i32) {
+        let reach = self
+            .render
+            .clip_home_reach
+            .unwrap_or_else(|| self.clip_reach_of(self.region_bounds_for_render()));
+        span_union(self.clip_home_span(), reach)
+    }
+
+    /// Where the clip view can scroll, in event ticks: all the clip held when
+    /// it was opened (`clip_whole_span`), its current reach and wherever a note drag's auto-scroll has
     /// carried the view (`RenderState::clip_drag_span`) together, so an edit
     /// that shortens the reach can never shrink the range under the view and
     /// move it.
     pub(super) fn clip_scroll_span(&self, region: (i32, i32)) -> (i32, i32) {
-        let span = span_union(self.clip_home_span(), self.clip_reach_of(region));
+        let span = span_union(self.clip_whole_span(), self.clip_reach_of(region));
         self.render
             .clip_drag_span
             .map_or(span, |drag| span_union(span, drag))
@@ -66,14 +76,17 @@ impl Display {
     }
 
     /// Frames a clip just opened or cropped (`frame_clip_afresh`): its
-    /// whole reach across the width and its note range down the height
-    /// (`latch_clip_home_notes`), frozen as the home framing until the user
-    /// zooms, scrolls, crops the clip or opens another. The event shapes must already
+    /// window and a bar each side across the width (`opening_span`) and the
+    /// window's note range down the height (`latch_clip_home_notes`), frozen
+    /// as the home framing until the user zooms, scrolls, crops the clip or opens another. The event shapes must already
     /// be rebuilt.
     pub(super) fn frame_clip_home(&mut self) {
         self.latch_clip_home_notes();
-        let span = self.clip_reach_of(self.region_bounds_snapshot());
+        let window = self.region_bounds_snapshot();
+        let reach = self.clip_reach_of(window);
+        let span = opening_span(self.meter(), window, reach);
         self.render.clip_home_span = Some(span);
+        self.render.clip_home_reach = Some(reach);
         let ppt = px_per_beat_to_ppt(self.clip_px_per_beat());
         self.set_clip_scroll(span.0 as f32 * ppt, ppt);
     }

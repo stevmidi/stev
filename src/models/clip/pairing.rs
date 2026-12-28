@@ -406,8 +406,9 @@ impl Clip {
 
     /// Appends a synthetic `NoteOff` at `tick` (same note and channel) for
     /// every still-open `NoteOn`, then re-sorts. Used when cropping a clip to
-    /// guarantee every note closes inside the playable window.
-    pub(super) fn close_open_notes_at(&mut self, tick: i32) {
+    /// guarantee every note closes inside the playable window, and to end the
+    /// notes still held when a stopped `/` takes the capture.
+    pub(crate) fn close_open_notes_at(&mut self, tick: i32) {
         let pairing = self.pair_note_events();
 
         if pairing.open_note_ons.is_empty() {

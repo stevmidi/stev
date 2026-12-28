@@ -38,6 +38,7 @@ use crate::core::{
     },
     note_logger::NoteLoggerCommand,
     shared_atomics::{AudioExportAtomics, LiveNotes},
+    time::monotonic_nanos,
 };
 
 /// Shared handle to the live-instrument `rtrb` producer — see the field doc on
@@ -67,7 +68,8 @@ pub(crate) struct MidiInputForwarder {
     /// wrapped in `Arc<Mutex<_>>` (unlike a `crossbeam_channel::Sender`, an
     /// `rtrb::Producer` isn't `Clone`) purely so each reconnect in
     /// `forward_messages_to_named` can move a fresh handle into its callback
-    /// closure. The lock is only ever taken on this MIDI-input thread — never
+    /// closure. The lock is only ever taken on an input source's thread, or on
+    /// `"midiwatcher"` as it closes a port ([`PortRouter`]) — never
     /// on the realtime audio thread that pops the other end.
     instrument_midi_tx: SharedInstrumentMidiProducer,
 
@@ -155,7 +157,7 @@ impl MidiInputForwarder {
     }
 
     /// The `clock_tick` of a message that arrived at `arrival_ns` on the
-    /// [`monotonic_nanos`](crate::core::time::monotonic_nanos) timeline — for
+    /// [`monotonic_nanos`] timeline — for
     /// a source with no `midir` stamp of its own (the computer keyboard).
     pub(crate) fn tick_at(&self, arrival_ns: u64) -> i32 {
         input_tick_at_arrival(&self.clock, arrival_ns)
@@ -171,8 +173,10 @@ impl MidiInputForwarder {
         let mut midi_in = MidiInput::new("MIDI Input").unwrap();
         midi_in.ignore(Ignore::None);
 
-        let mut router = self.router();
-        let clock = self.clock.clone();
+        let mut port = PortRouter {
+            router: self.router(),
+            clock: self.clock.clone(),
+        };
 
         // Smallest `(callback monotonic time − midir stamp)` seen so far — the
         // running estimate of the fixed offset between midir's per-connection
@@ -184,8 +188,8 @@ impl MidiInputForwarder {
 
         let callback = move |midir_ts_us: u64, message: &[u8], _: &mut ()| {
             // Capture timing first, before any of the routing work.
-            let tick = precise_input_tick(&clock, midir_ts_us, &mut min_ts_offset_ns);
-            router.route(message, tick);
+            let tick = precise_input_tick(&port.clock, midir_ts_us, &mut min_ts_offset_ns);
+            port.router.route(message, tick);
         };
 
         if port_name == VIRTUAL_PORT_NAME {
@@ -221,7 +225,8 @@ pub(crate) struct LiveInputRouter {
     note_logger_command_tx: Sender<NoteLoggerCommand>,
     /// The hosted-instrument tap — see `MidiInputForwarder::instrument_midi_tx`.
     /// Its lock is taken only on the input source's own thread (the `midir`
-    /// callback, the `"computerkeys"` thread), never on the audio or render thread.
+    /// callback, the `"computerkeys"` thread) or as a port closes
+    /// ([`PortRouter`]), never on the audio or render thread.
     instrument_midi_tx: SharedInstrumentMidiProducer,
     /// MIDI channel (0–15) of the armed track.
     arm_channel: Arc<AtomicU8>,
@@ -245,7 +250,34 @@ pub(crate) struct LiveInputRouter {
     held_live_targets: [Option<usize>; 128],
 }
 
+/// A port connection's [`LiveInputRouter`]. Dropped with the connection (the
+/// device was unplugged, or another port picked), it releases the notes still
+/// held: their note-offs will never come, so they would ring on, and count as
+/// held at the next stopped `/`, stretching over all played since.
+struct PortRouter {
+    /// Where the port's messages go.
+    router: LiveInputRouter,
+    /// The clock that stamps them.
+    clock: InputClock,
+}
+
+impl Drop for PortRouter {
+    fn drop(&mut self) {
+        let tick = input_tick_at_arrival(&self.clock, monotonic_nanos());
+        self.router.release_held(tick);
+    }
+}
+
 impl LiveInputRouter {
+    /// Routes a note-off at `tick` for every note still held.
+    fn release_held(&mut self, tick: i32) {
+        for note in 0..128u8 {
+            if let Some(channel) = self.held_note_channels[usize::from(note)] {
+                self.route(&[0x80 | channel, note, 0], tick);
+            }
+        }
+    }
+
     /// Routes one live-input `message` that landed at `clock_tick` `tick`.
     pub(crate) fn route(&mut self, message: &[u8], tick: i32) {
         let arm_channel = self.arm_channel.load(Ordering::Relaxed);
@@ -470,6 +502,25 @@ mod tests {
 
         let sent: Vec<(usize, Midi3)> = iter::from_fn(|| instrument_rx.pop().ok()).collect();
         assert_eq!(sent, [(2, note_on(0)), (2, note_off(0))]);
+    }
+
+    /// A port that closes with a key down releases it everywhere its press
+    /// went, and nothing that was let go already.
+    #[test]
+    fn a_closed_port_releases_its_held_notes() {
+        let (mut router, midi_in_rx, mut instrument_rx) = test_router(Default::default());
+        router.route(&[0x90, NOTE + 1, 100], 0);
+        router.route(&[0x80, NOTE + 1, 0], 5);
+        router.route(&note_on(0), 10);
+        router.release_held(20);
+        router.release_held(30);
+
+        assert_eq!(
+            midi_in_rx.try_iter().skip(2).collect::<Vec<_>>(),
+            [(note_on(0).to_vec(), 10), (note_off(0).to_vec(), 20)]
+        );
+        let played: Vec<_> = iter::from_fn(|| instrument_rx.pop().ok()).collect();
+        assert_eq!(played[3..], [(2, note_off(0))]);
     }
 
     /// The keyboard's previous/next buttons (CC28/CC29) go to the

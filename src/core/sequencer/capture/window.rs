@@ -106,17 +106,12 @@ impl Sequencer {
         (start, end)
     }
 
-    /// Phrase window end at the last `NoteOff` plus a two-beat tail (floored
-    /// at `region_start + 1`), or `None` if the clip has no `NoteOff`.
-    pub(in crate::core::sequencer) fn phrase_end_from_last_note_off_with_tail(
-        clip: &Clip,
-        region_start: i32,
-    ) -> Option<i32> {
-        let last_note_off_tick = Self::max_event_tick(clip.events(), EventType::NoteOff);
-
-        (last_note_off_tick > 0).then_some(
-            (last_note_off_tick + Self::phrase_default_tail_ticks()).max(region_start + 1),
-        )
+    /// Where a phrase ends: a two-beat tail after its last note edge. That is
+    /// its last `NoteOff`, or the press of a note still held.
+    pub(in crate::core::sequencer) fn phrase_end_with_tail(events: &[Event]) -> i32 {
+        let last_edge = Self::max_event_tick(events, EventType::NoteOn)
+            .max(Self::max_event_tick(events, EventType::NoteOff));
+        last_edge + Self::phrase_default_tail_ticks()
     }
 
     /// Widens `region_end` so the phrase window is at least one bar of `meter`.
@@ -194,35 +189,20 @@ mod tests {
     }
 
     #[test]
-    fn phrase_end_from_last_note_off_with_tail_adds_two_beats() {
-        let mut clip = Clip::new();
-        clip.add_event(note_on(1200));
-        clip.add_event(Event::new(1800, 0, vec![0x80, 60, 0]));
-
-        let end = Sequencer::phrase_end_from_last_note_off_with_tail(&clip, 0);
-
-        assert_eq!(end, Some(3720));
+    fn phrase_end_is_two_beats_after_the_last_note_off() {
+        let events = [note_on(1200), Event::new(1800, 0, vec![0x80, 60, 0])];
+        assert_eq!(Sequencer::phrase_end_with_tail(&events), 3720);
     }
 
+    /// A last note still held has no `NoteOff`: its press counts.
     #[test]
-    fn phrase_end_from_last_note_off_with_tail_respects_region_start() {
-        let mut clip = Clip::new();
-        clip.add_event(note_on(100));
-        clip.add_event(Event::new(120, 0, vec![0x80, 60, 0]));
-
-        let end = Sequencer::phrase_end_from_last_note_off_with_tail(&clip, 900);
-
-        assert_eq!(end, Some(2040));
-    }
-
-    #[test]
-    fn phrase_end_from_last_note_off_with_tail_returns_none_without_note_off() {
-        let mut clip = Clip::new();
-        clip.add_event(note_on(100));
-
-        let end = Sequencer::phrase_end_from_last_note_off_with_tail(&clip, 0);
-
-        assert_eq!(end, None);
+    fn phrase_end_is_two_beats_after_a_held_last_note() {
+        let events = [
+            note_on(100),
+            Event::new(120, 0, vec![0x80, 60, 0]),
+            note_on(5000),
+        ];
+        assert_eq!(Sequencer::phrase_end_with_tail(&events), 6920);
     }
 
     #[test]

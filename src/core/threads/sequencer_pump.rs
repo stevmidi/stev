@@ -110,6 +110,7 @@ pub(crate) fn start_sequencer_thread(
                     recv(midi_in_rx) -> midi_message => {
                         if let Ok((message, tick)) = midi_message {
                             if sequencer.is_performance_lane_armed() {
+                                sequencer.record_release_while_armed(&message, tick);
                                 event_handlers.handle_performance_lane_midi_input(&mut sequencer, &mut transport, &message);
                             } else {
                                 let kicked = sequencer.handle_midi_input(&message, tick);

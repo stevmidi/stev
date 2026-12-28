@@ -17,7 +17,11 @@ capture covers it. Key files: `src/core/midi/input.rs`,
   input — the sostenuto and soft pedals, a hardware controller's other CCs, aftertouch,
   program change — is played live (thru and the plugin tap) and never recorded. While the
   performance lane is armed its octave buttons (CC28/CC29) go to the sequencer too, for the
-  lane's handler, never the capture buffer (`570-lane-octave-buttons.md` § 3). The `NoteLogger` still gets
+  lane's handler, never the capture buffer (`570-lane-octave-buttons.md` § 3). The one thing
+  the buffer takes while armed is the release of a note it holds open
+  (`Sequencer::record_release_while_armed`): a key pressed on a track and let go on the lane.
+  A port that closes (unplugged, or another picked) releases its held notes, everywhere
+  their presses went (`PortRouter`). The `NoteLogger` still gets
   only note edges. The capture buffer behind `/` stores a controller move like a note, at
   its own tick; the clip thumbnail ignores it. One type names what is recorded besides
   notes: `Controller` (`core/midi/message.rs`), pitch bend or a CC by number; only the two wheels and the pedal have a rest (`Controller::rest`,

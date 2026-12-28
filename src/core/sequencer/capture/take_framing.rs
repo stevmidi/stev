@@ -217,7 +217,8 @@ impl Sequencer {
     /// The session [`open_take_framing`](Self::open_take_framing) opens: the
     /// clip the arranger's stopped `/` would make (the capture source, its
     /// window starting where detection puts the phrase), except that the
-    /// window ends at the last note-off, with no tail. A take longer than
+    /// window ends at the last note-off, with no tail; notes still held end
+    /// two beats after the last note edge, and so does the window. A take longer than
     /// the target has room for after its cursor keeps its end, as a new clip
     /// cut by the next one does (`shift_to_keep_the_end`, 2026-12-03): the
     /// start moves up by whole bars, and the window is never longer than
@@ -232,11 +233,12 @@ impl Sequencer {
         }
 
         let capture = self.capture_source();
-        let (detected, _) = self.detect_phrase(&capture, self.loop_reference_length());
+        let detected = self.detect_phrase(&capture, self.loop_reference_length());
         let last_off = Self::max_event_tick(capture.events(), EventType::NoteOff).max(detected + 1);
         let room = room_after(insert_at, target_window);
         let bar = self.meter().bar_ticks();
-        let start = detected + Self::shift_to_keep_the_end(capture.events(), detected, room, bar);
+        let played = self.capture_clip.events();
+        let start = detected + Self::shift_to_keep_the_end(played, detected, room, bar);
         let end = last_off.min(start + room);
 
         let mut take = Self::framed(capture, start, end);
@@ -426,6 +428,42 @@ mod tests {
             EditResult::EventsModified { inserted_take, .. } => inserted_take,
             _ => panic!("an events edit"),
         }
+    }
+
+    /// Notes still held at the `/` are in the take, the last one pressed too,
+    /// and land with a length: to two beats past the last thing played.
+    #[test]
+    fn notes_still_held_land_with_a_length() {
+        let (mut seq, _) = session_seq(BAR * 4, 0, &[(980, 1460, 62)]);
+        for (tick, pitch) in [(500, 60), (1940, 64)] {
+            seq.capture_clip
+                .add_event(Event::new(tick, 0, vec![0x90, pitch, 100]));
+        }
+        assert!(seq.open_take_framing(ViewState::Clip));
+        enter(&mut seq, &mut Record::new());
+        let end = 1940 - 500 + BAR / 2 - 1;
+        assert_eq!(
+            lead_notes(&seq),
+            vec![(0, end, 60), (480, 960, 62), (1440, end, 64)]
+        );
+    }
+
+    /// A phrase that fits the room keeps its first bar when its last notes
+    /// are still held: the two beats they ring on for are cut, not made room
+    /// for.
+    #[test]
+    fn the_tail_of_held_notes_pushes_nothing_out_of_the_room() {
+        let quarters: Vec<(i32, i32, u8)> = (0..7)
+            .map(|i| (500 + i * 960, 1400 + i * 960, 60))
+            .collect();
+        let (mut seq, _) = session_seq(BAR * 2, 0, &quarters);
+        let last = 500 + BAR * 7 / 4;
+        seq.capture_clip
+            .add_event(Event::new(last, 0, vec![0x90, 65, 100]));
+        assert!(seq.open_take_framing(ViewState::Clip));
+        enter(&mut seq, &mut Record::new());
+        let starts: Vec<i32> = lead_notes(&seq).iter().map(|note| note.0).collect();
+        assert_eq!(starts, (0..8).map(|i| i * 960).collect::<Vec<_>>());
     }
 
     /// `/` then Enter inserts the whole last phrase at the clip cursor, its

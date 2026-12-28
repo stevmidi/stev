@@ -429,6 +429,29 @@ impl Sequencer {
         self.kick_live_meter(message)
     }
 
+    /// Records the release of a note the capture buffer still holds open,
+    /// arriving while the performance lane is armed and takes the keyboard.
+    /// Without it a key pressed on a track and let go on the lane would
+    /// count as held at the next stopped `/`, and stretch over all played
+    /// since. Everything else the lane is sent stays out of the buffer.
+    pub(crate) fn record_release_while_armed(&mut self, message: &[u8], tick: i32) {
+        let event = Event::from_midi(message);
+        if event.event_type() != Some(EventType::NoteOff) {
+            return;
+        }
+        let is_held = self
+            .capture_clip
+            .events()
+            .iter()
+            .rev()
+            .filter(|earlier| earlier.is_note_edge())
+            .find(|earlier| earlier.note_number() == event.note_number())
+            .is_some_and(|last| last.event_type() == Some(EventType::NoteOn));
+        if is_held {
+            self.handle_midi_input(message, tick);
+        }
+    }
+
     /// Input of any kind reached the capture buffer at `tick`, its
     /// `clock_tick`.
     pub(super) fn mark_capture_clock(&mut self, tick: i32) {
@@ -1208,6 +1231,21 @@ mod tests {
         assert!(seq.capture_clip.events().is_empty());
         seq.handle_midi_input(&[0xB0, 64, 127], 120);
         assert_eq!(seq.capture_clip.events().len(), 1);
+    }
+
+    /// A key pressed on a track and released with the performance lane
+    /// armed ends where it was let go; the lane's own keys leave no trace.
+    #[test]
+    fn a_release_while_the_lane_is_armed_closes_the_held_note() {
+        let mut seq = make_sequencer(0, Meter::FOUR_FOUR.bar_ticks() * 2);
+        seq.handle_midi_input(&[0x90, 60, 100], 100);
+        seq.record_release_while_armed(&[0x90, 64, 100], 200);
+        seq.record_release_while_armed(&[0x80, 64, 0], 300);
+        seq.record_release_while_armed(&[0x80, 60, 0], 400);
+        seq.record_release_while_armed(&[0x80, 60, 0], 500);
+        let ticks: Vec<i32> = seq.capture_clip.events().iter().map(Event::tick).collect();
+        assert_eq!(ticks, vec![100, 400]);
+        assert!(seq.capture_clip.open_note_ons().is_empty());
     }
 
     /// The builder is the pure half of the commit: it positions the clip but

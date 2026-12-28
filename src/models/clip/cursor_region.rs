@@ -113,6 +113,22 @@ pub(crate) fn reach_over(
     (meter.bar_line_at_or_before(lo), hi)
 }
 
+/// What the clip view shows of a clip as it opens: its `window` with a bar
+/// before it and [`CLIP_END_HEADROOM_BARS`] after it, from a bar line, within
+/// the clip's `reach` ([`reach_over`]). Notes kept further outside the window
+/// are left to a scroll or a zoom out: a stopped capture keeps up to 128 bars
+/// around a phrase of two (`220-capture-without-pending-view.md`).
+pub(crate) fn opening_span(
+    meter: Meter,
+    (window_start, window_end): (i32, i32),
+    (reach_start, reach_end): (i32, i32),
+) -> (i32, i32) {
+    let bar = meter.bar_ticks();
+    let start = meter.bar_line_at_or_before(window_start - bar);
+    let end = window_end + meter.bars_to_ticks(CLIP_END_HEADROOM_BARS);
+    (start.max(reach_start), end.min(reach_end))
+}
+
 /// The shortest window [`window_with_edge_at`] keeps: a clip's minimum
 /// length (`time::min_clip_length_ticks`, a beat), except for the take of an
 /// open take session (`framing_take`, `archive/290-framing-a-take.md`), whose window
@@ -410,7 +426,7 @@ mod tests {
 
     use super::{
         CLIP_END_HEADROOM_BARS, ClipEdge, EventSpaceRetime, clip_window_with_edge_at,
-        min_window_length, reach_over, window_with_edge_at,
+        min_window_length, opening_span, reach_over, window_with_edge_at,
     };
 
     use crate::core::time::{self, Meter};
@@ -579,6 +595,27 @@ mod tests {
         assert!(!clip.is_in_window(100));
         assert!(clip.is_in_window(960));
         assert!(!clip.is_in_window(1920), "the window is half-open");
+    }
+
+    /// A clip opens on its window and a bar each side, however much is kept
+    /// outside it; one with nothing outside opens on its whole reach.
+    #[test]
+    fn a_clip_opens_on_its_window_and_a_bar_each_side() {
+        let bars = |n| Meter::FOUR_FOUR.bars_to_ticks(n);
+        let opening = |window, notes: (i32, i32)| {
+            let reach = reach_over(Meter::FOUR_FOUR, window, std::iter::once(notes));
+            (opening_span(Meter::FOUR_FOUR, window, reach), reach)
+        };
+        let window = (bars(126), bars(128));
+        let (span, reach) = opening(window, (0, bars(140)));
+        assert_eq!(span, (bars(125), bars(129)));
+        assert_eq!(reach, (0, bars(140)));
+        // Half a bar kept before it, from off a bar line.
+        let window = (bars(1) + 100, bars(3));
+        assert_eq!(opening(window, (bars(1) - 50, bars(2))).0, (0, bars(4)));
+        // Nothing outside.
+        let (span, reach) = opening((bars(4), bars(6)), (bars(4), bars(5)));
+        assert_eq!(span, reach);
     }
 
     #[test]

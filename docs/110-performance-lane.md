@@ -168,7 +168,8 @@ launch quantize, nothing else. Key files:
   silently; it must not sound a note on a MIDI-OUT track *or* on an instrument
   track. The routing bookkeeping (`route_channel` / `route_held`, which
   track a note held across an arm/disarm) still runs — only the send/push is
-  gated.
+  gated. The sequencer still records the release of a note the capture buffer
+  holds open (`Sequencer::record_release_while_armed`, `090`).
 
 ## MIDI routing
 

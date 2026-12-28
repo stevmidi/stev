@@ -92,7 +92,7 @@ pub(super) fn cum_height_from_top(note: u8, row_h: f32) -> f32 {
     (octaves_above * 12.0 + rows_from_octave_top) * row_h
 }
 
-/// The note range a clip opens on: its notes padded by half an octave each
+/// The note range a clip opens on: its window's notes padded by half an octave each
 /// side (clamped to 0..127), or C2..B5 for an empty clip. Saved as the
 /// vertical home framing when the clip opens or is cropped
 /// (`Display::latch_clip_home_notes`), so no other edit re-fits the view.
@@ -101,6 +101,23 @@ pub(super) fn home_note_range(notes: impl IntoIterator<Item = u8>) -> (u8, u8) {
         Some((lo, hi)) => (lo.saturating_sub(6), hi.saturating_add(6).min(127)),
         None => (36, 83), // C2..B5
     }
+}
+
+/// The pitches of `notes` (`(start, end, pitch)`) that sound in the `window`
+/// `[start, end)`, or of all of them when none does.
+fn notes_in_window(
+    (window_start, window_end): (i32, i32),
+    notes: impl Iterator<Item = (i32, i32, u8)> + Clone,
+) -> Vec<u8> {
+    let pitches: Vec<u8> = notes
+        .clone()
+        .filter(|&(start, end, _)| start < window_end && end > window_start)
+        .map(|(_, _, pitch)| pitch)
+        .collect();
+    if pitches.is_empty() {
+        return notes.map(|(_, _, pitch)| pitch).collect();
+    }
+    pitches
 }
 
 /// Centre of the rows `lo..=hi`, in row units (virtual y at a row height of
@@ -293,9 +310,18 @@ impl Display {
             .unwrap_or_else(|| self.current_home_notes())
     }
 
-    /// The home note range of the open clip's notes as they are now.
+    /// The home note range of the notes that sound in the open clip's window
+    /// as they are now: hidden ones, which a stopped capture keeps many of,
+    /// don't shrink the rows. Of all its notes when none does. The window is
+    /// read live: a clip just opened has no frame snapshot of its own yet.
     fn current_home_notes(&self) -> (u8, u8) {
-        home_note_range(self.render.event_shapes.iter().map(|s| s.note_number()))
+        home_note_range(notes_in_window(
+            self.region_bounds_snapshot(),
+            self.render
+                .event_shapes
+                .iter()
+                .map(|s| (s.start_tick(), s.end_tick(), s.note_number())),
+        ))
     }
 
     /// Saves the open clip's note range as the vertical home framing and
@@ -502,6 +528,15 @@ impl Display {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_notes_are_left_out_of_the_home_range() {
+        // Before the window, held into it, in it, at its end.
+        let notes = [(0, 90, 20), (50, 150, 50), (120, 180, 60), (200, 300, 100)];
+        let within = |window| notes_in_window(window, notes.into_iter());
+        assert_eq!(within((100, 200)), vec![50, 60]);
+        assert_eq!(within((400, 500)), vec![20, 50, 60, 100], "none: all");
+    }
 
     #[test]
     fn home_note_range_pads_half_an_octave_and_defaults_when_empty() {

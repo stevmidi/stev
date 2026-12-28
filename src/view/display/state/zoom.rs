@@ -212,12 +212,23 @@ impl Display {
 
 impl Display {
     /// The clip view's home scale (`clip_px_per_beat == None`), in pixels
-    /// per beat: the home framing (`clip_home_span` — the clip's reach when
-    /// it was opened, held through edits) across the content width. Also the
-    /// zoom-out floor. No cap for long clips: the app doesn't choose a
-    /// framing for the user (`220-capture-without-pending-view.md`).
+    /// per beat: the home framing (`clip_home_span` — the clip's window and a
+    /// bar each side when it was opened, held through edits) across the
+    /// content width.
     pub(in crate::view::display) fn clip_home_px_per_beat(&self) -> f32 {
-        let (start, end) = self.clip_home_span();
+        self.px_per_beat_across(self.clip_home_span())
+    }
+
+    /// The clip view's zoom-out floor, in pixels per beat: all the clip holds
+    /// (`clip_whole_span`) across the content width. Home for a clip with
+    /// nothing outside its window.
+    fn clip_whole_px_per_beat(&self) -> f32 {
+        self.px_per_beat_across(self.clip_whole_span())
+    }
+
+    /// The scale that shows `span` across the content width, in pixels per
+    /// beat.
+    fn px_per_beat_across(&self, (start, end): (i32, i32)) -> f32 {
         self.content_w() / (end - start).max(1) as f32 * beats_to_ticks(1.0) as f32
     }
 
@@ -230,16 +241,21 @@ impl Display {
 
     /// Multiplies the clip-view scale by `factor` (> 1 zooms in), keeping the
     /// anchor tick on its pixel exactly like `zoom_arranger_by` (pointer, else
-    /// visible cursor, else centre). Zooming out stops at the home framing;
-    /// zooming onto (or across) the home scale returns home
-    /// (`zoomed_clip_state`). A no-op outside the clip view.
+    /// visible cursor, else centre). Zooming onto (or across) the home scale
+    /// returns home (`zoomed_clip_state`); zooming out goes on from there,
+    /// until all the clip holds is across the width. A no-op outside the clip view.
     pub(in crate::view::display) fn zoom_clip_by(&mut self, factor: f32, pointer_x: Option<f32>) {
         if !self.is_pane_visible(Pane::Clip) || !factor.is_finite() || factor <= 0.0 {
             return;
         }
         let home_px_per_beat = self.clip_home_px_per_beat();
         let old_px_per_beat = self.clip_px_per_beat();
-        let new_state = zoomed_clip_state(old_px_per_beat, factor, home_px_per_beat);
+        let new_state = zoomed_clip_state(
+            old_px_per_beat,
+            factor,
+            self.clip_whole_px_per_beat(),
+            home_px_per_beat,
+        );
         if new_state == self.render.clip_px_per_beat {
             return;
         }
@@ -282,6 +298,7 @@ impl Display {
     pub(in crate::view::display) fn reset_clip_zoom(&mut self) {
         self.render.clip_px_per_beat = None;
         self.render.clip_home_span = None;
+        self.render.clip_home_reach = None;
         self.render.clip_drag_span = None;
         self.render.clip_home_notes = None;
         self.render.clip_centre_row = None;
@@ -315,7 +332,7 @@ impl Display {
             (start, end),
             self.clip_scroll_span(self.region_bounds_snapshot()),
             self.content_w(),
-            self.clip_home_px_per_beat(),
+            self.clip_whole_px_per_beat(),
         );
         let current = self.clip_framing();
         if target == current {
@@ -348,12 +365,13 @@ impl Display {
     }
 
     /// Shows `framing` in the clip view, re-judged against the clip as it is
-    /// now (`clip_zoom_state`): home when its scale is the home scale (or
-    /// below it); else that scale, floored at the home framing. The scroll is
+    /// now (`clip_zoom_state`): home when its scale is the home scale; else
+    /// that scale, floored at all the clip holds. The scroll is
     /// clamped to `clip_scroll_span` either way. Leaves the history alone.
     fn apply_clip_framing(&mut self, framing: Framing) {
         let home = self.clip_home_px_per_beat();
-        self.render.clip_px_per_beat = clip_zoom_state(framing.px_per_beat, home, home);
+        let whole = self.clip_whole_px_per_beat();
+        self.render.clip_px_per_beat = clip_zoom_state(framing.px_per_beat, whole, home);
         let ppt = px_per_beat_to_ppt(self.clip_px_per_beat());
         let (min_scroll_x, max_scroll_x) =
             self.clip_scroll_bounds(self.region_bounds_snapshot(), ppt);
@@ -381,6 +399,10 @@ impl Display {
             d.render.clip_home_span = d
                 .render
                 .clip_home_span
+                .map(|(start, end)| (retime.map_tick(start), retime.map_tick(end)));
+            d.render.clip_home_reach = d
+                .render
+                .clip_home_reach
                 .map(|(start, end)| (retime.map_tick(start), retime.map_tick(end)));
             d.render.clip_drag_span = d
                 .render
@@ -575,17 +597,17 @@ pub(super) fn clip_zoom_state(px_per_beat: f32, whole: f32, home: f32) -> Option
 }
 
 /// The clip view's zoom state after zooming `px_per_beat` by `factor`:
-/// clamped to `home ..= MAX_PX_PER_BEAT` (`zoomed_px_per_beat`; home is also
-/// the zoom-out floor), and back home (`None`) on landing on the `home` scale
-/// or stepping across it — so a zoom left below home by a widened window
-/// (`sync_clip_scroll` floors at nothing) comes home on the way back in,
-/// rather than stepping past.
-fn zoomed_clip_state(px_per_beat: f32, factor: f32, home: f32) -> Option<f32> {
-    let zoomed = zoomed_px_per_beat(px_per_beat, factor, home);
+/// clamped to `whole ..= MAX_PX_PER_BEAT` (`zoomed_px_per_beat`; `whole` is
+/// all the clip holds across the width, at most `home`), and back home
+/// (`None`) on landing on the `home` scale or stepping across it either way —
+/// so the framing a clip opened on is always a stop between the notes and
+/// the whole take.
+fn zoomed_clip_state(px_per_beat: f32, factor: f32, whole: f32, home: f32) -> Option<f32> {
+    let zoomed = zoomed_px_per_beat(px_per_beat, factor, whole);
     if (px_per_beat - home) * (zoomed - home) < 0.0 {
         return None;
     }
-    clip_zoom_state(zoomed, home, home)
+    clip_zoom_state(zoomed, whole, home)
 }
 
 /// `framing` after `retime`: the scale divided by the retime's, so each tick's
@@ -933,9 +955,9 @@ mod tests {
     #[test]
     fn clip_zoom_in_leaves_home_and_is_capped() {
         let home = 40.0;
-        assert_eq!(zoomed_clip_state(home, 1.25, home), Some(50.0));
+        assert_eq!(zoomed_clip_state(home, 1.25, home, home), Some(50.0));
         assert_eq!(
-            zoomed_clip_state(MAX_PX_PER_BEAT * 0.9, 2.0, home),
+            zoomed_clip_state(MAX_PX_PER_BEAT * 0.9, 2.0, home, home),
             Some(MAX_PX_PER_BEAT)
         );
     }
@@ -945,9 +967,22 @@ mod tests {
         // Home is the whole clip: zooming out from it stays home, and a big
         // zoom-out from a zoom lands home rather than below it.
         let home = 40.0;
-        assert_eq!(zoomed_clip_state(home, 0.8, home), None);
-        assert_eq!(zoomed_clip_state(100.0, 0.1, home), None);
-        assert_eq!(zoomed_clip_state(100.0, 0.8, home), Some(80.0));
+        assert_eq!(zoomed_clip_state(home, 0.8, home, home), None);
+        assert_eq!(zoomed_clip_state(100.0, 0.1, home, home), None);
+        assert_eq!(zoomed_clip_state(100.0, 0.8, home, home), Some(80.0));
+    }
+
+    /// With notes kept outside its window, a clip zooms out past the framing
+    /// it opened on to all it holds, stopping at that framing on the way out
+    /// and on the way back.
+    #[test]
+    fn a_clip_with_hidden_notes_zooms_out_past_home_to_all_of_it() {
+        let (whole, home) = (10.0, 40.0);
+        assert_eq!(zoomed_clip_state(45.0, 0.8, whole, home), None);
+        assert_eq!(zoomed_clip_state(home, 0.8, whole, home), Some(32.0));
+        assert_eq!(zoomed_clip_state(12.0, 0.5, whole, home), Some(whole));
+        assert_eq!(zoomed_clip_state(32.0, 2.0, whole, home), None);
+        assert_eq!(clip_zoom_state(5.0, whole, home), Some(whole));
     }
 
     #[test]
@@ -956,9 +991,9 @@ mod tests {
         // (`sync_clip_scroll` floors at nothing). Zooming in across home
         // lands on it rather than stepping past; zooming out stays home.
         let home = 40.0;
-        assert_eq!(zoomed_clip_state(30.0, 2.0, home), None);
-        assert_eq!(zoomed_clip_state(30.0, 1.25, home), None);
-        assert_eq!(zoomed_clip_state(30.0, 0.8, home), None);
+        assert_eq!(zoomed_clip_state(30.0, 2.0, home, home), None);
+        assert_eq!(zoomed_clip_state(30.0, 1.25, home, home), None);
+        assert_eq!(zoomed_clip_state(30.0, 0.8, home, home), None);
     }
 
     #[test]
@@ -966,12 +1001,13 @@ mod tests {
         // Regression guard: `× 1.25` then `÷ 1.25` must land home again, not
         // strand the view a hair off it.
         for home in [7.3, 23.437_5, 40.0] {
-            let mut state = zoomed_clip_state(home, ZOOM_KEY_STEP, home);
+            let mut state = zoomed_clip_state(home, ZOOM_KEY_STEP, home, home);
             for _ in 0..5 {
-                state = state.and_then(|ppb| zoomed_clip_state(ppb, ZOOM_KEY_STEP, home));
+                state = state.and_then(|ppb| zoomed_clip_state(ppb, ZOOM_KEY_STEP, home, home));
             }
             for _ in 0..6 {
-                state = state.and_then(|ppb| zoomed_clip_state(ppb, 1.0 / ZOOM_KEY_STEP, home));
+                state =
+                    state.and_then(|ppb| zoomed_clip_state(ppb, 1.0 / ZOOM_KEY_STEP, home, home));
             }
             assert_eq!(state, None, "home {home}");
         }

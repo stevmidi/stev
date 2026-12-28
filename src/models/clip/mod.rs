@@ -51,7 +51,7 @@ mod selection;
 
 pub(crate) use cursor_region::{
     ClipBounds, ClipEdge, EventSpaceRetime, clip_window_with_edge_at, min_window_length,
-    reach_over, window_with_edge_at,
+    opening_span, reach_over, window_with_edge_at,
 };
 pub(crate) use note_edits::{CopiedNote, NoteBounds, NoteDrag, NoteNudge, min_max};
 pub(crate) use pairing::heard_span;

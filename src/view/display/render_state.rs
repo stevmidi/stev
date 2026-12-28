@@ -92,9 +92,10 @@ pub(super) struct RenderState {
     /// (`clip_home_px_per_beat`). The home framing is frozen when the clip
     /// is opened, so an edit that changes the clip's length never re-fits
     /// the view. `Some` once the user zooms in, and
-    /// back to `None` when they zoom out to the whole clip again. Reset on
-    /// every clip entry and exit, since the whole clip is the piano roll's
-    /// home. See `archive/200-clip-view-zoom.md`.
+    /// back to `None` when a zoom lands on that scale again; zooming out goes
+    /// on past it to all the clip holds (`clip_whole_px_per_beat`). Reset on
+    /// every clip entry and exit, since the home framing is the piano roll's
+    /// start. See `archive/200-clip-view-zoom.md`.
     pub(super) clip_px_per_beat: Option<f32>,
     /// The clip views' counterpart of `arranger_zoom_history`: the framings
     /// clip-view `Z` replaced, for `X`. Cleared with the zoom itself
@@ -107,12 +108,16 @@ pub(super) struct RenderState {
     pub(super) arranger_grid: PaneGrid,
     /// The clip view's grid choices, as `arranger_grid`.
     pub(super) clip_grid: PaneGrid,
-    /// The clip view's home framing, in event ticks: the lead clip's reach
-    /// (window, notes kept outside it, headroom) when it was opened
+    /// The clip view's home framing, in event ticks: the lead clip's window
+    /// and a bar each side (`opening_span`) when it was opened
     /// or last cropped (`frame_clip_home`), held through edits so editing edges never moves
     /// the view — only the shading changes. `None` outside a clip view.
     /// `220-capture-without-pending-view.md`.
     pub(super) clip_home_span: Option<(i32, i32)>,
+    /// The lead clip's whole reach (window, notes kept outside it, headroom)
+    /// taken with the home framing and held as long: what the view can
+    /// always zoom out to and scroll over, whatever an edit removes.
+    pub(super) clip_home_reach: Option<(i32, i32)>,
     /// How far a note drag's auto-scroll has carried the clip view, in event
     /// ticks (`720-drag-autoscroll.md` decision 9): a note can go anywhere in
     /// time, so the scroll range (`clip_scroll_span`) widens to let the view
@@ -195,6 +200,7 @@ impl RenderState {
             arranger_grid: PaneGrid::default(),
             clip_grid: PaneGrid::default(),
             clip_home_span: None,
+            clip_home_reach: None,
             clip_drag_span: None,
             clip_home_notes: None,
             clip_centre_row: None,

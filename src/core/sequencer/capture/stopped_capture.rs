@@ -6,6 +6,8 @@
 //! `phrase_tokens.rs`. See `220-capture-without-pending-view.md`,
 //! `archive/290-framing-a-take.md` and `040-phrase-detection.md`.
 
+use std::sync::Arc;
+
 use crate::{
     core::{
         config,
@@ -99,14 +101,18 @@ impl Sequencer {
         .write_if_requested();
     }
 
-    /// The take a stopped `/` keeps: the capture buffer sorted, note lengths
-    /// calculated, trimmed to the last
-    /// [`CAPTURE_BUFFER_BARS`](config::CAPTURE_BUFFER_BARS). A fresh clip —
+    /// The take a stopped `/` keeps: the capture buffer sorted, notes still
+    /// held closed at the phrase's end, note lengths calculated, trimmed to
+    /// the last [`CAPTURE_BUFFER_BARS`](config::CAPTURE_BUFFER_BARS). A fresh clip —
     /// its own region and cursor, never the capture buffer's shared ones —
     /// so the builders can frame it in place.
     pub(in crate::core::sequencer) fn capture_source(&self) -> Clip {
         let mut capture = Clip::new();
         capture.restore_events(self.capture_clip.events().to_vec());
+        // A note still held sounds on to the end of the phrase. Closed here,
+        // before anything reads the take, so it has a length everywhere.
+        let phrase_end = Self::phrase_end_with_tail(capture.events());
+        capture.close_open_notes_at(phrase_end - 1);
         // Pairs the note lengths, over the trimmed buffer only.
         Self::trim_to_last_bars(&mut capture, config::CAPTURE_BUFFER_BARS, self.meter());
         capture
@@ -114,22 +120,23 @@ impl Sequencer {
 
     /// The end of `capture` that detection reads: its last
     /// [`PHRASE_SOURCE_BARS`](config::PHRASE_SOURCE_BARS), at the same ticks.
+    /// `capture` is sorted.
     fn phrase_source(&self, capture: &Clip) -> Clip {
         let mut source = Clip::new();
-        source.restore_events(capture.events().to_vec());
+        source.restore_shared_events(Arc::clone(capture.shared_events()));
         Self::trim_to_last_bars(&mut source, config::PHRASE_SOURCE_BARS, self.meter());
         source
     }
 
-    /// [`detected_phrase_window`](Self::detected_phrase_window) of `capture`
+    /// The [`detected_phrase_window`](Self::detected_phrase_window) start of `capture`
     /// (a [`capture_source`](Self::capture_source)), read from its
     /// [`phrase_source`](Self::phrase_source) alone.
     pub(in crate::core::sequencer) fn detect_phrase(
         &self,
         capture: &Clip,
         reference_length: i32,
-    ) -> (i32, i32) {
-        Self::detected_phrase_window(&self.phrase_source(capture), reference_length, self.meter())
+    ) -> i32 {
+        Self::detected_phrase_window(&self.phrase_source(capture), reference_length, self.meter()).0
     }
 
     /// The swing of `clip`'s [`phrase_source`](Self::phrase_source): what was
@@ -142,16 +149,15 @@ impl Sequencer {
 
     /// The detected phrase as a clip: every event of the capture source in
     /// absolute tick space, the window from the detected phrase start to the
-    /// last `NoteOff` plus two beats (at least a bar), placed at the cursor.
+    /// last note edge plus two beats (at least a bar), placed at the cursor.
     pub(in crate::core::sequencer) fn build_detected_phrase_clip(&self) -> Clip {
         let capture = self.capture_source();
         let meter = self.meter();
-        let (region_start_tick, end) = self.detect_phrase(&capture, self.loop_reference_length());
-        let maybe_default_tail_end =
-            Self::phrase_end_from_last_note_off_with_tail(&capture, region_start_tick);
+        let region_start_tick = self.detect_phrase(&capture, self.loop_reference_length());
+        // From the buffer, not `capture`, whose held notes already end there.
         let region_end_tick = Self::clamp_phrase_end_to_min_window(
             region_start_tick,
-            maybe_default_tail_end.unwrap_or(end),
+            Self::phrase_end_with_tail(self.capture_clip.events()),
             meter,
         );
 
@@ -174,7 +180,7 @@ impl Sequencer {
     /// plays on across it.
     ///
     /// When the room cuts it to whole bars, the start moves up by the fewest
-    /// whole bars that bring the last note-off into the window, so the notes
+    /// whole bars that bring the last note edge into the window, so the notes
     /// played last stay in it and the clip's bar lines stay where the
     /// phrase's were (2026-12-03: it used to keep the start and drop the end
     /// of the take). A gap under a bar keeps the detected start: a window
@@ -195,16 +201,19 @@ impl Sequencer {
         if fitted == rounded {
             return (start, start + fitted);
         }
-        let shift = Self::shift_to_keep_the_end(clip.events(), start, fitted, bar);
+        let shift = Self::shift_to_keep_the_end(self.capture_clip.events(), start, fitted, bar);
         (start + shift, start + shift + fitted)
     }
 
     /// How far a window over `events` starting at `start` and cut to
     /// `length` moves up to keep the take's end: the fewest whole bars of
-    /// `bar` ticks that bring the last note-off into it, so the bar lines
+    /// `bar` ticks that bring the last note edge into it, so the bar lines
     /// stay the phrase's — but never past the last note-on, since a window
-    /// holds notes by their start: a take ending in a held note keeps that
-    /// note, cut at the window's end, rather than losing it. `0` for a
+    /// holds notes by their start: a take ending in a long note keeps that
+    /// note, cut at the window's end, rather than losing it. `events` are
+    /// the buffer's, as played: a note still held has no note-off there, and
+    /// the tail [`capture_source`](Self::capture_source) gives it is not
+    /// worth a bar of the phrase. `0` for a
     /// window under a bar, which can't reach the end and keep the bar lines
     /// both, so it keeps the detected start. The stopped `/`'s new clip and a
     /// take session's opening window share it.
@@ -218,11 +227,11 @@ impl Sequencer {
             return 0;
         }
         let last_on = Self::max_event_tick(events, EventType::NoteOn);
-        let last_off = Self::max_event_tick(events, EventType::NoteOff);
-        let past_the_window = (last_off - start - length).max(0);
-        let to_last_off = (past_the_window + bar - 1) / bar * bar;
+        let last_edge = last_on.max(Self::max_event_tick(events, EventType::NoteOff));
+        let past_the_window = (last_edge - start - length).max(0);
+        let to_last_edge = (past_the_window + bar - 1) / bar * bar;
         let to_last_on = (last_on - start).max(0) / bar * bar;
-        to_last_off.min(to_last_on)
+        to_last_edge.min(to_last_on)
     }
 
     /// The phrase a marquee of `length` ticks frames, placed at `start_tick`
@@ -232,7 +241,7 @@ impl Sequencer {
     /// every event of the capture source stays in the clip.
     fn build_marquee_phrase_clip(&self, start_tick: i32, length: i32) -> Clip {
         let capture = self.capture_source();
-        let (region_start_tick, _) = self.detect_phrase(&capture, length);
+        let region_start_tick = self.detect_phrase(&capture, length);
         let mut clip = Self::framed(capture, region_start_tick, region_start_tick + length);
         clip.set_start_tick(start_tick);
         clip
@@ -246,13 +255,11 @@ impl Sequencer {
     }
 
     /// Drops all but the most recent `bars` of a take (sorted) and calculates
-    /// the survivors' note lengths. A note still sounding at that point is kept whole, with all
-    /// played since it started: a chord held for longer than that is
-    /// what the player is playing, not old material
-    /// ([`Clip::trim_history`]). The buffer ends at its last note edge's tick — no note ends
-    /// later than its own note-off, so the cutoff needs no lengths paired
-    /// first; a wheel moved after the last note (a bend easing back) doesn't
-    /// move it.
+    /// the survivors' note lengths, keeping a note held across the cutoff
+    /// ([`Clip::trim_history`]). The take ends at its last note edge's tick:
+    /// no note ends later than its own note-off, so the cutoff needs no
+    /// lengths paired first, and a wheel moved after the last note (a bend
+    /// easing back) doesn't move it.
     fn trim_to_last_bars(capture: &mut Clip, bars: i32, meter: Meter) {
         let Some(capture_end_tick) = capture
             .events()
@@ -265,7 +272,7 @@ impl Sequencer {
         };
 
         let cutoff_tick = (capture_end_tick - meter.bars_to_ticks(bars)).max(0);
-        capture.trim_history(cutoff_tick, capture_end_tick);
+        capture.trim_history(cutoff_tick);
     }
 }
 
@@ -469,6 +476,39 @@ mod tests {
             assert_eq!(window_note_ons(&clip), vec![0], "{bars} bars");
             assert_eq!(clip.checked_notes().len(), 4, "{bars} bars");
         }
+    }
+
+    /// Notes still held at the `/` last to the end of the clip, the chord and
+    /// a last note alike, and the clip is as long as if they had just been
+    /// released: two beats past the last thing played.
+    #[test]
+    fn notes_still_held_last_to_the_end_of_the_clip() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let key = |tick, status, pitch| Event::new(tick, 0, vec![status, pitch, 100]);
+        // A chord held under a short note.
+        let clip = commit_held_chord(None, (bar * 2, bar * 2 + 480));
+        assert_eq!(clip.region_length(), bar * 2 + 480 - 500 + bar / 2);
+        let end = clip.region().end() - 1;
+        let ends: Vec<i32> = clip.checked_notes().iter().map(|note| note.1).collect();
+        assert_eq!(ends[..3], [end; 3]);
+
+        // A phrase whose last note is held, pressed long after the last release.
+        let mut seq = make_seq();
+        for event in [
+            key(500, 0x90, 60),
+            key(900, 0x80, 60),
+            key(1400, 0x90, 62),
+            key(1800, 0x80, 62),
+            key(500 + bar * 3 / 2, 0x90, 64),
+        ] {
+            seq.capture_clip.add_event(event);
+        }
+        seq.cursor_tick.store(0, Ordering::Relaxed);
+        let (_, clip) = seq.build_stopped_capture_clip(None).unwrap();
+        assert_eq!(*window_note_ons(&clip).last().unwrap(), bar * 3 / 2);
+        assert_eq!(clip.region_length(), bar * 2);
+        let last = *clip.checked_notes().last().unwrap();
+        assert_eq!((last.1, last.2), (clip.region().end() - 1, 64));
     }
 
     /// Everything played in the last `CAPTURE_BUFFER_BARS` stays in the clip
@@ -1037,7 +1077,7 @@ mod tests {
         assert_eq!(clip.start_tick(), bar * 8);
         assert_eq!(clip.region_length(), length);
         assert_eq!(clip.events().len(), captured, "nothing is cropped away");
-        let (detected, _) = seq.detect_phrase(&seq.capture_source(), length);
+        let detected = seq.detect_phrase(&seq.capture_source(), length);
         assert_eq!(window_note_ons(&clip)[0], bar * 3 + 300 - detected);
     }
 

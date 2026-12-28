@@ -28,8 +28,19 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - `/` while stopped keeps a long held chord. A chord pressed more than four
   bars before the end of the take could be left outside the clip's window, and
   one pressed more than eight bars before it was lost.
+- `/` while stopped gives notes you are still holding a length, to the end of
+  the clip. They had none, so they hardly showed, and a last note still held
+  could be left outside the clip's window.
 - `/` while stopped keeps the last 128 bars of what you played, not 8: the clip
   still opens on the last phrase, and `[` or its left edge reaches the rest.
+- Unplugging a MIDI keyboard, or picking another input, with a key down releases
+  the note instead of leaving it sounding.
+
+### Changed
+
+- The clip view opens on the clip's window with a bar on each side, its rows
+  fitted to the notes in it, instead of on everything kept outside the window
+  too. Zooming out still shows all of it.
 
 ## [0.25.0] - 2026-12-28
 
