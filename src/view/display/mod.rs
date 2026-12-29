@@ -1281,7 +1281,7 @@ impl Display {
             drag.target?,
             window,
             drag.room,
-            drag.reach.1,
+            drag.reach,
         )
     }
 
@@ -1292,7 +1292,7 @@ impl Display {
     /// window (`region_bounds_for_render`), which is what plays.
     fn clip_window_for_render(&self) -> (i32, i32) {
         self.window_drag_preview()
-            .or_else(|| self.gesture.window_edge_commit.map(|commit| commit.after))
+            .or_else(|| self.gesture.committing_window())
             .unwrap_or_else(|| self.region_bounds_for_render())
     }
 
@@ -1545,9 +1545,11 @@ impl Display {
         }
     }
 
-    /// Right x where timeline content ends.
+    /// Right x where timeline content ends, on a whole point: a clip opens
+    /// with its end there, and `tick_to_screen_x`'s rounding would put an end
+    /// on a half point off screen, its handle out of reach.
     fn content_right_x(&self) -> f32 {
-        self.render.canvas_rect.max.x - Self::RIGHT_PADDING_X
+        (self.render.canvas_rect.max.x - Self::RIGHT_PADDING_X).floor()
     }
     /// Width of the timeline content area.
     fn content_w(&self) -> f32 {
@@ -1559,31 +1561,6 @@ impl Display {
     /// lines (the cursor line, the playhead) are skipped when it's false, so a
     /// scrolled-away tick doesn't paint a stray line into the gutter.
     fn content_x_on_screen(&self, x: f32) -> bool {
-        is_within_content(x, self.content_origin_x(), self.content_right_x())
-    }
-}
-
-/// Whether screen-x `x` lies between the content edges `left` and `right`,
-/// give or take the half point `tick_to_screen_x` can round by: a clip opens
-/// with its end on the right edge, which may sit on a half point, and the
-/// end's handle must not round itself off screen.
-fn is_within_content(x: f32, left: f32, right: f32) -> bool {
-    (left - 0.5..=right + 0.5).contains(&x)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_within_content;
-
-    /// A clip opened across the width has its end on the right edge; on a
-    /// half-point pane the end rounds past it and must still count as shown.
-    #[test]
-    fn an_edge_rounded_past_the_content_is_on_screen() {
-        let (left, right) = (60.0_f32, 1100.5_f32);
-        assert!(right.round() > right, "the rounding this guards against");
-        assert!(is_within_content(right.round(), left, right));
-        assert!(is_within_content(left, left, right));
-        assert!(!is_within_content(right + 1.0, left, right));
-        assert!(!is_within_content(left - 1.0, left, right));
+        (self.content_origin_x()..=self.content_right_x()).contains(&x)
     }
 }

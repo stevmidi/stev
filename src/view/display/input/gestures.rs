@@ -598,10 +598,10 @@ impl Display {
 
     /// Begins a drag of the clip view's window band handle on `edge`
     /// (`window_edge_at`), freezing what its preview is held to: how far the
-    /// handle can go (`edge_reach`) and its room before the next clip on its track. A
-    /// distinct gesture: the press neither places the cursor nor selects
-    /// anything, and hides the cursor line, which would read as the cursor
-    /// moving with the handle.
+    /// handle can go (`edge_reach`) and the clip's room before the next one
+    /// on its track. A distinct gesture: the press neither places the cursor
+    /// nor selects anything, and hides the cursor line, which would read as
+    /// the cursor moving with the handle.
     pub(super) fn begin_window_edge_drag(&mut self, edge: ClipEdge) {
         let window = self.region_bounds_for_render();
         let room = self.lead_clip_room();
@@ -618,14 +618,13 @@ impl Display {
 
     /// Extends an in-progress window band drag: the handle follows the
     /// pointer's grid-snapped event tick (`snapped_tick_at`, the piano roll's
-    /// visible grid — the arranger edge drag's rule), held inside the reach
-    /// frozen at the press. Nothing is sent: the band previews the window
-    /// (`window_drag_preview`) until the release commits it.
+    /// visible grid — the arranger edge drag's rule). Nothing is sent: the
+    /// band previews the window (`window_drag_preview`, which holds it to the
+    /// reach frozen at the press) until the release commits it.
     pub(super) fn extend_window_edge_drag(&mut self, x: f32) {
         let tick = self.snapped_tick_at(x);
         if let Some(drag) = &mut self.gesture.window_edge_drag {
-            let (reach_start, reach_end) = drag.reach;
-            drag.target = Some(tick.clamp(reach_start, reach_end));
+            drag.target = Some(tick);
         }
     }
 

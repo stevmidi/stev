@@ -263,6 +263,12 @@ impl GestureState {
         self.note_drag.is_some() || self.velocity_drag.is_some()
     }
 
+    /// The window a released window band drag is committing, until the
+    /// sequencer has applied it.
+    pub(super) fn committing_window(&self) -> Option<(i32, i32)> {
+        self.window_edge_commit.map(|commit| commit.after)
+    }
+
     /// Whether `action` does nothing for now: `⌘J` and undo/redo while the
     /// mouse holds notes, the window band or the piano roll's marquee. A crop,
     /// or taking one back, moves the clip's event ticks and frames the clip

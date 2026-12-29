@@ -196,9 +196,9 @@ impl Display {
 
 impl Display {
     /// The clip view's home scale (`clip_px_per_beat == None`), in pixels
-    /// per beat: the home framing (`clip_home_span` — the clip's window, and up to a
-    /// bar of what is kept on each side, when it was opened, held through
-    /// edits) across the content width.
+    /// per beat: the home framing (`clip_home_span` — the clip's window, and
+    /// up to a bar of what is kept on each side, when it was opened, held
+    /// through edits) across the content width.
     pub(in crate::view::display) fn clip_home_px_per_beat(&self) -> f32 {
         self.px_per_beat_across(self.clip_home_span())
     }

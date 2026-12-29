@@ -74,7 +74,7 @@ impl Display {
     /// scroll into once the drag is over.
     fn window_edge_scroll_span(&self) -> Option<(i32, i32)> {
         let held = self.gesture.window_edge_drag.map(|drag| drag.reach);
-        held.or_else(|| self.gesture.window_edge_commit.map(|commit| commit.after))
+        held.or_else(|| self.gesture.committing_window())
     }
 
     /// The clip view's scroll clamp range at `ppt`, in pixels:
@@ -90,10 +90,10 @@ impl Display {
 
     /// Frames a clip just opened or cropped (`frame_clip_afresh`): its
     /// window, and up to a bar of what is kept on each side, across the width
-    /// (`opening_span`) and the
-    /// window's notes in view down the height (`latch_clip_home_notes`), frozen
-    /// as the home framing until the user zooms, scrolls, crops the clip or opens another. The event shapes must already
-    /// be rebuilt.
+    /// (`opening_span`) and the window's notes in view down the height
+    /// (`latch_clip_home_notes`), frozen as the home framing until the user
+    /// zooms, scrolls, crops the clip or opens another. The event shapes must
+    /// already be rebuilt.
     pub(super) fn frame_clip_home(&mut self) {
         self.latch_clip_home_notes();
         let window = self.region_bounds_snapshot();

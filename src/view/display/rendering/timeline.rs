@@ -152,8 +152,8 @@ impl Display {
         // frame the handle is dragged against.
         let label_origin = if self.active_pane() == Pane::Clip {
             self.gesture
-                .window_edge_commit
-                .map_or_else(|| self.region_bounds_for_render(), |commit| commit.after)
+                .committing_window()
+                .unwrap_or_else(|| self.region_bounds_for_render())
                 .0
         } else {
             0

@@ -174,12 +174,12 @@ impl Sequencer {
 
     /// A start or end marker on the lead clip — `[`/`]` in the clip view at
     /// the clip cursor, and the window band's handles
-    /// (`archive/290-framing-a-take.md`): `edge` of its window to `event_tick`, the
-    /// tick held inside its [`edge_reach`] (the cursor already
-    /// is), by the marker rule ([`clip_window_with_edge_at`]) against the
-    /// room before the next clip on the selected track, and kept
-    /// apart (a tick for a take, a beat otherwise). The other edge never
-    /// moves, except a take's end when its start needs it to.
+    /// (`archive/290-framing-a-take.md`): `edge` of its window to
+    /// `event_tick`, held inside its [`edge_reach`] (the cursor already is),
+    /// by the marker rule ([`clip_window_with_edge_at`]) against the room
+    /// before the next clip on the selected track, its edges at least a beat
+    /// apart (a tick for a take). The other edge never moves, except a take's
+    /// end when its start needs it to.
     ///
     /// `[` moves only the start; the end stays — a marker, not a trim. The
     /// clip keeps its arrangement start, so the new 1.1.1 lands where the
@@ -198,11 +198,10 @@ impl Sequencer {
         let room = self.room_before_next_clip(clip.start_tick());
         let window = (clip.region().start(), clip.region().end());
         let meter = self.meter();
-        let (reach_start, reach_end) = edge_reach(edge, meter, window, room, clip.reach(meter));
-        let tick = event_tick.clamp(reach_start, reach_end);
+        let reach = edge_reach(edge, meter, window, room, clip.reach(meter));
         let framing_take = self.is_framing_take();
         let (region_start, region_end) =
-            clip_window_with_edge_at(framing_take, edge, tick, window, room, reach_end)?;
+            clip_window_with_edge_at(framing_take, edge, event_tick, window, room, reach)?;
 
         let mut bounds = clip.bounds();
         bounds.region_start = region_start;

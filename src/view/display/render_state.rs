@@ -106,9 +106,10 @@ pub(super) struct RenderState {
     /// The clip view's grid choices, as `arranger_grid`.
     pub(super) clip_grid: PaneGrid,
     /// The clip view's home framing, in event ticks: the lead clip's window
-    /// and up to a bar of what is kept on each side (`opening_span`) when it was opened
-    /// or last cropped (`frame_clip_home`), held through edits so editing edges never moves
-    /// the view — only the shading changes. `None` outside a clip view.
+    /// and up to a bar of what is kept on each side (`opening_span`) when it
+    /// was opened or last cropped (`frame_clip_home`), held through edits so
+    /// editing edges never moves the view — only the shading changes. `None`
+    /// outside a clip view.
     /// `220-capture-without-pending-view.md`.
     pub(super) clip_home_span: Option<(i32, i32)>,
     /// The lead clip's whole reach (window and notes kept outside it)
