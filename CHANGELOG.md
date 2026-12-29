@@ -37,6 +37,12 @@ Breaking entries are marked **Breaking** and say what to do about them.
   take after a stopped `/`, the start still goes wherever you put it, and the
   end follows if the take would be too long.
 
+### Fixed
+
+- `]` in the arranger with the cursor on a clip's left edge now lengthens the
+  clip before it up to the cursor, closing the gap. It used to cut the clip
+  starting there down to one beat.
+
 ## [0.25.1] - 2026-12-29
 
 ### Changed

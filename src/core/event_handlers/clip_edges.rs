@@ -76,7 +76,7 @@ impl EventHandlers {
 
     /// `[`/`]`: moves `edge` to the cursor, playing or not
     /// (`Sequencer::clip_edge_target`). In the arranger it trims the clip
-    /// under the arranger cursor, or the nearest one on that side, and then
+    /// the arranger cursor is inside, or the nearest one on that side, and then
     /// re-syncs the lead clip to the cursor, since a `[` that grew a clip
     /// back to the cursor puts the cursor on it. In the clip view it sets the
     /// lead clip's start/end marker at the clip cursor. Anywhere else a no-op.

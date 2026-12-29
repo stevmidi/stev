@@ -428,6 +428,36 @@ mod tests {
         );
     }
 
+    /// `]` on a clip's start grows the clip before it up to the cursor.
+    #[test]
+    fn an_end_edge_on_a_clips_start_acts_on_the_clip_before() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut sequencer = sequencer_with_clip(); // clips at bars 4–6 and 10–11
+        let first = clip_id(&sequencer);
+        let end_at = |sequencer: &Sequencer, tick: i32| {
+            sequencer.cursor_tick.store(tick, Ordering::Relaxed);
+            sequencer.clip_edge_target(ClipEdge::End, false)
+        };
+
+        assert!(
+            end_at(&sequencer, bar * 4).is_none(),
+            "no clip before the first one's start"
+        );
+
+        let target = end_at(&sequencer, bar * 10).unwrap();
+        assert_eq!(target.clip_id, first);
+        assert_eq!(target.bounds.span(), (bar * 4, bar * 10), "fills the gap");
+
+        let mut record = Record::new();
+        record_resize(&mut sequencer, &mut record, Some(target.bounds), None);
+        assert!(
+            end_at(&sequencer, bar * 10).is_none(),
+            "on the split nothing is left to do"
+        );
+        let start = sequencer.clip_edge_target(ClipEdge::Start, false);
+        assert!(start.is_none(), "`[` there: the right clip starts there");
+    }
+
     /// One mouse drag is one undo step, however many moves it sent.
     #[test]
     fn one_drag_merges_into_one_undo_step() {

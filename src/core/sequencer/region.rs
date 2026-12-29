@@ -101,26 +101,20 @@ impl Sequencer {
     }
 
     // --- Clip/region mutators ---
-    /// The clip `[`/`]` trim in the arranger: the one under the cursor on the
-    /// selected track, otherwise the nearest one on the side the edge faces —
-    /// for [`ClipEdge::Start`] the next clip starting after the cursor, for
-    /// [`ClipEdge::End`] the last one ending at or before it — so the keys can
-    /// grow a clip toward the cursor as well as shrink it.
+    /// The clip `[`/`]` trim in the arranger, on the selected track: for
+    /// [`ClipEdge::Start`] the first one ending after the cursor, for
+    /// [`ClipEdge::End`] the last one starting before it. That is the clip
+    /// the cursor is inside, otherwise the nearest one on the side the edge
+    /// faces, so the keys can grow a clip toward the cursor as well as shrink
+    /// it. On a clip's start `]` means the clip before, although the clip
+    /// starting there is the lead: ending that one at its own start could
+    /// only cut it to the minimum length.
     pub(crate) fn arranger_edge_clip_id(&self, edge: ClipEdge) -> Option<Uuid> {
         let cursor = self.cursor_tick();
-        let track = self.selected_track()?;
-        if let Some(id) = track.find_clip_id_at(cursor) {
-            return Some(id);
-        }
-
-        let clips = track.clips().iter();
+        let mut clips = self.selected_track()?.clips().iter();
         match edge {
-            ClipEdge::Start => clips
-                .filter(|clip| clip.start_tick() > cursor)
-                .min_by_key(|clip| clip.start_tick()),
-            ClipEdge::End => clips
-                .filter(|clip| clip.end_tick() <= cursor)
-                .max_by_key(|clip| clip.end_tick()),
+            ClipEdge::Start => clips.find(|clip| clip.end_tick() > cursor),
+            ClipEdge::End => clips.rfind(|clip| clip.start_tick() < cursor),
         }
         .map(Clip::id)
     }
@@ -128,6 +122,8 @@ impl Sequencer {
     /// The clip Enter fits in a section of several, with its track's index:
     /// the lead clip, or with none the one on the selected track ending
     /// exactly at the cursor, which is where the arranger's `]` leaves it.
+    /// On a split the lead, the clip starting there, wins, also right after a
+    /// `]` that grew the clip before it up to the split.
     pub(crate) fn clip_to_fit(&self) -> Option<(usize, &Clip)> {
         let track_idx = self.selected_track_index()?;
         let clip = self.selected_clip().or_else(|| {

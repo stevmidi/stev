@@ -633,7 +633,7 @@ pub(crate) enum SequencerCommand {
     FitTempo,
     /// `[`/`]`: move a clip edge to the cursor, undoably (`ResizeClipEdit`).
     /// In the arranger an arrangement trim at the arranger cursor, on the
-    /// clip under it or the nearest one on that side
+    /// clip it is inside or the nearest one on that side
     /// (`Sequencer::arranger_edge_clip_id`); in the clip view a start/end
     /// marker on the lead clip at the clip cursor
     /// (`Sequencer::selected_clip_marker_at`).
