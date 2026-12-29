@@ -10,7 +10,9 @@
 //!
 //! The take's window moves like any clip's (`[`/`]` at the cursor, the band
 //! on the grid: `Sequencer::selected_clip_marker_at`, which sees the take as
-//! the selected clip), and selects whole notes by where they
+//! the selected clip), except that its start is never stopped: the end
+//! follows when the take would outgrow its room or the start passes it
+//! (`clip_window_with_edge_at`). It selects whole notes by where they
 //! start: a note starting inside it is in, kept whole past its end, and so
 //! is one starting up to [`TAKE_EARLY_TICKS`] before it — a note played a
 //! little ahead of the beat `[` sits on.
@@ -581,11 +583,10 @@ mod tests {
         assert_eq!(lead_notes(&seq), vec![(480, 580, 67)]);
     }
 
-    /// `[` past the take's end moves the whole window there, its length
-    /// kept, so a later phrase is framed without moving `]` first
-    /// (2026-12-03: the start used to stop a tick before the end).
+    /// `[` past the take's end takes the end along, its length kept up to
+    /// the last note, so a later phrase is framed without moving `]` first.
     #[test]
-    fn the_start_past_the_end_moves_the_window() {
+    fn the_start_past_the_end_takes_the_end_along() {
         let notes = [
             (0, 200, 60),
             (480, 700, 62),
@@ -600,7 +601,7 @@ mod tests {
         take_cursor_to(&mut seq, 1000);
         assert!(seq.set_take_edge_to_cursor(ClipEdge::Start));
         let take = seq.selected_clip().unwrap();
-        assert_eq!((take.region().start(), take.region().end()), (1000, 1720));
+        assert_eq!((take.region().start(), take.region().end()), (1000, 1500));
         assert_eq!(lead_notes(&seq), vec![(480, 680, 64), (880, 980, 67)]);
     }
 
@@ -653,19 +654,25 @@ mod tests {
         );
     }
 
-    /// The take's edges are held to the room as a clip's are to the next
-    /// clip: sent past it, the window moves there at the room's length.
+    /// A take that fills the room can still start anywhere: the end comes in
+    /// to fit. The end stops at the room and leaves the start alone.
+    /// Regression (2026-12-29, never released): the start was stopped as a
+    /// clip's is, so a full take couldn't be framed any earlier.
     #[test]
-    fn the_take_window_moves_past_the_room() {
+    fn a_full_take_can_start_earlier() {
         let mut seq = four_bar_take_into_two_bars();
+        let window = |seq: &Sequencer| {
+            let take = seq.selected_clip().unwrap();
+            (take.region().start(), take.region().end())
+        };
 
+        assert!(seq.set_take_edge_at(ClipEdge::Start, BAR));
+        assert_eq!(window(&seq), (BAR, BAR * 3));
         assert!(seq.set_take_edge_at(ClipEdge::Start, 0));
-        let take = seq.selected_clip().unwrap();
-        assert_eq!((take.region().start(), take.region().end()), (0, BAR * 2));
+        assert_eq!(window(&seq), (0, BAR * 2));
 
-        assert!(seq.set_take_edge_at(ClipEdge::End, BAR * 3));
-        let take = seq.selected_clip().unwrap();
-        assert_eq!((take.region().start(), take.region().end()), (BAR, BAR * 3));
+        assert!(!seq.set_take_edge_at(ClipEdge::End, BAR * 3), "full");
+        assert_eq!(window(&seq), (0, BAR * 2));
     }
 
     /// Enter with a window that frames no note has nothing to insert, and

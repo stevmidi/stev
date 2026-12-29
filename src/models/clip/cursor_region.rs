@@ -97,42 +97,61 @@ impl EventSpaceRetime {
     }
 }
 
-/// Room past a clip's window end that its reach always includes, in bars:
-/// the clip cursor can step into it and `]` can then lengthen the clip, even
-/// when nothing lies after the end — a set end is never a wall
-/// (`220-capture-without-pending-view.md`). The clip view scrolls over the
-/// same span.
-const CLIP_END_HEADROOM_BARS: i32 = 1;
+/// How far past everything the clip holds one drag of its end handle can
+/// take the end, in bars ([`edge_reach`]).
+const CLIP_END_DRAG_BARS: i32 = 1;
 
 /// The one definition of a clip's *reach*, the event-tick span its cursor
-/// and its view can get to: `window` plus [`CLIP_END_HEADROOM_BARS`] after
-/// it, widened to any `(start, end)` span further out, and its start pulled
-/// back to the bar line at or before it. [`Clip::reach`] takes it over the
-/// clip's events; the clip view's scroll range over its note shapes.
+/// and its view can get to: `window` widened to any `(start, end)` span
+/// further out, and its start pulled back to the bar line at or before it.
+/// [`Clip::reach`] takes it over the clip's events; the clip view's scroll
+/// range over its note shapes.
 ///
-/// The bar line is the start's counterpart of the end's headroom: a set
-/// start is never a wall either. Without it a start moved past the gap
-/// before the first note couldn't come back — the reach shrank to the first
-/// note, and the bar line the clip began on was out of reach of the cursor
-/// and the window band (found 2026-10-12).
+/// It ends with the clip or its last kept note, so no scroll or zoom out
+/// finds empty room after them (decided 2026-12-29; it used to go on for a
+/// bar). Only a drag of the end handle goes further ([`edge_reach`]).
+///
+/// The bar line lets a start moved past the gap before the first note come
+/// back: without it the reach shrank to the first note, and the bar line the
+/// clip began on was out of reach of the cursor and the window band (found
+/// 2026-10-12).
 pub(crate) fn reach_over(
     meter: Meter,
-    (window_start, window_end): (i32, i32),
+    window: (i32, i32),
     spans: impl Iterator<Item = (i32, i32)>,
 ) -> (i32, i32) {
-    let end_with_headroom = window_end + meter.bars_to_ticks(CLIP_END_HEADROOM_BARS);
-    let (lo, hi) = spans.fold(
-        (window_start, end_with_headroom),
-        |(lo, hi), (start, end)| (lo.min(start), hi.max(end)),
-    );
+    let (lo, hi) = spans.fold(window, |(lo, hi), (start, end)| {
+        (lo.min(start), hi.max(end))
+    });
     (meter.bar_line_at_or_before(lo), hi)
 }
 
-/// What the clip view shows of a clip as it opens: its `window` with a bar
-/// before it and [`CLIP_END_HEADROOM_BARS`] after it, from a bar line, within
-/// the clip's `reach` ([`reach_over`]). Notes kept further outside the window
-/// are left to a scroll or a zoom out: a stopped capture keeps up to 128 bars
-/// around a phrase of two (`220-capture-without-pending-view.md`).
+/// Where `edge` of a clip's window can be put: the clip's `reach`
+/// ([`reach_over`]), and for the end at least [`CLIP_END_DRAG_BARS`] after
+/// `window_end`, so a drag of the end handle can make the clip longer with nothing kept
+/// after it — as far as its `room` before the next clip lets it (`None` with
+/// none after it), so the drag never scrolls into room it can't use.
+pub(crate) fn edge_reach(
+    edge: ClipEdge,
+    meter: Meter,
+    (window_start, window_end): (i32, i32),
+    room: Option<i32>,
+    (reach_start, reach_end): (i32, i32),
+) -> (i32, i32) {
+    if edge == ClipEdge::Start {
+        return (reach_start, reach_end);
+    }
+    let drag_end = window_end + meter.bars_to_ticks(CLIP_END_DRAG_BARS);
+    let drag_end = room.map_or(drag_end, |room| drag_end.min(window_start + room));
+    (reach_start, reach_end.max(drag_end))
+}
+
+/// What the clip view shows of a clip as it opens: its `window` and at most a
+/// bar on each side, from a bar line, within the clip's `reach`
+/// ([`reach_over`]). So with nothing kept outside it the clip fills the
+/// width, and notes kept further out are left to a scroll or a zoom out: a
+/// stopped capture keeps up to 128 bars around a phrase of two
+/// (`220-capture-without-pending-view.md`).
 pub(crate) fn opening_span(
     meter: Meter,
     (window_start, window_end): (i32, i32),
@@ -140,8 +159,7 @@ pub(crate) fn opening_span(
 ) -> (i32, i32) {
     let bar = meter.bar_ticks();
     let start = meter.bar_line_at_or_before(window_start - bar);
-    let end = window_end + meter.bars_to_ticks(CLIP_END_HEADROOM_BARS);
-    (start.max(reach_start), end.min(reach_end))
+    (start.max(reach_start), (window_end + bar).min(reach_end))
 }
 
 /// The shortest window [`window_with_edge_at`] keeps: a clip's minimum
@@ -150,7 +168,7 @@ pub(crate) fn opening_span(
 /// only picks the notes to insert and never sets a clip's length — a tick, so
 /// a phrase shorter than a beat can be framed by hand as well as by detection
 /// (found 2026-10-27: the start stopped a beat before the end).
-pub(crate) fn min_window_length(framing_take: bool) -> i32 {
+fn min_window_length(framing_take: bool) -> i32 {
     if framing_take {
         1
     } else {
@@ -158,9 +176,55 @@ pub(crate) fn min_window_length(framing_take: bool) -> i32 {
     }
 }
 
-/// The clip view's start/end marker rule, shared by `[`/`]` and the window
-/// band (`Sequencer::selected_clip_marker_at`, and
-/// the band's drag preview, which must land where the release will):
+/// The clip view's marker rule, for `[`/`]` and the window band
+/// (`Sequencer::selected_clip_marker_at`, and the band's drag preview, which
+/// must land where the release will): a clip's window by
+/// [`window_with_edge_at`], the take of an open take session (`framing_take`)
+/// by [`take_window_with_start_at`] for its start. `reach_end` is where the reach the tick
+/// was held to ends ([`edge_reach`]).
+pub(crate) fn clip_window_with_edge_at(
+    framing_take: bool,
+    edge: ClipEdge,
+    tick: i32,
+    window: (i32, i32),
+    room: Option<i32>,
+    reach_end: i32,
+) -> Option<(i32, i32)> {
+    if framing_take && edge == ClipEdge::Start {
+        return Some(take_window_with_start_at(tick, window, room, reach_end));
+    }
+    window_with_edge_at(edge, tick, window, room, min_window_length(framing_take))
+}
+
+/// A take's window with its start at `tick`, wherever that is: the start
+/// picks where the phrase that lands at the cursor begins, so it is never
+/// stopped, and the end follows only when it has to (decided with the user
+/// 2026-12-29: a take that fills its `room` could otherwise not start any
+/// earlier before its end was pulled in):
+///
+/// - when the window would be longer than the room, the end moves in to it;
+/// - when the start has reached the end, the window keeps its length, up to
+///   `reach_end`, the last note's end.
+fn take_window_with_start_at(
+    tick: i32,
+    (start, end): (i32, i32),
+    room: Option<i32>,
+    reach_end: i32,
+) -> (i32, i32) {
+    let new_start = tick.max(0);
+    let new_end = if new_start < end {
+        end
+    } else {
+        (new_start + end - start).min(reach_end)
+    };
+    let new_end = room.map_or(new_end, |room| new_end.min(new_start + room));
+    (new_start, new_end.max(new_start + min_window_length(true)))
+}
+
+/// The start/end marker rule of a clip's window and the arranger's loop band. Moving one edge never moves the other (decided with
+/// the user 2026-12-29; from 2026-12-03 an edge sent past the other or past
+/// the room moved the whole window, which read as the clip's content shifting
+/// under a resize):
 /// `window` with `edge` moved to the event tick `tick`. `room` is the
 /// arrangement room the clip has before the next clip on its track, `None`
 /// with none after it; `min_length` is [`min_window_length`].
@@ -188,46 +252,6 @@ pub(crate) fn window_with_edge_at(
             let length = (tick - start).max(min_length).min(room.unwrap_or(i32::MAX));
             Some((start, start + length))
         }
-    }
-}
-
-/// The clip view's marker rule (`Sequencer::selected_clip_marker_at` and
-/// the window band's drag preview, which must land where the release will):
-/// [`window_with_edge_at`], except that an edge sent where that rule would
-/// stop it moves the whole window instead, the edge at `tick` (decided with
-/// the user 2026-12-03: a clip held short by the next one took `[` before
-/// `]` to frame a later stretch). The loop band keeps the plain rule.
-///
-/// - **Past the other edge** (beyond it; sent onto it, the plain rule holds
-///   the minimum length): the window keeps its length;
-///   a start that would go below 0 stays at 0 and the window is that much
-///   shorter, down to `min_length`.
-/// - **Past what the room allows** (a start earlier, an end later): the
-///   window is as long as the room, so `[` frames the room from the tick and
-///   `]` the room up to it.
-pub(crate) fn clip_window_with_edge_at(
-    edge: ClipEdge,
-    tick: i32,
-    (start, end): (i32, i32),
-    room: Option<i32>,
-    min_length: i32,
-) -> Option<(i32, i32)> {
-    let tick = tick.max(0);
-    let length = end - start;
-    match edge {
-        ClipEdge::Start if tick > end => Some((tick, tick + length)),
-        ClipEdge::Start => match room {
-            Some(room) if tick < end - room => Some((tick, tick + room)),
-            _ => window_with_edge_at(edge, tick, (start, end), room, min_length),
-        },
-        ClipEdge::End if tick < start => {
-            let moved_start = (tick - length).max(0);
-            Some((moved_start, tick.max(moved_start + min_length)))
-        }
-        ClipEdge::End => match room {
-            Some(room) if tick - start > room => Some((tick - room, tick)),
-            _ => window_with_edge_at(edge, tick, (start, end), room, min_length),
-        },
     }
 }
 
@@ -300,9 +324,8 @@ impl Clip {
     }
 
     /// The event-tick span the clip cursor can reach ([`reach_over`] its
-    /// note edges): the window plus [`CLIP_END_HEADROOM_BARS`] after it,
-    /// widened to the first note and the last note's end when notes lie
-    /// further out. A wheel move never widens it — the clip view draws only
+    /// note edges): the window, widened to the first note and the last
+    /// note's end when notes lie further out. A wheel move never widens it — the clip view draws only
     /// notes, and its scroll range is the same [`reach_over`] of them.
     pub(crate) fn reach(&self, meter: Meter) -> (i32, i32) {
         reach_over(
@@ -459,8 +482,8 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use super::{
-        CLIP_END_HEADROOM_BARS, ClipEdge, EventSpaceRetime, clip_window_with_edge_at,
-        min_window_length, opening_span, reach_over, window_with_edge_at,
+        ClipEdge, EventSpaceRetime, clip_window_with_edge_at, edge_reach, min_window_length,
+        opening_span, reach_over, window_with_edge_at,
     };
 
     use crate::core::time::{self, Meter};
@@ -588,13 +611,10 @@ mod tests {
     }
 
     #[test]
-    fn nudge_cursor_by_ticks_clamps_a_bar_past_the_region_end() {
+    fn nudge_cursor_by_ticks_clamps_at_the_region_end() {
         let mut clip = make_clip(0, 0, 500);
         clip.nudge_cursor_by_ticks(99_999, Meter::FOUR_FOUR);
-        assert_eq!(
-            clip.cursor_tick(),
-            500 + Meter::FOUR_FOUR.bars_to_ticks(CLIP_END_HEADROOM_BARS)
-        );
+        assert_eq!(clip.cursor_tick(), 500);
     }
 
     #[test]
@@ -607,8 +627,7 @@ mod tests {
     #[test]
     fn nudge_cursor_by_ticks_reaches_notes_outside_the_window() {
         // Window [960, 1920); a note before it at 100..400 and one after it
-        // ending at 2500 — inside the bar of headroom after the window, which
-        // is what the reach ends at.
+        // ending at 2500, which is where the reach ends.
         let mut clip = make_clip(0, 960, 1920);
         clip.add_event(Event::new(100, 0, vec![0x90, 60, 100]));
         clip.add_event(Event::new(400, 0, vec![0x80, 60, 0]));
@@ -623,18 +642,18 @@ mod tests {
             "down to the first kept note's bar line"
         );
         clip.nudge_cursor_by_ticks(9999, Meter::FOUR_FOUR);
-        let headroom_end = 1920 + Meter::FOUR_FOUR.bars_to_ticks(CLIP_END_HEADROOM_BARS);
-        assert_eq!(clip.cursor_tick(), headroom_end, "a bar past the end");
-        assert_eq!(clip.reach(Meter::FOUR_FOUR), (0, headroom_end));
+        assert_eq!(clip.cursor_tick(), 2500, "up to the last kept note's end");
+        assert_eq!(clip.reach(Meter::FOUR_FOUR), (0, 2500));
         assert!(!clip.is_in_window(100));
         assert!(clip.is_in_window(960));
         assert!(!clip.is_in_window(1920), "the window is half-open");
     }
 
-    /// A clip opens on its window and a bar each side, however much is kept
-    /// outside it; one with nothing outside opens on its whole reach.
+    /// A clip opens on its window and up to a bar of what is kept on each
+    /// side; one with nothing outside opens on its window alone, which is its
+    /// whole reach, so a zoom out finds nothing more.
     #[test]
-    fn a_clip_opens_on_its_window_and_a_bar_each_side() {
+    fn a_clip_opens_on_its_window_and_up_to_a_bar_of_what_is_kept() {
         let bars = |n| Meter::FOUR_FOUR.bars_to_ticks(n);
         let opening = |window, notes: (i32, i32)| {
             let reach = reach_over(Meter::FOUR_FOUR, window, std::iter::once(notes));
@@ -646,25 +665,47 @@ mod tests {
         assert_eq!(reach, (0, bars(140)));
         // Half a bar kept before it, from off a bar line.
         let window = (bars(1) + 100, bars(3));
-        assert_eq!(opening(window, (bars(1) - 50, bars(2))).0, (0, bars(4)));
+        assert_eq!(opening(window, (bars(1) - 50, bars(2))).0, (0, bars(3)));
         // Nothing outside.
-        let (span, reach) = opening((bars(4), bars(6)), (bars(4), bars(5)));
-        assert_eq!(span, reach);
+        let window = (bars(4), bars(6));
+        assert_eq!(opening(window, (bars(4), bars(5))), (window, window));
+    }
+
+    /// The end handle can go a bar past the clip, or to its last kept note.
+    #[test]
+    fn only_the_end_can_be_put_a_bar_past_the_clip() {
+        let bars = |n| Meter::FOUR_FOUR.bars_to_ticks(n);
+        let edges =
+            |room, reach| edge_reach(ClipEdge::End, Meter::FOUR_FOUR, (0, bars(2)), room, reach);
+        assert_eq!(edges(None, (0, bars(2))), (0, bars(3)));
+        assert_eq!(edges(None, (0, bars(9))), (0, bars(9)));
+        // The next clip on its end, or half a bar after it.
+        assert_eq!(edges(Some(bars(2)), (0, bars(2))), (0, bars(2)));
+        let half_a_bar_on = bars(2) + bars(1) / 2;
+        assert_eq!(edges(Some(half_a_bar_on), (0, bars(2))), (0, half_a_bar_on));
+        let three_four = Meter::new(3, 4).unwrap();
+        let bar = three_four.bar_ticks();
+        assert_eq!(
+            edge_reach(ClipEdge::End, three_four, (0, bar), None, (0, bar)),
+            (0, bar * 2)
+        );
+        assert_eq!(
+            edge_reach(ClipEdge::Start, three_four, (0, bar), None, (0, bar)),
+            (0, bar),
+            "the start has no use for it"
+        );
     }
 
     #[test]
-    fn reach_over_widens_the_window_and_its_headroom_to_spans_outside() {
+    fn reach_over_widens_the_window_to_spans_outside() {
         let window = (
             Meter::FOUR_FOUR.bars_to_ticks(4),
             Meter::FOUR_FOUR.bars_to_ticks(6),
         );
         assert_eq!(
             reach_over(Meter::FOUR_FOUR, window, std::iter::empty()),
-            (
-                Meter::FOUR_FOUR.bars_to_ticks(4),
-                Meter::FOUR_FOUR.bars_to_ticks(7)
-            ),
-            "a bar of headroom after the end"
+            window,
+            "nothing outside it, no room past the end"
         );
         assert_eq!(
             reach_over(
@@ -723,25 +764,14 @@ mod tests {
         );
     }
 
-    /// The headroom after the end is one bar of the project's meter.
     #[test]
-    fn the_reach_headroom_is_a_bar_of_the_meter() {
-        let three_four = Meter::new(3, 4).unwrap();
-        let bar = three_four.bar_ticks();
-        assert_eq!(
-            reach_over(three_four, (0, bar * 2), std::iter::empty()),
-            (0, bar * 3)
-        );
-    }
-
-    #[test]
-    fn the_reach_reaches_past_a_late_note_and_a_bar_past_an_empty_end() {
+    fn the_reach_ends_with_the_clip_or_its_last_kept_note() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut clip = make_clip(0, 0, bar);
         assert_eq!(
             clip.reach(Meter::FOUR_FOUR),
-            (0, bar * 2),
-            "a bar of room after the end"
+            (0, bar),
+            "no empty room after the end"
         );
         clip.add_event(Event::new(bar * 3, 0, vec![0x90, 60, 100]));
         clip.add_event(Event::new(bar * 3 + 100, 0, vec![0x80, 60, 0]));
@@ -905,65 +935,51 @@ mod tests {
         assert_eq!(at(ClipEdge::End, 1000), Some((960, 1000)));
     }
 
-    /// The clip view's rule moves the whole window where the plain rule
-    /// would stop an edge (2026-12-03): past the other edge at its length,
-    /// past the room at the room's length, the edge always at the tick.
-    /// Inside those limits it is the plain rule.
+    /// Moving one edge never moves the other (2026-12-29): sent past the
+    /// other edge or past the room, it stops there.
     #[test]
-    fn a_clip_edge_sent_past_a_limit_moves_the_window() {
+    fn an_edge_sent_past_a_limit_stops_and_leaves_the_other_alone() {
         let min = min_window_length(false);
         let window = (960, 3840);
-        let at = |edge, tick, room| clip_window_with_edge_at(edge, tick, window, room, min);
+        let at = |edge, tick, room| window_with_edge_at(edge, tick, window, room, min);
 
-        assert_eq!(at(ClipEdge::Start, 480, Some(4000)), Some((480, 3840)));
-        assert_eq!(at(ClipEdge::End, 2000, None), Some((960, 2000)));
-        assert_eq!(at(ClipEdge::End, 3839, None), Some((960, 3839)));
+        for past_the_end in [3840, 3841, 9999] {
+            let stopped = Some((3840 - min, 3840));
+            assert_eq!(at(ClipEdge::Start, past_the_end, None), stopped);
+        }
+        for before_the_start in [960, 959, 0] {
+            let stopped = Some((960, 960 + min));
+            assert_eq!(at(ClipEdge::End, before_the_start, None), stopped);
+        }
+        assert_eq!(at(ClipEdge::End, 9999, Some(3000)), Some((960, 3960)));
+        // No room to grow at all: nothing changes.
+        assert_eq!(at(ClipEdge::Start, 480, Some(2880)), Some(window));
+        assert_eq!(at(ClipEdge::End, 9999, Some(2880)), Some(window));
+    }
 
-        // Onto the other edge: the plain rule, the minimum length.
-        assert_eq!(at(ClipEdge::Start, 3840, None), Some((3840 - min, 3840)));
-        assert_eq!(at(ClipEdge::End, 960, None), Some((960, 960 + min)));
+    /// A take's start goes wherever it is put, the end following only when
+    /// it must; its end never moves the start (2026-12-29).
+    #[test]
+    fn a_takes_start_is_never_stopped() {
+        let window = (960, 3840);
+        let at = |edge, tick, room| {
+            clip_window_with_edge_at(true, edge, tick, window, Some(room), 7000).unwrap()
+        };
 
-        // Past the other edge: the length kept, held at 0.
-        assert_eq!(at(ClipEdge::Start, 3841, None), Some((3841, 6721)));
-        assert_eq!(at(ClipEdge::Start, 5000, Some(2880)), Some((5000, 7880)));
-        assert_eq!(
-            clip_window_with_edge_at(ClipEdge::End, 1900, (2000, 4880), None, min),
-            Some((0, 1900)),
-            "held at 0"
-        );
-        assert_eq!(
-            at(ClipEdge::End, 0, None),
-            Some((0, min)),
-            "never shorter than the minimum"
-        );
-        assert_eq!(
-            clip_window_with_edge_at(ClipEdge::End, 7000, (8000, 9000), None, min),
-            Some((6000, 7000))
-        );
+        assert_eq!(at(ClipEdge::Start, 480, 4000), (480, 3840), "it fits");
+        assert_eq!(at(ClipEdge::Start, 480, 2880), (480, 3360), "full");
+        assert_eq!(at(ClipEdge::Start, -500, 2880), (0, 2880));
+        assert_eq!(at(ClipEdge::Start, 3839, 2880), (3839, 3840));
+        // At the end or past it: the length kept, up to the last note.
+        assert_eq!(at(ClipEdge::Start, 3840, 2880), (3840, 6720));
+        assert_eq!(at(ClipEdge::Start, 5000, 2880), (5000, 7000));
+        assert_eq!(at(ClipEdge::Start, 7000, 2880), (7000, 7001));
 
-        // Past the room: as long as the room.
-        assert_eq!(at(ClipEdge::Start, 480, Some(3000)), Some((480, 3480)));
-        assert_eq!(
-            at(ClipEdge::Start, 840, Some(3000)),
-            Some((840, 3840)),
-            "the room exactly"
-        );
-        assert_eq!(
-            at(ClipEdge::Start, -500, Some(3000)),
-            Some((0, 3000)),
-            "not below 0"
-        );
-        assert_eq!(at(ClipEdge::End, 9999, Some(3000)), Some((6999, 9999)));
-        assert_eq!(
-            at(ClipEdge::End, 3960, Some(3000)),
-            Some((960, 3960)),
-            "the room exactly"
-        );
+        assert_eq!(at(ClipEdge::End, 9999, 2880), window, "no room to grow");
+        assert_eq!(at(ClipEdge::End, 0, 2880), (960, 961));
 
-        // A take's window moves the same way, a tick apart at least.
-        let take = |edge, tick| clip_window_with_edge_at(edge, tick, window, None, 1);
-        assert_eq!(take(ClipEdge::Start, 3839), Some((3839, 3840)));
-        assert_eq!(take(ClipEdge::Start, 3841), Some((3841, 6721)));
-        assert_eq!(take(ClipEdge::End, 0), Some((0, 1)));
+        // A clip's start stops where a take's doesn't.
+        let clip = clip_window_with_edge_at(false, ClipEdge::Start, 480, window, Some(2880), 7000);
+        assert_eq!(clip, Some(window));
     }
 }

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{
     core::time,
     models::{
-        clip::{Clip, ClipBounds, ClipEdge, clip_window_with_edge_at, min_window_length},
+        clip::{Clip, ClipBounds, ClipEdge, clip_window_with_edge_at, edge_reach},
         track::Track,
     },
 };
@@ -175,12 +175,11 @@ impl Sequencer {
     /// A start or end marker on the lead clip — `[`/`]` in the clip view at
     /// the clip cursor, and the window band's handles
     /// (`archive/290-framing-a-take.md`): `edge` of its window to `event_tick`, the
-    /// tick held inside the clip's [`reach`](Clip::reach) (the cursor already
-    /// is; a window moved whole may run its far edge past it), by
-    /// the clip view's marker rule ([`clip_window_with_edge_at`]) against the
+    /// tick held inside its [`edge_reach`] (the cursor already
+    /// is), by the marker rule ([`clip_window_with_edge_at`]) against the
     /// room before the next clip on the selected track, and kept
-    /// [`min_window_length`] apart (a tick for a take, a beat otherwise); an
-    /// edge sent past the other or past the room moves the window whole.
+    /// apart (a tick for a take, a beat otherwise). The other edge never
+    /// moves, except a take's end when its start needs it to.
     ///
     /// `[` moves only the start; the end stays — a marker, not a trim. The
     /// clip keeps its arrangement start, so the new 1.1.1 lands where the
@@ -196,13 +195,14 @@ impl Sequencer {
         event_tick: i32,
     ) -> Option<EdgeTarget> {
         let clip = self.selected_clip()?;
-        let (reach_start, reach_end) = clip.reach(self.meter());
-        let tick = event_tick.clamp(reach_start, reach_end);
         let room = self.room_before_next_clip(clip.start_tick());
         let window = (clip.region().start(), clip.region().end());
-        let min_length = min_window_length(self.is_framing_take());
+        let meter = self.meter();
+        let (reach_start, reach_end) = edge_reach(edge, meter, window, room, clip.reach(meter));
+        let tick = event_tick.clamp(reach_start, reach_end);
+        let framing_take = self.is_framing_take();
         let (region_start, region_end) =
-            clip_window_with_edge_at(edge, tick, window, room, min_length)?;
+            clip_window_with_edge_at(framing_take, edge, tick, window, room, reach_end)?;
 
         let mut bounds = clip.bounds();
         bounds.region_start = region_start;

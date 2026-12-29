@@ -21,8 +21,8 @@ impl Display {
     /// (`reach_over` — the same rule the clip cursor is held to, so the view
     /// can always show where the cursor can go) over its note shapes, for
     /// the window `region`. Material a trim or a stopped capture commit left
-    /// outside the window can be scrolled to, and the end pushed later with
-    /// `]` (`220-capture-without-pending-view.md`).
+    /// outside the window can be scrolled to; past it all there is nothing to
+    /// scroll to (`220-capture-without-pending-view.md`).
     pub(in crate::view::display) fn clip_reach_of(&self, region: (i32, i32)) -> (i32, i32) {
         reach_over(
             self.meter(),
@@ -43,26 +43,38 @@ impl Display {
         })
     }
 
-    /// Everything the open clip holds: the reach frozen when it was opened
-    /// (`RenderState::clip_home_reach`; the home framing lies within it), or
-    /// its current reach before that. The furthest the view zooms out.
-    pub(super) fn clip_whole_span(&self) -> (i32, i32) {
+    /// Everything the open clip holds with the window `region`: its current
+    /// reach and the one frozen when it was opened
+    /// (`RenderState::clip_home_reach`; the home framing lies within it)
+    /// together. The furthest the view zooms out, so a clip made longer can
+    /// still be seen whole.
+    pub(super) fn clip_whole_span(&self, region: (i32, i32)) -> (i32, i32) {
+        let reach = self.clip_reach_of(region);
         self.render
             .clip_home_reach
-            .unwrap_or_else(|| self.clip_reach_of(self.region_bounds_for_render()))
+            .map_or(reach, |home| span_union(home, reach))
     }
 
-    /// Where the clip view can scroll, in event ticks: all the clip held when
-    /// it was opened (`clip_whole_span`), its current reach and wherever a
-    /// note drag's auto-scroll has
-    /// carried the view (`RenderState::clip_drag_span`) together, so an edit
-    /// that shortens the reach can never shrink the range under the view and
-    /// move it.
+    /// Where the clip view can scroll, in event ticks: all the clip holds or
+    /// held when it was opened (`clip_whole_span`) and wherever a note drag's
+    /// auto-scroll has carried the view (`RenderState::clip_drag_span`)
+    /// together, so an edit that shortens the reach can't shrink the range
+    /// under the view and move it. A held end handle adds the bar it can
+    /// make the clip longer by (`window_edge_scroll_span`).
     pub(super) fn clip_scroll_span(&self, region: (i32, i32)) -> (i32, i32) {
-        let span = span_union(self.clip_whole_span(), self.clip_reach_of(region));
-        self.render
-            .clip_drag_span
-            .map_or(span, |drag| span_union(span, drag))
+        [self.render.clip_drag_span, self.window_edge_scroll_span()]
+            .into_iter()
+            .flatten()
+            .fold(self.clip_whole_span(region), span_union)
+    }
+
+    /// The room a window band drag adds to the scroll range: all its handle
+    /// can reach while it is held, then the window it was released at until
+    /// the sequencer applies it. `None` otherwise, so none of it is left to
+    /// scroll into once the drag is over.
+    fn window_edge_scroll_span(&self) -> Option<(i32, i32)> {
+        let held = self.gesture.window_edge_drag.map(|drag| drag.reach);
+        held.or_else(|| self.gesture.window_edge_commit.map(|commit| commit.after))
     }
 
     /// The clip view's scroll clamp range at `ppt`, in pixels:
@@ -77,7 +89,8 @@ impl Display {
     }
 
     /// Frames a clip just opened or cropped (`frame_clip_afresh`): its
-    /// window and a bar each side across the width (`opening_span`) and the
+    /// window, and up to a bar of what is kept on each side, across the width
+    /// (`opening_span`) and the
     /// window's notes in view down the height (`latch_clip_home_notes`), frozen
     /// as the home framing until the user zooms, scrolls, crops the clip or opens another. The event shapes must already
     /// be rebuilt.

@@ -452,15 +452,14 @@ mod tests {
         assert_eq!(lead_bounds(&h), (0, 0, 1440));
     }
 
-    /// A handle stays inside the clip's reach, and the start sent past the
-    /// end moves the whole window there, as `[` does.
+    /// The end handle goes a bar past a clip with nothing kept after it, and
+    /// the start sent past the end stops the minimum length before it.
     #[test]
-    fn band_handles_stay_inside_the_reach_and_apart() {
+    fn band_handles_stay_within_a_bar_of_the_clip_and_apart() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut h = playing_a_looped_clip();
         let mut record = Record::new();
-        let (_, reach_end) = h.sequencer.selected_clip().unwrap().reach(Meter::FOUR_FOUR);
-        assert_eq!(reach_end, 1920 + bar, "the window plus a bar of headroom");
+        let reach_end = 1920 + bar;
 
         run(&mut h, &mut record, band_drag(ClipEdge::End, bar * 20));
         assert_eq!(lead_bounds(&h).2, reach_end);
@@ -468,17 +467,11 @@ mod tests {
         run(
             &mut h,
             &mut record,
-            band_drag(ClipEdge::Start, reach_end - 1),
+            band_drag(ClipEdge::Start, reach_end + 480),
         );
         let (_, start, end) = lead_bounds(&h);
+        assert_eq!(end, reach_end);
         assert_eq!(end - start, time::min_clip_length_ticks());
-
-        let length = end - start;
-        run(&mut h, &mut record, band_drag(ClipEdge::Start, end + 480));
-        assert_eq!(
-            lead_bounds(&h).1..lead_bounds(&h).2,
-            end + 480..end + 480 + length
-        );
     }
 
     /// A released band drag is one undo step, which puts the window back as

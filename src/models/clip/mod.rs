@@ -50,8 +50,8 @@ mod quantize;
 mod selection;
 
 pub(crate) use cursor_region::{
-    ClipBounds, ClipContent, ClipEdge, EventSpaceRetime, clip_window_with_edge_at,
-    min_window_length, opening_span, reach_over, window_with_edge_at,
+    ClipBounds, ClipContent, ClipEdge, EventSpaceRetime, clip_window_with_edge_at, edge_reach,
+    opening_span, reach_over, window_with_edge_at,
 };
 pub(crate) use merge::CroppedClip;
 pub(crate) use note_edits::{CopiedNote, NoteBounds, NoteDrag, NoteNudge, PitchSpan, min_max};

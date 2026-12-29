@@ -225,7 +225,7 @@ impl Clip {
     /// or an earlier event, to the window's end or one past the last event,
     /// whichever is later — material outside the window included. The span
     /// `⌘A` marks in a wheel lane (`archive/380-wheel-lane.md` decision 17). Not
-    /// [`reach`](Self::reach), which frames the notes with headroom: this
+    /// [`reach`](Self::reach), which is pulled back to a bar line: this
     /// covers every event, wheel moves included, and nothing more. The
     /// events are kept in tick order, so the ends are the first and last.
     pub(crate) fn event_extent(&self) -> (i32, i32) {

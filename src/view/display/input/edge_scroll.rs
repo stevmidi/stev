@@ -122,9 +122,10 @@ impl ScrollingDrag {
     }
 
     /// Whether the clip view's scroll range widens to follow it (`720`
-    /// decision 9): a note can go anywhere in time, while the window band
-    /// and a wheel span stay within the clip's reach, which the range
-    /// already covers.
+    /// decision 9): a note can go anywhere in time, while a wheel span
+    /// stays within the clip's reach, which the range already covers, and
+    /// a held window band handle widens it itself
+    /// (`window_edge_scroll_span`).
     fn widens_clip_range(self) -> bool {
         match self {
             ScrollingDrag::NoteMove | ScrollingDrag::NoteResize => true,

@@ -350,34 +350,25 @@ mod tests {
             }
         );
 
-        // Up to the end: at least the minimum length is left.
-        let after = start_marker(&sequencer, bar * 3 - 1).unwrap();
-        assert_eq!(
-            after.region_end - after.region_start,
-            time::min_clip_length_ticks()
-        );
-
-        // At or past the end the whole window moves there, its length and
-        // the clip's place kept (2026-12-03), held inside the reach (the
-        // window plus a bar of headroom).
-        let after = start_marker(&sequencer, bar * 5).unwrap();
-        assert_eq!(
-            after,
-            ClipBounds {
-                start_tick: bar * 4,
-                region_start: bar * 4,
-                region_end: bar * 6,
-            }
-        );
+        // Up to the end or past it: the minimum length is left, the end
+        // stays.
+        for tick in [bar * 3 - 1, bar * 5] {
+            let after = start_marker(&sequencer, tick).unwrap();
+            assert_eq!(after.region_end, bar * 3);
+            assert_eq!(
+                after.region_end - after.region_start,
+                time::min_clip_length_ticks()
+            );
+        }
     }
 
     /// `]` ends the window exactly at the tick, with any number of clips
     /// (the fixture has two), at least the minimum length after the start;
     /// past the room before the next clip (given a reach past it, here a
-    /// note kept 8 bars on) the window moves up to the tick, as long as the
-    /// room (2026-12-03: it used to stop at the room).
+    /// note kept 8 bars on) it stops at the room, the start staying put
+    /// (2026-12-29: the window used to move up to the tick).
     #[test]
-    fn end_marker_is_exact_and_moves_the_window_past_the_room() {
+    fn end_marker_is_exact_and_stops_at_the_room() {
         let bar = Meter::FOUR_FOUR.bar_ticks();
         let mut sequencer = sequencer_with_clip();
         let window_start = sequencer.selected_clip().unwrap().region().start();
@@ -406,9 +397,8 @@ mod tests {
         assert_eq!(window_at(1), Some((0, time::min_clip_length_ticks())));
         assert_eq!(window_at(bar * 6), Some((0, bar * 6)), "the room exactly");
 
-        // 8 bars asked for, 6 bars of room before the clip at bar 10: the
-        // window's six bars end at the eighth.
-        assert_eq!(window_at(bar * 8), Some((bar * 2, bar * 8)));
+        // 8 bars asked for, 6 bars of room before the clip at bar 10.
+        assert_eq!(window_at(bar * 8), Some((0, bar * 6)));
     }
 
     /// In the arranger `[`/`]` act on the clip under the cursor, else the

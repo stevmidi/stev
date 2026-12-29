@@ -268,8 +268,8 @@ pub(super) fn tied_clips(
 pub(super) struct WindowEdgeDrag {
     /// The window edge the pressed handle moves.
     pub(super) edge: ClipEdge,
-    /// The lead clip's reach at the press, in event ticks: the handle is held
-    /// inside it.
+    /// How far the handle can go, in event ticks: the lead clip's reach at
+    /// the press, and for the end up to a bar past it (`edge_reach`).
     pub(super) reach: (i32, i32),
     /// The lead clip's arrangement room before the next clip on its track at
     /// the press (`None` with none after it) — what the sequencer clamps the
