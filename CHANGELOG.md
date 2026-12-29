@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-29
+
 ### Changed
 
 - Clips in the arranger show the shape of their notes more clearly: the notes
@@ -50,6 +52,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
   or merges several: a clip on a bar line starts at bar 1 in the clip view, and
   one starting on beat 4 starts on beat 4. A start set off the grid no longer
   leaves the bar lines, and `Q`, off the music. Nothing moves in time.
+- The clip view opens on the clip's window with a bar on each side, instead of
+  on everything kept outside the window too. Zooming out still shows all of it.
 
 ### Fixed
 
@@ -63,12 +67,6 @@ Breaking entries are marked **Breaking** and say what to do about them.
   still opens on the last phrase, and `[` or its left edge reaches the rest.
 - Unplugging a MIDI keyboard, or picking another input, with a key down releases
   the note instead of leaving it sounding.
-
-### Changed
-
-- The clip view opens on the clip's window with a bar on each side, its rows
-  fitted to the notes in it, instead of on everything kept outside the window
-  too. Zooming out still shows all of it.
 
 ## [0.25.0] - 2026-12-28
 

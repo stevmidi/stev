@@ -18,7 +18,7 @@ Website: [stevmidi.com](https://stevmidi.com)
 
 ![Stev: tracks of captured clips in the arranger, with an automation curve under them and the clip panel open on a synth part](docs/images/arranger.png)
 
-> **Status:** 0.25.0. A macOS app, for Apple Silicon and Intel, with a
+> **Status:** 0.25.1. A macOS app, for Apple Silicon and Intel, with a
 > prebuilt app from 0.6.0 on ([Download](#download)). Linux and Windows are not
 > supported, and [forks are welcome](CONTRIBUTING.md#linux-and-windows).
 
