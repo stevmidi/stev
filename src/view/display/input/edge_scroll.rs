@@ -27,34 +27,67 @@ const EDGE_SCROLL_GAIN: f32 = 15.0;
 /// The edge auto-scroll's top speed, in points per second.
 const EDGE_SCROLL_MAX_SPEED: f32 = 3000.0;
 
-/// Which of a held drag's edge zones may scroll the view, on one axis
-/// (`720` decision 6): a zone the press landed in scrolls nothing until the
-/// pointer has left it once, so grabbing something by the edge of the view
-/// doesn't set it moving. Until then only the part past the edge counts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// How far outward a drag pressed in an edge zone must be pushed before it
+/// scrolls past that edge, in points. A handle at the content's right edge
+/// can be grabbed up to `CLIP_EDGE_HIT_PX` outside it, so a press alone may
+/// be past the edge. Smaller than `DRAG_THRESHOLD_PX`: full screen, such a
+/// press has only the rest of `RIGHT_PADDING_X` to push into.
+const EDGE_SCROLL_PUSH: f32 = 2.0;
+
+/// How far a held drag's pointer has been from each edge on one axis, which
+/// decides where the auto-scroll starts (`720` decision 6): a zone the press
+/// landed in scrolls nothing until the pointer has left it once, so grabbing
+/// something by the edge of the view doesn't set it moving. Until then only
+/// a push outward, past the edge, counts.
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct AxisArming {
-    /// The left or top zone.
-    start: bool,
-    /// The right or bottom zone.
-    end: bool,
+    /// The furthest from the left or top edge: the highest position so far.
+    from_start: f32,
+    /// The furthest from the right or bottom edge: the lowest so far.
+    from_end: f32,
 }
 
 impl AxisArming {
-    /// The arming after seeing the pointer at `pos` on the band `(lo, hi)`:
-    /// a zone the pointer is outside of is armed for the rest of the drag.
-    fn armed_at(self, pos: f32, (lo, hi): (f32, f32)) -> Self {
-        let zone = zone_width(hi - lo);
+    /// The arming of a drag first seen at `pos`.
+    fn pressed_at(pos: f32) -> Self {
         Self {
-            start: self.start || pos >= lo + zone,
-            end: self.end || pos <= hi - zone,
+            from_start: pos,
+            from_end: pos,
         }
+    }
+
+    /// The arming after seeing the pointer at `pos`.
+    fn seen_at(self, pos: f32) -> Self {
+        Self {
+            from_start: self.from_start.max(pos),
+            from_end: self.from_end.min(pos),
+        }
+    }
+
+    /// The positions outside which the band `(lo, hi)` scrolls: a zone's
+    /// inner line once the pointer has been out of the zone, for the rest of
+    /// the drag; before that the edge, or `EDGE_SCROLL_PUSH` outward of the
+    /// innermost point so far where that is further out.
+    fn scroll_lines(self, (lo, hi): (f32, f32)) -> (f32, f32) {
+        let zone = zone_width(hi - lo);
+        let start = if self.from_start >= lo + zone {
+            lo + zone
+        } else {
+            lo.min(self.from_start - EDGE_SCROLL_PUSH)
+        };
+        let end = if self.from_end <= hi - zone {
+            hi - zone
+        } else {
+            hi.max(self.from_end + EDGE_SCROLL_PUSH)
+        };
+        (start, end)
     }
 }
 
 /// The edge zones of the drag now held, both axes: `Some` from the first
 /// frame of a drag the auto-scroll serves to the frame after it ends
 /// (`GestureState::edge_arming`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::view::display) struct EdgeArming {
     /// The left and right zones.
     x: AxisArming,
@@ -205,7 +238,7 @@ impl Display {
     }
 
     /// One frame of `drag`'s auto-scroll in its pane, with the pointer at
-    /// `(x, y)`: arms the zones the pointer is outside of, then, once the
+    /// `(x, y)`: notes where the pointer has been, then, once the
     /// drag has latched, scrolls each axis it serves and re-applies it at
     /// the pointer held to the content (`720` decision 8). Returns whether
     /// the view moved.
@@ -216,11 +249,16 @@ impl Display {
             .then(|| self.vertical_scroll_band(drag.pane()))
             .filter(|(top, bottom)| bottom - top >= 1.0);
 
-        let mut arming = self.gesture.edge_arming.unwrap_or_default();
-        arming.x = arming.x.armed_at(x, x_band);
-        if let Some(band) = y_band {
-            arming.y = arming.y.armed_at(y, band);
-        }
+        let arming = self.gesture.edge_arming.map_or_else(
+            || EdgeArming {
+                x: AxisArming::pressed_at(x),
+                y: AxisArming::pressed_at(y),
+            },
+            |arming| EdgeArming {
+                x: arming.x.seen_at(x),
+                y: arming.y.seen_at(y),
+            },
+        );
         self.gesture.edge_arming = Some(arming);
         if !latched {
             return false;
@@ -312,21 +350,19 @@ fn zone_width(len: f32) -> f32 {
 }
 
 /// How fast the view auto-scrolls with the pointer `depth` points into the
-/// zone (from its inner line) or past an unarmed edge, in points per
+/// zone (from its inner line) or past an unarmed zone's line, in points per
 /// second: a crawl on entering, faster the deeper in, capped.
 fn edge_scroll_speed(depth: f32) -> f32 {
     (EDGE_SCROLL_MIN_SPEED + depth * EDGE_SCROLL_GAIN).min(EDGE_SCROLL_MAX_SPEED)
 }
 
 /// The auto-scroll's signed speed on one axis, in points per second, with
-/// the pointer at `pos` on the band `(lo, hi)`: positive toward the start
-/// (left or top, the sign of a wheel delta toward bar 1, track 1 or the top
-/// pitch), negative toward the end, `0` between the zones. An armed zone
-/// starts at its inner line; an unarmed one only past the edge.
-fn edge_scroll_velocity(pos: f32, (lo, hi): (f32, f32), armed: AxisArming) -> f32 {
-    let zone = zone_width(hi - lo);
-    let start_line = if armed.start { lo + zone } else { lo };
-    let end_line = if armed.end { hi - zone } else { hi };
+/// the pointer at `pos` on `band`: positive toward the start (left or top,
+/// the sign of a wheel delta toward bar 1, track 1 or the top pitch),
+/// negative toward the end, `0` between the lines
+/// (`AxisArming::scroll_lines`).
+fn edge_scroll_velocity(pos: f32, band: (f32, f32), arming: AxisArming) -> f32 {
+    let (start_line, end_line) = arming.scroll_lines(band);
     if pos < start_line {
         edge_scroll_speed(start_line - pos)
     } else if pos > end_line {
@@ -340,14 +376,16 @@ fn edge_scroll_velocity(pos: f32, (lo, hi): (f32, f32), armed: AxisArming) -> f3
 mod tests {
     use super::{
         AxisArming, EDGE_SCROLL_GAIN, EDGE_SCROLL_MAX_SPEED, EDGE_SCROLL_MIN_SPEED,
-        EDGE_SCROLL_ZONE, ScrollingDrag, edge_scroll_speed, edge_scroll_velocity, zone_width,
+        EDGE_SCROLL_PUSH, EDGE_SCROLL_ZONE, ScrollingDrag, edge_scroll_speed, edge_scroll_velocity,
+        zone_width,
     };
     use crate::core::view_state::Pane;
+    use crate::view::display::Display;
 
     const BAND: (f32, f32) = (100.0, 1100.0);
     const ARMED: AxisArming = AxisArming {
-        start: true,
-        end: true,
+        from_start: 600.0,
+        from_end: 600.0,
     };
 
     #[test]
@@ -387,36 +425,63 @@ mod tests {
 
     #[test]
     fn an_unarmed_zone_scrolls_only_past_its_edge() {
-        let unarmed = AxisArming::default();
-        assert_eq!(edge_scroll_velocity(BAND.1 - 5.0, BAND, unarmed), 0.0);
-        assert_eq!(edge_scroll_velocity(BAND.1, BAND, unarmed), 0.0);
+        let right = AxisArming::pressed_at(BAND.1 - 5.0);
+        assert_eq!(edge_scroll_velocity(BAND.1 - 1.0, BAND, right), 0.0);
+        assert_eq!(edge_scroll_velocity(BAND.1, BAND, right), 0.0);
         assert_eq!(
-            edge_scroll_velocity(BAND.1 + 10.0, BAND, unarmed),
+            edge_scroll_velocity(BAND.1 + 10.0, BAND, right),
             -edge_scroll_speed(10.0)
         );
+        let left = AxisArming::pressed_at(BAND.0 + 5.0);
         assert_eq!(
-            edge_scroll_velocity(BAND.0 - 10.0, BAND, unarmed),
+            edge_scroll_velocity(BAND.0 - 10.0, BAND, left),
             edge_scroll_speed(10.0)
         );
     }
 
     #[test]
+    fn a_press_past_the_edge_scrolls_only_once_pushed_outward() {
+        // A window handle at the right edge, grabbed from just outside it:
+        // held still, or jittering, nothing scrolls.
+        let press = BAND.1 + 4.0;
+        let arming = AxisArming::pressed_at(press);
+        assert_eq!(edge_scroll_velocity(press, BAND, arming), 0.0);
+        assert_eq!(edge_scroll_velocity(press + 1.0, BAND, arming), 0.0);
+        assert!(edge_scroll_velocity(press + EDGE_SCROLL_PUSH + 0.5, BAND, arming) < 0.0);
+        // Moved inward first, the push counts from there.
+        let inward = arming.seen_at(BAND.1 + 1.0);
+        assert_eq!(edge_scroll_velocity(BAND.1 + 1.0, BAND, inward), 0.0);
+        assert!(edge_scroll_velocity(press, BAND, inward) < 0.0);
+        // The left edge mirrors it.
+        let press = BAND.0 - 4.0;
+        let arming = AxisArming::pressed_at(press);
+        assert_eq!(edge_scroll_velocity(press, BAND, arming), 0.0);
+        assert!(edge_scroll_velocity(press - EDGE_SCROLL_PUSH - 0.5, BAND, arming) > 0.0);
+    }
+
+    #[test]
+    fn the_outermost_handle_press_has_room_to_push() {
+        // Full screen the pointer stops at the display's edge.
+        const {
+            assert!(Display::CLIP_EDGE_HIT_PX + EDGE_SCROLL_PUSH < Display::RIGHT_PADDING_X);
+        }
+    }
+
+    #[test]
     fn a_press_in_a_zone_arms_it_only_once_the_pointer_leaves() {
         // Pressed in the right zone: the left one is armed, the right not.
-        let at_press = AxisArming::default().armed_at(BAND.1 - 5.0, BAND);
-        assert_eq!(
-            at_press,
-            AxisArming {
-                start: true,
-                end: false
-            }
-        );
+        let at_press = AxisArming::pressed_at(BAND.1 - 5.0);
+        let left_line = BAND.0 + EDGE_SCROLL_ZONE;
+        assert_eq!(at_press.scroll_lines(BAND), (left_line, BAND.1));
         // Still in it, or past the edge: still not.
-        assert_eq!(at_press.armed_at(BAND.1 + 30.0, BAND), at_press);
+        let past = at_press.seen_at(BAND.1 + 30.0);
+        assert_eq!(past.scroll_lines(BAND), (left_line, BAND.1));
         // Out of it once: armed for the rest of the drag, back in it too.
-        let left_once = at_press.armed_at(600.0, BAND);
-        assert_eq!(left_once, ARMED);
-        assert_eq!(left_once.armed_at(BAND.1 - 5.0, BAND), ARMED);
+        let back = past.seen_at(600.0).seen_at(BAND.1 - 5.0);
+        assert_eq!(
+            back.scroll_lines(BAND),
+            (left_line, BAND.1 - EDGE_SCROLL_ZONE)
+        );
     }
 
     #[test]
@@ -424,9 +489,10 @@ mod tests {
         assert_eq!(zone_width(1000.0), EDGE_SCROLL_ZONE);
         assert_eq!(zone_width(30.0), 15.0);
         let band = (0.0, 30.0);
-        assert_eq!(edge_scroll_velocity(15.0, band, ARMED), 0.0);
-        assert!(edge_scroll_velocity(14.0, band, ARMED) > 0.0);
-        assert!(edge_scroll_velocity(16.0, band, ARMED) < 0.0);
+        let armed = AxisArming::pressed_at(15.0);
+        assert_eq!(edge_scroll_velocity(15.0, band, armed), 0.0);
+        assert!(edge_scroll_velocity(14.0, band, armed) > 0.0);
+        assert!(edge_scroll_velocity(16.0, band, armed) < 0.0);
     }
 
     #[test]

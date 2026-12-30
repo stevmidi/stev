@@ -1353,7 +1353,7 @@ impl Display {
 
     /// Screen-space distance from an edge within which a clip's left/right
     /// boundary counts as "hovered" for drag-resize purposes.
-    const CLIP_EDGE_HIT_PX: f32 = 5.0;
+    pub(in crate::view::display) const CLIP_EDGE_HIT_PX: f32 = 5.0;
 
     /// Longest frame time the edge auto-scroll credits, in seconds, so the
     /// first frame after an idle stretch can't jump the view.

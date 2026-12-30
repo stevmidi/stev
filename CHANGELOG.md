@@ -58,6 +58,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - `]` in the arranger with the cursor on a clip's left edge now lengthens the
   clip before it up to the cursor, closing the gap. It used to cut the clip
   starting there down to one beat.
+- Pressing a clip's end handle at the right edge of the view no longer starts
+  lengthening the clip while the mouse is held still. The view now scrolls only
+  once you drag outward. The same goes for the other drags that scroll at an
+  edge.
 
 ## [0.25.1] - 2026-12-29
 
