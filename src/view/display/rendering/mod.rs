@@ -44,7 +44,7 @@ use crate::core::config::MAX_TRACKS;
 use crate::core::plugin_host::exit_without_destructors;
 use crate::core::time::monotonic_nanos;
 use crate::models::automation::move_in_force;
-use crate::models::clip::min_max;
+use crate::models::clip::{ClipEdge, min_max};
 use crate::view::appkit::sync_menu_shortcuts;
 
 use self::arranger::{lane_grid_fill, track_name_color};
@@ -283,6 +283,29 @@ fn nearest_snap_tick(
             if nearer.is_lt() { target } else { best }
         })
         .0
+}
+
+/// Pure core of [`Display::pointer_tick_at`] in the clip view: where a click
+/// that snapped to `snapped` puts the clip cursor. Held to `limits`, how far
+/// the clip's end can go (`edge_reach`), and past `reach_end`, where the clip
+/// or its last kept note ends, to what is on screen (up to `view_end`): the
+/// last `grid` line there, or `reach_end` itself. So the room after a clip
+/// takes a click only where it shows, and with a clip that fills the width,
+/// its end off the grid, a click by the end lands on the end and not on the
+/// grid line out of view after it.
+fn clip_click_tick(
+    snapped: i32,
+    grid: i32,
+    limits: (i32, i32),
+    reach_end: i32,
+    view_end: i32,
+) -> i32 {
+    let tick = if snapped > reach_end && snapped > view_end {
+        (snapped - grid).max(reach_end)
+    } else {
+        snapped
+    };
+    tick.clamp(limits.0, limits.1)
 }
 
 /// The clip edges [`Display::track_snapped_tick_at`] snaps to on
@@ -1370,8 +1393,21 @@ impl Display {
     /// Screen x → the tick a pointer at `(x, y)` lands on: in the arranger,
     /// [`track_snapped_tick_at`](Self::track_snapped_tick_at) on the track
     /// under the pointer; everywhere else (the clip view, the timeline strip,
-    /// the performance lane) the grid line alone.
+    /// the performance lane) the grid line alone. In the clip view it is held
+    /// to where a click can put the clip cursor (`clip_click_tick`,
+    /// `Sequencer::click_selected_clip_cursor`), so the cursor line never
+    /// shows a place a click doesn't reach.
     pub(super) fn pointer_tick_at(&self, x: f32, y: f32) -> i32 {
+        if self.active_pane() == Pane::Clip {
+            let (_, reach_end) = self.clip_reach_of(self.region_bounds_for_render());
+            return clip_click_tick(
+                self.snapped_tick_at(x),
+                self.pointer_grid_ticks(),
+                self.clip_edge_reach(ClipEdge::End),
+                reach_end,
+                self.screen_x_to_tick(self.content_right_x()),
+            );
+        }
         let track_idx = (self.active_pane() == Pane::Arranger)
             .then(|| self.track_idx_at(y))
             .flatten();
@@ -2182,9 +2218,9 @@ mod tests {
     use super::{
         ADD_TRACK_ROW_H, ARRANGER_LANE_SEAM_W, ARRANGER_MIN_LANE_H, ArrangerLayout, CLIP_HEADER_H,
         TRACK_BTN_H, TRACK_BTN_W, TRACK_NAME_ROW_H, arranger_add_row_h, arranger_lane_h,
-        arranger_max_scroll_y, arranger_scroll_y_to_show, clip_body_band, clip_resize_band,
-        gap_spans, name_row_split, nearest_snap_tick, seam_inset_band, seam_y, snap_edge_ticks,
-        tick_overlap, track_header_rects, track_name_row,
+        arranger_max_scroll_y, arranger_scroll_y_to_show, clip_body_band, clip_click_tick,
+        clip_resize_band, gap_spans, name_row_split, nearest_snap_tick, seam_inset_band, seam_y,
+        snap_edge_ticks, tick_overlap, track_header_rects, track_name_row,
     };
     use super::{
         CLIP_CORNER_R, THUMBNAIL_MIN_SEMITONES, clip_corners, join_pitch_spans, rounded_body_part,
@@ -2940,6 +2976,22 @@ mod tests {
         assert!((meter_level(Some((on, 64)), on) - 64.0 / 127.0).abs() < 1e-6);
         assert_eq!(meter_level(Some((on, 64)), on + fall * 6 / 10), 0.0);
         assert_eq!(meter_level(Some((on, 127)), on + 10 * fall), 0.0);
+    }
+
+    /// A click in the clip view goes past the clip's end only onto room that
+    /// shows, and no further than the end itself can go.
+    #[test]
+    fn a_clip_click_goes_past_the_end_only_where_it_shows() {
+        // A clip ending at 1400, its end free to go to 5240, a grid of 480.
+        let click = |snapped, view_end| clip_click_tick(snapped, 480, (0, 5240), 1400, view_end);
+        assert_eq!(click(960, 1400), 960, "inside");
+        assert_eq!(click(1440, 1400), 1400, "it fills the width: its end");
+        assert_eq!(click(1440, 1399), 1400, "a pixel's rounding short of it");
+        assert_eq!(click(1440, 3000), 1440, "room in view after it");
+        assert_eq!(click(3360, 3000), 2880, "the last grid line in view");
+        assert_eq!(click(5760, 9000), 5240, "as far as the end can go");
+        // Zoomed in on its middle, the snap goes out of view as before.
+        assert_eq!(click(960, 900), 960);
     }
 
     #[test]

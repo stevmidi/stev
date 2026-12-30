@@ -97,8 +97,8 @@ impl EventSpaceRetime {
     }
 }
 
-/// How far past everything the clip holds one drag of its end handle can
-/// take the end, in bars ([`edge_reach`]).
+/// How far past everything the clip holds one drag of its end handle, or a
+/// click for `]`, can take the end, in bars ([`edge_reach`]).
 const CLIP_END_DRAG_BARS: i32 = 1;
 
 /// The one definition of a clip's *reach*, the event-tick span its cursor
@@ -109,7 +109,8 @@ const CLIP_END_DRAG_BARS: i32 = 1;
 ///
 /// It ends with the clip or its last kept note, so no scroll or zoom out
 /// finds empty room after them (decided 2026-12-29; it used to go on for a
-/// bar). Only a drag of the end handle goes further ([`edge_reach`]).
+/// bar). Only a drag of the end handle and a click go further
+/// ([`edge_reach`]).
 ///
 /// The bar line lets a start moved past the gap before the first note come
 /// back: without it the reach shrank to the first note, and the bar line the
@@ -131,7 +132,9 @@ pub(crate) fn reach_over(
 /// `window_end`, so a drag of the end handle can make the clip longer with
 /// nothing kept after it — as far as its `room` before the next clip lets it
 /// (`None` with none after it), so the drag never scrolls into room it can't
-/// use.
+/// use. A click places the clip cursor as far as the end can go
+/// (`Sequencer::click_selected_clip_cursor`), so `]` reaches what the handle
+/// does.
 pub(crate) fn edge_reach(
     edge: ClipEdge,
     meter: Meter,
@@ -322,12 +325,13 @@ impl Clip {
     /// Moves the cursor by a signed tick amount, clamped to the clip's
     /// [`reach`](Self::reach) — the window plus any material kept outside it,
     /// so the cursor can get to notes a trim or a stopped capture commit left
-    /// outside the window (`220-capture-without-pending-view.md`).
+    /// outside the window (`220-capture-without-pending-view.md`). A cursor a
+    /// click put past the reach's end goes no further, and isn't pulled back
+    /// by a step to the right.
     pub(crate) fn nudge_cursor_by_ticks(&mut self, nudge: i32, meter: Meter) {
         let (reach_start, reach_end) = self.reach(meter);
-        let new_cursor = (self.cursor_tick() + nudge).clamp(reach_start, reach_end);
-
-        self.cursor_tick.store(new_cursor, Ordering::Relaxed);
+        let cursor = self.cursor_tick();
+        self.set_cursor_tick((cursor + nudge).clamp(reach_start, reach_end.max(cursor)));
     }
 
     /// The event-tick span the clip cursor can reach ([`reach_over`] its
@@ -365,7 +369,8 @@ impl Clip {
     }
 
     /// Puts the cursor at `tick`, unclamped — for restoring a saved position
-    /// (an undo), where the tick is one the clip already had.
+    /// (an undo), where the tick is one the clip already had, or for a caller
+    /// that has held it to its limits.
     pub(crate) fn set_cursor_tick(&mut self, tick: i32) {
         self.cursor_tick.store(tick, Ordering::Relaxed);
     }

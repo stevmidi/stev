@@ -437,6 +437,70 @@ mod tests {
         assert_eq!(lead_bounds(&by_band), lead_bounds(&by_key));
     }
 
+    /// A click in the room a shortened clip left on screen puts the clip
+    /// cursor there, so `]` makes the clip longer again: a bar past its end
+    /// at a time, as the end handle does, and no further than the next clip
+    /// (found 2026-12-30: the cursor stopped at the clip's end, and `]`
+    /// could only shorten).
+    #[test]
+    fn a_click_past_the_end_lets_the_end_marker_lengthen_the_clip() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut h = playing_a_looped_clip();
+        let mut record = Record::new();
+        let mut end_at_click = |h: &mut Harness, tick| {
+            run(
+                h,
+                &mut record,
+                SequencerCommand::CommitClipClickByTicks(tick),
+            );
+            let to_cursor = SequencerCommand::SetClipEdgeToCursor(ClipEdge::End);
+            run(h, &mut record, to_cursor);
+            lead_bounds(h)
+        };
+
+        assert_eq!(end_at_click(&mut h, 1200), (0, 0, 1200));
+        assert_eq!(end_at_click(&mut h, 1920), (0, 0, 1920), "back again");
+        assert_eq!(end_at_click(&mut h, bar * 9), (0, 0, 1920 + bar));
+
+        add_clip(&mut h.sequencer, bar * 2);
+        assert_eq!(end_at_click(&mut h, bar * 9), (0, 0, bar * 2), "the room");
+        assert_eq!(end_at_click(&mut h, bar * 9), (0, 0, bar * 2), "none left");
+    }
+
+    /// The room past the end is a click's alone (`220` § Reach): with the
+    /// cursor put there the clip's reach, which the view scrolls and zooms
+    /// out over, still ends with the clip, and the keys take the cursor no
+    /// further out, nor there from inside the clip.
+    #[test]
+    fn a_click_past_the_end_leaves_the_reach_and_the_keys_at_the_end() {
+        let mut h = playing_a_looped_clip();
+        let mut record = Record::new();
+        let cursor = |h: &Harness| h.sequencer.selected_clip_cursor_tick().unwrap();
+        let reach = |h: &Harness| {
+            let clip = h.sequencer.selected_clip().unwrap();
+            clip.reach(Meter::FOUR_FOUR)
+        };
+        let (_, start, end) = lead_bounds(&h);
+        assert_eq!(reach(&h), (start, end), "nothing kept outside the clip");
+        let step = |step_ticks| SequencerCommand::NudgeClipCursorByGrid { step_ticks };
+
+        run(&mut h, &mut record, SequencerCommand::MoveClipCursorToEnd);
+        run(&mut h, &mut record, step(480));
+        assert_eq!(cursor(&h), end, "→ stops at the end");
+        run(&mut h, &mut record, SequencerCommand::NudgeClipCursor(480));
+        assert_eq!(cursor(&h), end, "⇧→ too");
+
+        let click = SequencerCommand::CommitClipClickByTicks(end + 960);
+        run(&mut h, &mut record, click);
+        assert_eq!(cursor(&h), end + 960);
+        assert_eq!(reach(&h), (start, end), "no room to scroll or zoom into");
+        assert_eq!(lead_bounds(&h), (0, start, end), "the clip is as it was");
+        run(&mut h, &mut record, step(480));
+        assert_eq!(cursor(&h), end + 960, "→ goes no further out");
+        run(&mut h, &mut record, step(-480));
+        assert_eq!(cursor(&h), end + 480, "← steps back in");
+    }
+
     /// The end handle lands exactly on the tick it is dragged to, also with
     /// more than one clip, where `]` rounds up to whole bars: the view's grid
     /// does the snapping.

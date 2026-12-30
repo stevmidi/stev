@@ -28,8 +28,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - The clip view ends where the clip does. It used to go on for an empty bar,
   which took half the view of a one-bar clip. Now a clip opens across the whole
   width, and scrolling or zooming out shows only the clip and any notes kept
-  outside it. The cursor stops at the clip's end too, so to make a clip longer,
+  outside it. The arrow keys stop at the clip's end too. To make a clip longer,
   drag its end in the clip view's ruler, or use its edge or `]` in the arranger.
+  After a clip was made shorter, the grey room beside it can also be clicked,
+  up to a bar past the end, and `]` moves the end there.
 - Moving one edge of a clip in the clip view never moves the other. An edge
   taken past the other one, or past the room before the next clip, now stops
   there; it used to shift the clip's whole window, so the clip played other

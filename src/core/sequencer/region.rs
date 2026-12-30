@@ -171,7 +171,7 @@ impl Sequencer {
     /// A start or end marker on the lead clip — `[`/`]` in the clip view at
     /// the clip cursor, and the window band's handles
     /// (`archive/290-framing-a-take.md`): `edge` of its window to
-    /// `event_tick`, held inside its [`edge_reach`] (the cursor already is),
+    /// `event_tick`, held inside its [`edge_reach`] (the cursor normally is),
     /// by the marker rule ([`clip_window_with_edge_at`]) against the room
     /// before the next clip on the selected track, its edges at least a beat
     /// apart (a tick for a take). The other edge never moves, except a take's
@@ -193,8 +193,7 @@ impl Sequencer {
         let clip = self.selected_clip()?;
         let room = self.room_before_next_clip(clip.start_tick());
         let window = (clip.region().start(), clip.region().end());
-        let meter = self.meter();
-        let reach = edge_reach(edge, meter, window, room, clip.reach(meter));
+        let reach = self.edge_reach_of(clip, edge);
         let framing_take = self.is_framing_take();
         let (region_start, region_end) =
             clip_window_with_edge_at(framing_take, edge, event_tick, window, room, reach)?;
@@ -206,6 +205,14 @@ impl Sequencer {
             clip_id: clip.id(),
             bounds,
         })
+    }
+
+    /// Where `edge` of `clip`, the selected clip, can be put ([`edge_reach`]).
+    fn edge_reach_of(&self, clip: &Clip, edge: ClipEdge) -> (i32, i32) {
+        let meter = self.meter();
+        let window = (clip.region().start(), clip.region().end());
+        let room = self.room_before_next_clip(clip.start_tick());
+        edge_reach(edge, meter, window, room, clip.reach(meter))
     }
 
     /// The room a clip starting at `start_tick` on the selected track has
@@ -345,6 +352,25 @@ impl Sequencer {
         let absolute_tick = self.cursor_tick();
         if let Some(clip) = self.selected_clip_mut() {
             clip.sync_clip_cursor_with_absolute_tick(absolute_tick);
+        }
+    }
+
+    /// A click in the clip view: puts the selected clip's cursor at `tick`,
+    /// held to where the clip's end can go ([`edge_reach`]) rather than to
+    /// its reach. A clip made shorter leaves the view where it was, so the
+    /// room after its end is on screen; a click there lets `]` make it longer
+    /// again (2026-12-30). The keys keep to the reach
+    /// ([`set_selected_clip_cursor_tick`](Self::set_selected_clip_cursor_tick)):
+    /// they could take the cursor out of view.
+    pub(crate) fn click_selected_clip_cursor(&mut self, tick: i32) {
+        let Some((start, end)) = self
+            .selected_clip()
+            .map(|clip| self.edge_reach_of(clip, ClipEdge::End))
+        else {
+            return;
+        };
+        if let Some(clip) = self.selected_clip_mut() {
+            clip.set_cursor_tick(tick.clamp(start, end));
         }
     }
 

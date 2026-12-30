@@ -188,12 +188,12 @@ impl Display {
     /// (`SetCursorTick`) and nothing else, so the note selection stays. A
     /// no-op off the content. Where the cursor line shows, a click puts the
     /// cursor on it.
-    fn place_cursor_at(&mut self, x: f32) {
+    fn place_cursor_at(&mut self, x: f32, y: f32) {
         if !self.content_x_on_screen(x) {
             return;
         }
         let pane = self.active_pane();
-        let tick = self.snapped_tick_at(x);
+        let tick = self.pointer_tick_at(x, y);
         self.gesture.hover_cursor = Some((tick, pane));
         self.input_event_tx
             .send(InputEvent::SetCursorTick { pane, tick })
@@ -285,7 +285,7 @@ impl Display {
             if arranger {
                 self.play_from_x(x);
             } else {
-                self.place_cursor_at(x);
+                self.place_cursor_at(x, y);
             }
             return true;
         }
@@ -458,7 +458,7 @@ impl Display {
             && self.shown_clip_lane() != ClipLane::Velocity
             && self.is_in_lower_lane(x, y)
         {
-            self.place_cursor_at(x);
+            self.place_cursor_at(x, y);
             if self.take_session.is_none() && self.clip_lane_curve().is_some() {
                 self.begin_wheel_span(x);
             }

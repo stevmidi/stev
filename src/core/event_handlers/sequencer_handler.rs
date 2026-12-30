@@ -287,7 +287,7 @@ impl EventHandlers {
             }
 
             SequencerCommand::CommitClipClickByTicks(ticks) => {
-                self.set_clip_cursor_workflow(sequencer, *ticks);
+                sequencer.click_selected_clip_cursor(*ticks);
             }
 
             SequencerCommand::RescaleSelectedClipTempo(direction) => {

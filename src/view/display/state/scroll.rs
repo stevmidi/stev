@@ -9,7 +9,7 @@
 //! `archive/200-clip-view-zoom.md`.
 
 use crate::core::time::px_per_beat_to_ppt;
-use crate::models::clip::{opening_span, reach_over};
+use crate::models::clip::{ClipEdge, edge_reach, opening_span, reach_over};
 use crate::view::display::input::last_flag_tick;
 
 use super::zoom::{arranger_end_tick, clip_zoom_state};
@@ -18,8 +18,8 @@ use super::*;
 impl Display {
     // --- Scrolling and navigation ---
     /// The clip view's scrollable span in event ticks: the lead clip's reach
-    /// (`reach_over` — the same rule the clip cursor is held to, so the view
-    /// can always show where the cursor can go) over its note shapes, for
+    /// (`reach_over` — the same rule the keys hold the clip cursor to, so
+    /// they never take it out of the view's range) over its note shapes, for
     /// the window `region`. Material a trim or a stopped capture commit left
     /// outside the window can be scrolled to; past it all there is nothing to
     /// scroll to (`220-capture-without-pending-view.md`).
@@ -32,6 +32,14 @@ impl Display {
                 .iter()
                 .map(|shape| (shape.start_tick(), shape.end_tick())),
         )
+    }
+
+    /// Where `edge` of the lead clip's window can be put (`edge_reach`), and,
+    /// for the end, where a click can put its cursor.
+    pub(in crate::view::display) fn clip_edge_reach(&self, edge: ClipEdge) -> (i32, i32) {
+        let window = self.region_bounds_for_render();
+        let reach = self.clip_reach_of(window);
+        edge_reach(edge, self.meter(), window, self.lead_clip_room(), reach)
     }
 
     /// The clip view's home framing: the span frozen when the clip was opened

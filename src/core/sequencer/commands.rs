@@ -62,7 +62,8 @@ pub(crate) enum SequencerCommand {
     /// commit is the newest undo step.
     StepPass(PassStep),
     /// Place the clip cursor at an absolute tick — the clip-view equivalent of
-    /// a timeline click.
+    /// a timeline click. Held to where the clip's end can go, a bar past it
+    /// (`Sequencer::click_selected_clip_cursor`).
     CommitClipClickByTicks(i32),
 
     // --- Clip operations ---
