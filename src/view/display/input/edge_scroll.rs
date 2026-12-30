@@ -30,37 +30,37 @@ const EDGE_SCROLL_MAX_SPEED: f32 = 3000.0;
 /// How far outward a drag pressed in an edge zone must be pushed before it
 /// scrolls past that edge, in points. A handle at the content's right edge
 /// can be grabbed up to `CLIP_EDGE_HIT_PX` outside it, so a press alone may
-/// be past the edge. Smaller than `DRAG_THRESHOLD_PX`: full screen, such a
-/// press has only the rest of `RIGHT_PADDING_X` to push into.
+/// be past the edge. Kept small: full screen, such a press has only the rest
+/// of `RIGHT_PADDING_X` to push into.
 const EDGE_SCROLL_PUSH: f32 = 2.0;
 
-/// How far a held drag's pointer has been from each edge on one axis, which
+/// The range a held drag's pointer has covered on one axis, which
 /// decides where the auto-scroll starts (`720` decision 6): a zone the press
 /// landed in scrolls nothing until the pointer has left it once, so grabbing
 /// something by the edge of the view doesn't set it moving. Until then only
 /// a push outward, past the edge, counts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct AxisArming {
-    /// The furthest from the left or top edge: the highest position so far.
-    from_start: f32,
-    /// The furthest from the right or bottom edge: the lowest so far.
-    from_end: f32,
+    /// The highest position so far: the furthest from the left or top edge.
+    max_seen: f32,
+    /// The lowest position so far: the furthest from the right or bottom edge.
+    min_seen: f32,
 }
 
 impl AxisArming {
     /// The arming of a drag first seen at `pos`.
     fn pressed_at(pos: f32) -> Self {
         Self {
-            from_start: pos,
-            from_end: pos,
+            max_seen: pos,
+            min_seen: pos,
         }
     }
 
     /// The arming after seeing the pointer at `pos`.
     fn seen_at(self, pos: f32) -> Self {
         Self {
-            from_start: self.from_start.max(pos),
-            from_end: self.from_end.min(pos),
+            max_seen: self.max_seen.max(pos),
+            min_seen: self.min_seen.min(pos),
         }
     }
 
@@ -70,15 +70,15 @@ impl AxisArming {
     /// innermost point so far where that is further out.
     fn scroll_lines(self, (lo, hi): (f32, f32)) -> (f32, f32) {
         let zone = zone_width(hi - lo);
-        let start = if self.from_start >= lo + zone {
+        let start = if self.max_seen >= lo + zone {
             lo + zone
         } else {
-            lo.min(self.from_start - EDGE_SCROLL_PUSH)
+            lo.min(self.max_seen - EDGE_SCROLL_PUSH)
         };
-        let end = if self.from_end <= hi - zone {
+        let end = if self.min_seen <= hi - zone {
             hi - zone
         } else {
-            hi.max(self.from_end + EDGE_SCROLL_PUSH)
+            hi.max(self.min_seen + EDGE_SCROLL_PUSH)
         };
         (start, end)
     }
@@ -93,6 +93,24 @@ pub(in crate::view::display) struct EdgeArming {
     x: AxisArming,
     /// The top and bottom zones.
     y: AxisArming,
+}
+
+impl EdgeArming {
+    /// The arming of a drag first seen at `(x, y)`.
+    fn pressed_at(x: f32, y: f32) -> Self {
+        Self {
+            x: AxisArming::pressed_at(x),
+            y: AxisArming::pressed_at(y),
+        }
+    }
+
+    /// The arming after seeing the pointer at `(x, y)`.
+    fn seen_at(self, x: f32, y: f32) -> Self {
+        Self {
+            x: self.x.seen_at(x),
+            y: self.y.seen_at(y),
+        }
+    }
 }
 
 /// A held drag the auto-scroll serves (`720` decision 1).
@@ -249,16 +267,10 @@ impl Display {
             .then(|| self.vertical_scroll_band(drag.pane()))
             .filter(|(top, bottom)| bottom - top >= 1.0);
 
-        let arming = self.gesture.edge_arming.map_or_else(
-            || EdgeArming {
-                x: AxisArming::pressed_at(x),
-                y: AxisArming::pressed_at(y),
-            },
-            |arming| EdgeArming {
-                x: arming.x.seen_at(x),
-                y: arming.y.seen_at(y),
-            },
-        );
+        let arming = self
+            .gesture
+            .edge_arming
+            .map_or_else(|| EdgeArming::pressed_at(x, y), |seen| seen.seen_at(x, y));
         self.gesture.edge_arming = Some(arming);
         if !latched {
             return false;
@@ -384,8 +396,8 @@ mod tests {
 
     const BAND: (f32, f32) = (100.0, 1100.0);
     const ARMED: AxisArming = AxisArming {
-        from_start: 600.0,
-        from_end: 600.0,
+        max_seen: 600.0,
+        min_seen: 600.0,
     };
 
     #[test]
