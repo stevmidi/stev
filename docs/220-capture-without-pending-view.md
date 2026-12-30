@@ -6,7 +6,7 @@
 
 ## Goal
 
-Keep the valuable part of the retired modal `PendingClip` view, the phrase **detection** (`capture/phrase_tokens.rs`, `capture/window.rs`, `sequencer/tempo.rs`), and replace the modal session with ordinary, undoable edits on a committed clip.
+Keep the valuable part of the retired modal `PendingClip` view, the phrase **detection** (`capture/phrase_start.rs`, `capture/window.rs`, `sequencer/tempo.rs`), and replace the modal session with ordinary, undoable edits on a committed clip.
 
 ## Principles
 
@@ -112,7 +112,7 @@ Settled with the user (2026-09-26):
 - **Fitting the tempo is an action (Enter), not a stored state.** Every rule reads the clip count when the action happens. No header hint and no automatic fit: Enter is the one way to fit the tempo.
 - **The metronome is out of scope.** If it needs a change, it gets a separate fix.
 - **One bar of end headroom** (removed 2026-12-29, § Reach). **Narrowest grid in the piano roll**; more grid options are future work. Snap-end-to-content is dropped.
-- **The start detection stays the scored rule.** F4's gap rule was checked on 15 real takes and did worse (6 of 15 started 3.6–9.6 beats late); the takes are pinned as `fixtures/captures/` (`the_detection_picks_every_fixture_start`). Details in the archive.
+- **The start detection is a pause rule** (2026-12-30, `040` § Phrase start). The scored rule was kept in September: F4's gap rule was checked on 15 real takes and did worse (6 of 15 started 3.6–9.6 beats late, details in the archive). 13 more takes showed the score leaning on bar lines nobody hears while stopped. The takes are pinned as `fixtures/captures/` (`the_detection_picks_every_fixture_start`).
 - **The loop follows a clip's edges** while the project has one clip, or (since 2026-12-27) when it lies exactly on the clip as the edit begins, so a take's end can be judged against the wrap before Enter. Anywhere else it stays.
 - **The clip view never zooms or scrolls on the user's behalf.** It frames the clip's window, and up to a bar of what is kept on each side, when the clip is first opened (later as the user left it, `archive/750-clip-view-state.md`) and holds that framing through edge edits; a tempo fit maps it onto the retimed notes, so they stay where they were on screen. The one edit that frames it afresh is the crop (`⌘J`), and the one thing it follows is the user moving the arranger cursor (`750` decision 13). The arranger is unchanged. What, if anything, the app should adjust automatically is decided later from use.
 - **Enter works while playing, in phase.** The playhead is retimed with the notes (2026-10-24; first it kept its tick and the pass played out of phase until the next wrap).

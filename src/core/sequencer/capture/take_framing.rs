@@ -235,7 +235,7 @@ impl Sequencer {
         }
 
         let capture = self.capture_source();
-        let detected = self.detect_phrase(&capture, self.loop_reference_length());
+        let detected = self.detect_phrase(&capture);
         let last_off = Self::max_event_tick(capture.events(), EventType::NoteOff).max(detected + 1);
         let room = room_after(insert_at, target_window);
         let bar = self.meter().bar_ticks();

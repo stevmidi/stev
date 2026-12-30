@@ -511,9 +511,8 @@ impl Sequencer {
     // --- Project accessors ---
     /// The live tempo in µs per quarter note: the section at the cursor while
     /// stopped, under the playhead while running
-    /// ([`publish_tempo`](Self::publish_tempo)). Only the tests and the debug
-    /// build's capture fixtures read it here.
-    #[cfg(any(test, debug_assertions))]
+    /// ([`publish_tempo`](Self::publish_tempo)). What a take played while
+    /// stopped is stamped at.
     pub(crate) fn tempo_us(&self) -> i32 {
         self.tempo.load(Ordering::Relaxed)
     }
@@ -548,12 +547,6 @@ impl Sequencer {
         self.is_loop_enabled()
             && !self.is_performance_lane_armed()
             && (self.region_start()..self.region_end()).contains(&self.playback_tick())
-    }
-
-    /// The loop region's length, floored to [`config::REGION_LENGTH_DEFAULT`].
-    /// The default phrase-window size: the stopped `/`'s detection window.
-    pub(crate) fn loop_reference_length(&self) -> i32 {
-        (self.region_end() - self.region_start()).max(config::REGION_LENGTH_DEFAULT)
     }
 
     /// Shifts the loop region by `delta` ticks (both edges). Used by
@@ -730,23 +723,6 @@ mod tests {
 
         sequencer.set_track_count(config::MAX_TRACKS + 5);
         assert_eq!(sequencer.tracks().len(), config::MAX_TRACKS);
-    }
-
-    #[test]
-    fn loop_reference_length_tracks_the_loop_region_with_a_default_floor() {
-        let mut seq = sequencer_at_tempo(config::TEMPO_US_DEFAULT).0;
-        let bar = Meter::FOUR_FOUR.bar_ticks();
-
-        // Fresh sequencer: region is the default window.
-        assert_eq!(seq.loop_reference_length(), config::REGION_LENGTH_DEFAULT);
-
-        // A wider loop is reflected directly.
-        seq.set_global_region(bar, bar * 5);
-        assert_eq!(seq.loop_reference_length(), bar * 4);
-
-        // A degenerate zero-width region floors to the default.
-        seq.set_global_region(bar * 2, bar * 2);
-        assert_eq!(seq.loop_reference_length(), config::REGION_LENGTH_DEFAULT);
     }
 
     /// Looping means the loop flag *and* playback inside the region — the

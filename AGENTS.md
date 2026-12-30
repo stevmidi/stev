@@ -23,7 +23,7 @@ These guidelines are split into focused topic files. All of them live in [`docs/
 | 010 | [010-keybindings.md](docs/010-keybindings.md) | Keyboard bindings: global chords, clip-view controls, Arranger F-keys, region controls, loop state |
 | 020 | [020-views-and-state.md](docs/020-views-and-state.md) | ViewState transitions, layering principle, tracks/regions, reserved spans, event selection |
 | 030 | [030-ui-design.md](docs/030-ui-design.md) | Theme, grid hierarchy, clip anatomy, panes (docked clip panel), arranger/clip-view zoom, playhead, timeline, rendering performance |
-| 040 | [040-phrase-detection.md](docs/040-phrase-detection.md) | How the stopped `/` frames a take: capture source, scored phrase-start detection (pinned to real takes), new-clip and insert windows, Enter's tempo fit |
+| 040 | [040-phrase-detection.md](docs/040-phrase-detection.md) | How the stopped `/` frames a take: capture source, phrase-start detection by pauses (pinned to real takes), new-clip and insert windows, Enter's tempo fit |
 | 050 | [050-undo-redo.md](docs/050-undo-redo.md) | Undo architecture, EditResult, SequencerEdit, adding operations, invariants |
 | 060 | [060-persistence.md](docs/060-persistence.md) | Project save/load, DTOs, new-project flows, tempo defaults |
 | 070 | [070-quantization.md](docs/070-quantization.md) | Batch grid voting, strength ramp, swing detection, backward compat |

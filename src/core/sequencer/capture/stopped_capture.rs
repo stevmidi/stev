@@ -3,7 +3,7 @@
 //! pure, placed by `CommitClipEdit`). With a lead clip the stopped `/` opens a
 //! take session instead (`take_framing.rs`), which frames the same capture
 //! source. Phrase-token detection — where the last phrase starts — is in
-//! `phrase_tokens.rs`. See `220-capture-without-pending-view.md`,
+//! `phrase_start.rs`. See `220-capture-without-pending-view.md`,
 //! `archive/290-framing-a-take.md` and `040-phrase-detection.md`.
 
 use std::sync::Arc;
@@ -87,17 +87,10 @@ impl Sequencer {
             return;
         }
 
-        let loop_reference_length = self.loop_reference_length();
         let meter = self.meter();
-        let detected_start = Self::detected_phrase_start(&capture, loop_reference_length, meter);
-        CaptureFixture::from_capture(
-            &capture,
-            self.tempo_us(),
-            meter,
-            loop_reference_length,
-            detected_start,
-        )
-        .write_if_requested();
+        let detected_start = Self::detected_phrase_start(&capture, meter, self.tempo_us());
+        CaptureFixture::from_capture(&capture, self.tempo_us(), meter, detected_start)
+            .write_if_requested();
     }
 
     /// The take a stopped `/` keeps: the capture buffer sorted, notes still
@@ -130,12 +123,8 @@ impl Sequencer {
     /// The [`detected_phrase_start`](Self::detected_phrase_start) of `capture`
     /// (a [`capture_source`](Self::capture_source)), read from its
     /// [`phrase_source`](Self::phrase_source) alone.
-    pub(in crate::core::sequencer) fn detect_phrase(
-        &self,
-        capture: &Clip,
-        reference_length: i32,
-    ) -> i32 {
-        Self::detected_phrase_start(&self.phrase_source(capture), reference_length, self.meter())
+    pub(in crate::core::sequencer) fn detect_phrase(&self, capture: &Clip) -> i32 {
+        Self::detected_phrase_start(&self.phrase_source(capture), self.meter(), self.tempo_us())
     }
 
     /// The swing of `clip`'s [`phrase_source`](Self::phrase_source): what was
@@ -152,7 +141,7 @@ impl Sequencer {
     pub(in crate::core::sequencer) fn build_detected_phrase_clip(&self) -> Clip {
         let capture = self.capture_source();
         let meter = self.meter();
-        let region_start_tick = self.detect_phrase(&capture, self.loop_reference_length());
+        let region_start_tick = self.detect_phrase(&capture);
         // From the buffer, not `capture`, whose held notes already end there.
         let region_end_tick = Self::clamp_phrase_end_to_min_window(
             region_start_tick,
@@ -234,13 +223,12 @@ impl Sequencer {
     }
 
     /// The phrase a marquee of `length` ticks frames, placed at `start_tick`
-    /// (`archive/470-marquee-capture.md` decision 4): the detected start over a raw
-    /// window `length` back from the last note-on, the end exactly `length`
-    /// after it. Like [`build_detected_phrase_clip`](Self::build_detected_phrase_clip),
+    /// (`archive/470-marquee-capture.md` decision 4): the detected start,
+    /// the end exactly `length` after it. Like [`build_detected_phrase_clip`](Self::build_detected_phrase_clip),
     /// every event of the capture source stays in the clip.
     fn build_marquee_phrase_clip(&self, start_tick: i32, length: i32) -> Clip {
         let capture = self.capture_source();
-        let region_start_tick = self.detect_phrase(&capture, length);
+        let region_start_tick = self.detect_phrase(&capture);
         let mut clip = Self::framed(capture, region_start_tick, region_start_tick + length);
         clip.set_start_tick(start_tick);
         clip
@@ -1068,7 +1056,7 @@ mod tests {
         assert_eq!(clip.start_tick(), bar * 8);
         assert_eq!(clip.region_length(), length);
         assert_eq!(clip.events().len(), captured, "nothing is cropped away");
-        let detected = seq.detect_phrase(&seq.capture_source(), length);
+        let detected = seq.detect_phrase(&seq.capture_source());
         assert_eq!(window_note_ons(&clip)[0], bar * 3 + 300 - detected);
     }
 
@@ -1092,8 +1080,7 @@ mod tests {
         );
     }
 
-    /// A marquee longer than the take starts where the take does, as a
-    /// long loop does, and keeps the marquee's length.
+    /// A marquee longer than the take starts where the take does, and keeps the marquee's length.
     #[test]
     fn a_stopped_marquee_longer_than_the_take_starts_at_its_first_note() {
         let bar = Meter::FOUR_FOUR.bar_ticks();

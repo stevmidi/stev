@@ -26,14 +26,14 @@
 //!   on the track (`archive/730-track-automation.md`).
 //! - `window.rs` — the pure `calculate_*` helpers that derive bar-aligned
 //!   capture / phrase windows (`100-running-capture.md`, `040-phrase-detection.md`).
-//! - `phrase_tokens.rs` — phrase-token detection: where the last phrase starts.
+//! - `phrase_start.rs` — phrase-start detection: where the last phrase starts.
 //! - `capture_fixture.rs` (debug builds) — real takes kept as test data for
 //!   the phrase-start detection (`fixtures/captures/`).
 
 #[cfg(debug_assertions)]
 mod capture_fixture;
 mod passes;
-mod phrase_tokens;
+mod phrase_start;
 mod ride;
 mod stopped_capture;
 pub(super) mod take_framing;

@@ -38,6 +38,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
   notes. This goes for `[`, `]` and the handles in the ruler. When framing a
   take after a stopped `/`, the start still goes wherever you put it, and the
   end follows if the take would be too long.
+- A stopped `/` finds the start of your last phrase more often. It now looks
+  only for a pause that is long for the way you play, with at least two seconds
+  played after it. It used to weigh in how close the notes fell to a bar line,
+  which is chance while stopped, so the same playing could be framed in
+  different ways, and a short phrase could come out four bars long.
 
 ### Fixed
 

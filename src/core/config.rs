@@ -96,12 +96,8 @@ pub const CAPTURE_BUFFER_BARS: i32 = 128;
 /// through unbroken playing, and old material must not decide where the last
 /// phrase starts.
 pub const PHRASE_SOURCE_BARS: i32 = 8;
-/// How many bars at the end of the capture phrase-token detection analyses.
+/// How many bars at the end of the capture phrase-start detection analyses.
 pub const PHRASE_DETECTION_WINDOW_BARS: i32 = 4;
-/// Minimum span (in bars) the last detected phrase token must cover before a
-/// refinement pass is allowed to split it once more using an internal
-/// prominent-gap heuristic.
-pub const PHRASE_LAST_TOKEN_REFINE_MIN_BARS: i32 = 2;
 /// How long an audible note preview sounds when a selected note's pitch is
 /// nudged in `Clip`, in milliseconds — the NoteOff follows after this delay
 /// (`Sequencer::preview_notes`).
