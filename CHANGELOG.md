@@ -38,7 +38,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
   up to a bar past the end, and `]` moves the end there.
 - The clip view stays still while you tune a clip's end. Making a clip longer
   and then shorter again used to snap the view back to the clip. Now the empty
-  room stays until you scroll or zoom away from it, or press `X`.
+  room stays until you scroll or zoom away from it, or press `X`. Zooming out
+  eases it away.
 - Moving one edge of a clip in the clip view never moves the other. An edge
   taken past the other one, or past the room before the next clip, now stops
   there; it used to shift the clip's whole window, so the clip played other

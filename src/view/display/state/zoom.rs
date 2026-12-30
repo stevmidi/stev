@@ -232,8 +232,13 @@ impl Display {
         if !self.is_pane_visible(Pane::Clip) || !factor.is_finite() || factor <= 0.0 {
             return;
         }
-        let home_px_per_beat = self.clip_home_px_per_beat();
         let old_px_per_beat = self.clip_px_per_beat();
+        // Home is frozen so that no edit moves the view; a zoom moves it
+        // anyway, and is about the clip as it is now. At the scale on screen
+        // still, whatever home was.
+        self.latch_clip_home_span();
+        self.set_clip_zoom(old_px_per_beat);
+        let home_px_per_beat = self.clip_home_px_per_beat();
         let new_state = zoomed_clip_state(
             old_px_per_beat,
             factor,
@@ -251,9 +256,9 @@ impl Display {
             (old_ppt, new_ppt),
             self.content_w(),
             self.clip_content_bounds(self.region_bounds_snapshot(), new_ppt),
-            new_px_per_beat <= home_px_per_beat,
+            factor,
         );
-        // At a zoom limit, with the clip in view already.
+        // At a zoom limit, with no empty room left to ease away.
         if new_state == self.render.clip_px_per_beat && scroll_x == old_scroll_x {
             return;
         }
@@ -675,19 +680,25 @@ pub(super) fn clip_zoom_state(px_per_beat: f32, whole: f32, home: f32) -> Option
 /// (`None`) on landing on the `home` scale or stepping across it either way —
 /// so the framing a clip opened on is always a stop between the notes and
 /// the whole take. A scale already below `whole` (notes deleted, or the clip
-/// made shorter, while zoomed out) stays on a zoom out, never pushed *up*, as
-/// in `zoomed_px_per_beat`.
+/// made shorter, while zoomed out) never jumps *up* to it: a zoom in goes on
+/// from it, and a zoom out settles on `whole` a part of the way each step
+/// (`eased_by`), so zooming out always ends on exactly what the clip holds.
 fn zoomed_clip_state(px_per_beat: f32, factor: f32, whole: f32, home: f32) -> Option<f32> {
-    let zoomed = zoomed_px_per_beat(px_per_beat, factor, whole);
+    let zoomed = if factor < 1.0 && px_per_beat < whole {
+        let short = (whole - px_per_beat) * eased_by(factor);
+        if short < whole * SETTLED_TOLERANCE {
+            whole
+        } else {
+            whole - short
+        }
+    } else {
+        zoomed_px_per_beat(px_per_beat, factor, whole)
+    };
     if (px_per_beat - home) * (zoomed - home) < 0.0 {
         return None;
     }
-    let floor = if factor < 1.0 {
-        whole.min(px_per_beat)
-    } else {
-        whole
-    };
-    clip_zoom_state(zoomed, floor, home)
+    // Floored already, by `zoomed_px_per_beat`.
+    clip_zoom_state(zoomed, 0.0, home)
 }
 
 /// `framing` after `retime`: the scale divided by the retime's, so each tick's
@@ -709,11 +720,27 @@ pub(super) fn zoomed_scroll_x(scroll_x: f32, anchor_tick: f32, old_ppt: f32, new
     scroll_x + anchor_tick * (new_ppt - old_ppt)
 }
 
-/// The clip view's scroll after a zoom about `anchor_tick` from `old_ppt` to
-/// `new_ppt`, held to `content`, the scroll range over what the clip holds,
-/// and to the view as it was (`range_holding_view`). With `at_home_or_out`
-/// (the new scale is home or further out) to `content` alone: that zoom is
-/// for seeing the clip, and a view held in empty room could keep the clip
+/// How fast zooming out eases away the empty room on screen (`eased_by`).
+const EMPTY_ROOM_EASE: i32 = 6;
+
+/// How close to the whole clip a scale counts as there, about a pixel or two
+/// of empty room across the view, so the easing ends.
+const SETTLED_TOLERANCE: f32 = 1e-3;
+
+/// What is left of the empty room on screen after a zoom out by `factor`:
+/// about a quarter after one `-` (`ZOOM_KEY_STEP`).
+fn eased_by(factor: f32) -> f32 {
+    factor.powi(EMPTY_ROOM_EASE)
+}
+
+/// The clip view's scroll after a zoom by `factor` about `anchor_tick`, from
+/// `old_ppt` to `new_ppt`, held to `content`, the scroll range over what the
+/// clip holds, and to the view as it was (`range_holding_view`).
+///
+/// A zoom out is for seeing the clip, so it also takes the view back toward
+/// `content`, a part of the way each step (`eased_by`) and never in
+/// one jump. By `factor`, not by the change of scale, so it goes on at the
+/// zoom-out limit: a view held in empty room could otherwise keep the clip
 /// off screen with no zooming out left.
 fn zoomed_clip_scroll_x(
     scroll_x: f32,
@@ -721,14 +748,21 @@ fn zoomed_clip_scroll_x(
     (old_ppt, new_ppt): (f32, f32),
     content_w: f32,
     content: (f32, f32),
-    at_home_or_out: bool,
+    factor: f32,
 ) -> f32 {
-    let (min, max) = if at_home_or_out {
-        content
+    let (min, max) = range_holding_view(content, scroll_x, old_ppt, new_ppt, content_w);
+    let held = zoomed_scroll_x(scroll_x, anchor_tick, old_ppt, new_ppt).clamp(min, max);
+    if factor >= 1.0 {
+        return held;
+    }
+    let in_content = held.clamp(content.0, content.1);
+    let room = (held - in_content) * eased_by(factor);
+    // Under a pixel is gone, so the easing ends.
+    if room.abs() < 1.0 {
+        in_content
     } else {
-        range_holding_view(content, scroll_x, old_ppt, new_ppt, content_w)
-    };
-    zoomed_scroll_x(scroll_x, anchor_tick, old_ppt, new_ppt).clamp(min, max)
+        in_content + room
+    }
 }
 
 /// The (fractional) tick a zoom pivots on. `pointer_px` is the pointer's x
@@ -809,31 +843,60 @@ mod tests {
         }
     }
 
+    /// A zoom by `factor` about the view's centre, of a 4000-tick clip (home
+    /// 0.25 px per tick) in a 1000px view: the new scroll and scale.
+    fn zoom_short_clip(scroll_x: f32, old_ppt: f32, factor: f32) -> (f32, f32) {
+        let content_w = 1000.0;
+        let new_ppt = (old_ppt * factor).max(old_ppt.min(0.25));
+        let scroll_x = zoomed_clip_scroll_x(
+            scroll_x,
+            (scroll_x + content_w / 2.0) / old_ppt,
+            (old_ppt, new_ppt),
+            content_w,
+            clip_scroll_range(0, 4000, new_ppt, content_w),
+            factor,
+        );
+        (scroll_x, new_ppt)
+    }
+
     /// Regression (2026-12-30): zoomed in on the room after a clip made
     /// shorter, zooming all the way out never brought the clip back.
     #[test]
-    fn zooming_out_to_home_brings_the_clip_back_from_empty_room() {
-        // A 4000-tick clip that was 8000 long, the view on 6000..8000.
-        let content_w = 1000.0;
-        let zoomed = |scroll_x, old_ppt, new_ppt, at_home_or_out| {
-            let anchor_tick = (scroll_x + content_w / 2.0) / old_ppt;
-            let content = clip_scroll_range(0, 4000, new_ppt, content_w);
-            let ppts = (old_ppt, new_ppt);
-            zoomed_clip_scroll_x(
-                scroll_x,
-                anchor_tick,
-                ppts,
-                content_w,
-                content,
-                at_home_or_out,
-            )
-        };
-        // Still zoomed in, the room stays, up to where the view ended.
-        assert_eq!(zoomed(3000.0, 0.5, 0.4, false), 8000.0 * 0.4 - content_w);
-        // Home: the clip across the width.
-        assert_eq!(zoomed(3000.0, 0.5, 0.25, true), 0.0);
-        // At the limit already, a further zoom out brings it back too.
-        assert_eq!(zoomed(1000.0, 0.25, 0.25, true), 0.0);
+    fn zooming_out_brings_the_clip_back_from_empty_room() {
+        // The clip was 8000 long, the view is on 6000..8000.
+        let mut view = (3000.0, 0.5);
+        for _ in 0..12 {
+            view = zoom_short_clip(view.0, view.1, 1.0 / ZOOM_KEY_STEP);
+        }
+        assert_eq!(view, (0.0, 0.25));
+    }
+
+    /// Regression (2026-12-30): the empty room went in one jump, on the first
+    /// touch of a pinch at home.
+    #[test]
+    fn zooming_out_eases_the_empty_room_away() {
+        // At home with a quarter of the view empty.
+        let mut scroll_x = 250.0;
+        for _ in 0..200 {
+            let (next, ppt) = zoom_short_clip(scroll_x, 0.25, 0.99);
+            assert_eq!(ppt, 0.25);
+            assert!(
+                next <= scroll_x && scroll_x - next < 20.0,
+                "{scroll_x} {next}"
+            );
+            scroll_x = next;
+        }
+        assert_eq!(scroll_x, 0.0);
+    }
+
+    #[test]
+    fn zooming_in_keeps_its_anchor_with_empty_room_on_screen() {
+        // At home, and further out than the clip now is.
+        for (scroll_x, old_ppt) in [(250.0, 0.25), (100.0, 0.2)] {
+            let (zoomed, ppt) = zoom_short_clip(scroll_x, old_ppt, 1.05);
+            let anchor_tick = (scroll_x + 500.0) / old_ppt;
+            assert!((anchor_tick * ppt - zoomed - 500.0).abs() < 0.01);
+        }
     }
 
     #[test]
@@ -1156,15 +1219,40 @@ mod tests {
     }
 
     #[test]
-    fn a_zoom_below_home_comes_home_on_zooming_in_only() {
+    fn a_zoom_below_home_goes_on_from_there() {
         // A window widened while zoomed, or notes deleted while zoomed out,
         // leaves the scale below home (`sync_clip_scroll` floors at nothing).
         // Zooming in across home lands on it rather than stepping past.
-        // Regression (2026-12-30): zooming out came home too, zooming in.
+        // Regression (2026-12-30): the smallest zoom, in or out, jumped all
+        // the way home.
         let home = 40.0;
         assert_eq!(zoomed_clip_state(30.0, 2.0, home, home), None);
-        assert_eq!(zoomed_clip_state(30.0, 1.25, home, home), None);
-        assert_eq!(zoomed_clip_state(30.0, 0.8, home, home), Some(30.0));
+        assert_eq!(zoomed_clip_state(30.0, 1.25, home, home), Some(37.5));
+        let out = zoomed_clip_state(30.0, 0.99, home, home);
+        assert!(
+            out.is_some_and(|ppb| (30.0..31.0).contains(&ppb)),
+            "{out:?}"
+        );
+        assert_eq!(zoomed_clip_state(30.0, 1.1, home, home), Some(33.0));
+    }
+
+    /// Regression (2026-12-30): a clip trimmed a little kept a sliver of empty
+    /// room after its end, whatever the zoom out.
+    #[test]
+    fn zooming_out_settles_on_exactly_the_whole_clip() {
+        // The scale showed 2% more than the clip now holds.
+        let home = 40.0;
+        let mut state = Some(home * 0.98);
+        for _ in 0..4 {
+            state = state.and_then(|ppb| zoomed_clip_state(ppb, 1.0 / ZOOM_KEY_STEP, home, home));
+        }
+        assert_eq!(state, None);
+        // With notes kept outside the window, on all of it.
+        let mut ppb = 9.0;
+        for _ in 0..8 {
+            ppb = zoomed_clip_state(ppb, 1.0 / ZOOM_KEY_STEP, 10.0, home).unwrap();
+        }
+        assert_eq!(ppb, 10.0);
     }
 
     #[test]

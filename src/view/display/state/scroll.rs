@@ -102,12 +102,18 @@ impl Display {
     /// already be rebuilt.
     pub(super) fn frame_clip_home(&mut self) {
         self.latch_clip_home_notes();
-        let window = self.region_bounds_snapshot();
-        let reach = self.clip_reach_of(window);
-        let span = opening_span(self.meter(), window, reach);
-        self.render.clip_home_span = Some(span);
+        let span = self.latch_clip_home_span();
         let ppt = px_per_beat_to_ppt(self.clip_px_per_beat());
         self.set_clip_scroll(span.0 as f32 * ppt, ppt);
+    }
+
+    /// Freezes the home framing across at the clip as it is now, and returns
+    /// it (`opening_span`).
+    pub(super) fn latch_clip_home_span(&mut self) -> (i32, i32) {
+        let window = self.region_bounds_snapshot();
+        let span = opening_span(self.meter(), window, self.clip_reach_of(window));
+        self.render.clip_home_span = Some(span);
+        span
     }
 
     /// Sets the clip view's scroll, worked out at scale `ppt`, and records
