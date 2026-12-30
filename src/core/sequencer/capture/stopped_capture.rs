@@ -2,7 +2,7 @@
 //! clip ([`build_stopped_capture_clip`](Sequencer::build_stopped_capture_clip),
 //! pure, placed by `CommitClipEdit`). With a lead clip the stopped `/` opens a
 //! take session instead (`take_framing.rs`), which frames the same capture
-//! source. Phrase-token detection — where the last phrase starts — is in
+//! source. Phrase-start detection — where the last phrase starts — is in
 //! `phrase_start.rs`. See `220-capture-without-pending-view.md`,
 //! `archive/290-framing-a-take.md` and `040-phrase-detection.md`.
 
@@ -1080,7 +1080,8 @@ mod tests {
         );
     }
 
-    /// A marquee longer than the take starts where the take does, and keeps the marquee's length.
+    /// A marquee longer than the take starts where the take does, and keeps
+    /// the marquee's length.
     #[test]
     fn a_stopped_marquee_longer_than_the_take_starts_at_its_first_note() {
         let bar = Meter::FOUR_FOUR.bar_ticks();

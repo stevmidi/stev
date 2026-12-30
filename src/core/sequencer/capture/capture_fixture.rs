@@ -3,12 +3,13 @@
 //!
 //! Debug builds only. With `STEV_CAPTURE_DIR` set, every stopped `/`
 //! writes the capture it framed (the trimmed buffer, in its own capture
-//! ticks) and the start it picked to a JSON file in that directory. `picked_start` starts out as the detected
-//! start; once the user has corrected the start with `[` and saved the
-//! project, the ignored `extract_picked_starts` test reads the corrected
-//! window back from the `.stev` and writes it into the fixture. Checked-in
-//! fixtures live in `fixtures/captures/`, and
-//! `the_detection_picks_every_fixture_start` pins the detection to them.
+//! ticks) and the start it picked to a JSON file in that directory.
+//! `picked_start` starts out as the detected start; once the user has
+//! corrected the start with `[` and saved the project, the ignored
+//! `extract_picked_starts` test reads the corrected window back from the
+//! `.stev` and writes it into the fixture. Checked-in fixtures live in
+//! `fixtures/captures/`, and `the_detection_picks_every_fixture_start` pins
+//! the detection to them.
 
 use std::{env, fs, io, path::PathBuf};
 
@@ -191,7 +192,7 @@ impl CaptureFixture {
 mod tests {
     use super::*;
     use crate::core::{
-        project::{ClipData, EventData, ProjectData},
+        project::{ClipData, EventData, ProjectData, file_stem},
         sequencer::Sequencer,
     };
 
@@ -223,22 +224,27 @@ mod tests {
         let fixtures = CaptureFixture::load_dir(&CaptureFixture::checked_in_dir());
         assert!(!fixtures.is_empty(), "fixtures/captures/ is empty");
         let mut moved = Vec::new();
+        let mut misses_met = 0;
         for (path, fixture) in fixtures {
             let start = Sequencer::detected_phrase_start(
                 &fixture.to_clip(),
                 fixture.meter(),
                 fixture.tempo_us,
             );
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            let miss = KNOWN_MISSES
-                .iter()
-                .find(|(known, _)| *known == name)
-                .map_or(0, |&(_, ticks)| ticks);
+            let name = file_stem(&path);
+            let miss = match KNOWN_MISSES.iter().find(|(known, _)| *known == name) {
+                Some(&(_, ticks)) => {
+                    misses_met += 1;
+                    ticks
+                }
+                None => 0,
+            };
             if start - fixture.picked_start != miss {
                 moved.push((name, start - fixture.picked_start));
             }
         }
         assert!(moved.is_empty(), "(take, ticks off the pick): {moved:#?}");
+        assert_eq!(misses_met, KNOWN_MISSES.len(), "a known miss has no take");
     }
 
     /// `NoteOn` `(tick, pitch)` pairs of a saved clip, sorted by tick.

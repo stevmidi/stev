@@ -8,9 +8,8 @@
 //! [`PHRASE_DETECTION_WINDOW_BARS`] wins. Only pauses count: while stopped
 //! the player follows no bar lines, so where a note falls against Stev's says
 //! nothing about the phrase. See `040-phrase-detection.md`.
-//!
-//! The thresholds are small named `fn`s rather than consts so they can be
-//! expressed in musical units (`beats_to_ticks`, …).
+
+use std::cmp::Ordering;
 
 use crate::{
     core::{
@@ -24,6 +23,23 @@ use crate::{
     },
 };
 
+/// Silence long enough to part two phrases however the take is played.
+const CLEAR_SILENCE_TICKS: i32 = time::beats_to_ticks(1.5);
+/// How much must be played after a clear silence for it to open a phrase: a
+/// short lick is one, a last note played to mark the end is not.
+const LICK_MIN_TICKS: i32 = time::beats_to_ticks(1.0);
+/// How much must be played after a pause that only stands out, for it to
+/// open a phrase rather than sit inside one. In milliseconds, not beats:
+/// while stopped the tempo is what the last clip left behind, and says
+/// nothing about how fast this take was played.
+const PHRASE_MIN_MILLIS: f64 = 2000.0;
+/// The shortest silence that can stand out, or a breath in a nearly legato
+/// line would count.
+const PAUSE_MIN_TICKS: i32 = time::beats_to_ticks(0.25);
+/// How far into the analysis window a note must be held to be part of what
+/// is played there, rather than the end of what came before.
+const HELD_INTO_WINDOW_TICKS: i32 = time::beats_to_ticks(1.0);
+
 impl Sequencer {
     /// Where the last phrase of `capture` (sorted, lengths calculated,
     /// trimmed to the buffer) starts: after the latest pause that opens a
@@ -36,17 +52,18 @@ impl Sequencer {
         meter: Meter,
         tempo_us: i32,
     ) -> i32 {
-        let notes = Self::note_on_events_in_window(capture, meter);
-        Self::start_after_latest_pause(&notes, tempo_us)
-            .or_else(|| Self::window_opening_tick(capture, &notes, meter))
+        let window_start = Self::phrase_window_start_tick(capture, meter);
+        let notes = Self::all_note_on_events(capture);
+        let first_idx = Self::first_note_in_window(capture, &notes, window_start);
+        Self::start_after_latest_pause(&notes[first_idx..], tempo_us)
+            .or_else(|| Self::window_opening_tick(capture, &notes, first_idx, window_start))
             .unwrap_or(0)
     }
 
     /// The onset after the latest pause in `notes` that opens a phrase. A
-    /// pause that stands out needs [`phrase_min_millis`](Self::phrase_min_millis)
-    /// played after it, up to the last onset; a clear silence only a beat, so
-    /// a short lick after one stands alone. A last note played to mark the
-    /// end has nothing after it, and never opens a phrase.
+    /// pause that stands out needs [`PHRASE_MIN_MILLIS`] played after it, up
+    /// to the last onset; a clear silence only [`LICK_MIN_TICKS`]. A last note
+    /// played to mark the end has nothing after it, and never opens a phrase.
     fn start_after_latest_pause(notes: &[Event], tempo_us: i32) -> Option<i32> {
         let last_on = notes.last()?.tick();
         let prominent_silence = Self::prominent_silence_ticks(Self::median_silence_ticks(notes)?);
@@ -58,24 +75,26 @@ impl Sequencer {
                 let silence = Self::silence_ticks_between(&pair[0], &pair[1]);
                 let played_after = last_on - pair[1].tick();
                 (silence >= prominent_silence
-                    && time::ticks_to_millis_f64(tempo_us, played_after)
-                        >= Self::phrase_min_millis())
-                    || (silence >= Self::clear_silence_ticks()
-                        && played_after >= time::beats_to_ticks(1.0))
+                    && time::ticks_to_millis_f64(tempo_us, played_after) >= PHRASE_MIN_MILLIS)
+                    || (silence >= CLEAR_SILENCE_TICKS && played_after >= LICK_MIN_TICKS)
             })
             .map(|pair| pair[1].tick())
     }
 
-    /// Where a take with no pause to start after opens: at the first of
-    /// `notes`, the window's, or earlier when the window cuts into what that
-    /// note belongs to. `None` without notes.
-    fn window_opening_tick(clip: &Clip, notes: &[Event], meter: Meter) -> Option<i32> {
-        let first = notes.first()?;
-        let window_start = Self::phrase_window_start_tick(clip, meter);
-        Some(if first.tick() < window_start {
-            Self::held_phrase_start(clip, notes)
-        } else {
-            Self::backtrack_phrase_start(clip, first.tick(), window_start)
+    /// Where a take with no pause to start after opens: at the window's first
+    /// note, `notes[first_idx]`, or earlier when the window cuts into what
+    /// that note belongs to. `None` without notes.
+    fn window_opening_tick(
+        clip: &Clip,
+        notes: &[Event],
+        first_idx: usize,
+        window_start: i32,
+    ) -> Option<i32> {
+        let first_tick = notes.get(first_idx)?.tick();
+        Some(match first_tick.cmp(&window_start) {
+            Ordering::Less => Self::held_phrase_start(clip, notes, first_idx),
+            Ordering::Equal => Self::backtrack_phrase_start(notes, first_idx),
+            Ordering::Greater => first_tick,
         })
     }
 
@@ -111,7 +130,8 @@ impl Sequencer {
         events
     }
 
-    /// End of the phrase-analysis window: the latest `NoteOn` end tick in the clip.
+    /// End of the phrase-analysis window: the latest `NoteOn` end tick in the
+    /// clip, so a held final note can't drag older material in.
     fn phrase_window_end_tick(clip: &Clip) -> i32 {
         clip.events()
             .iter()
@@ -127,22 +147,15 @@ impl Sequencer {
         (Self::phrase_window_end_tick(clip) - window_ticks).max(0)
     }
 
-    /// The `NoteOn` events inside the phrase-analysis window, anchored to the
-    /// capture-buffer end so a held final note can't drag older material in.
-    /// The window reaches back to the start of a note held well into it (a
-    /// beat or more): a long chord is what is being played there, though it
-    /// was pressed before. A shorter tail is the end of what came before.
-    fn note_on_events_in_window(clip: &Clip, meter: Meter) -> Vec<Event> {
-        // Anchor the analysis window to the actual capture-buffer end so a held
-        // final note does not drag older phrase material back in.
-        let window_start = Self::phrase_window_start_tick(clip, meter);
-        let held_until = window_start + time::beats_to_ticks(1.0);
+    /// The index in `notes`, the clip's [`all_note_on_events`](Self::all_note_on_events),
+    /// of the first one the phrase-analysis window reads. The window reaches
+    /// back to the start of a note held well into it
+    /// ([`HELD_INTO_WINDOW_TICKS`]): a long chord is what is being played
+    /// there, though it was pressed before.
+    fn first_note_in_window(clip: &Clip, notes: &[Event], window_start: i32) -> usize {
+        let held_until = window_start + HELD_INTO_WINDOW_TICKS;
         let first_tick = Self::earliest_start_sounding_at(clip, held_until, window_start);
-
-        Self::all_note_on_events(clip)
-            .into_iter()
-            .filter(|event| event.tick() >= first_tick)
-            .collect()
+        notes.partition_point(|note| note.tick() < first_tick)
     }
 
     /// The start of the earliest note that lasts to `tick` or later, or `from`
@@ -162,72 +175,38 @@ impl Sequencer {
         (next.tick() - previous.end_tick()).max(0)
     }
 
-    /// Walks earlier `NoteOn`s back to a clear silence, so a window edge
-    /// landing right on a note reports the start of what that note belongs
-    /// to. With silence between the edge and the first note, that note opens
-    /// the take, and nothing older is pulled back in.
-    fn backtrack_phrase_start(clip: &Clip, first_tick_in_window: i32, window_start: i32) -> i32 {
-        if first_tick_in_window > window_start {
-            return first_tick_in_window;
-        }
-
-        let all_note_on_events = Self::all_note_on_events(clip);
-
-        let Some(first_idx) = all_note_on_events
-            .iter()
-            .position(|event| event.tick() == first_tick_in_window)
-        else {
-            return first_tick_in_window;
-        };
-
-        let mut start = first_tick_in_window;
-        for idx in (1..=first_idx).rev() {
-            let current = &all_note_on_events[idx];
-            let previous = &all_note_on_events[idx - 1];
-            if Self::silence_ticks_between(previous, current) >= Self::clear_silence_ticks() {
-                break;
-            }
-            start = previous.tick();
-        }
-
-        start
+    /// The start of what `notes[first_idx]`, a note right on the window's edge,
+    /// belongs to: back through unbroken playing to a clear silence.
+    fn backtrack_phrase_start(notes: &[Event], first_idx: usize) -> i32 {
+        notes[..=first_idx]
+            .windows(2)
+            .rev()
+            .take_while(|pair| {
+                Self::silence_ticks_between(&pair[0], &pair[1]) < CLEAR_SILENCE_TICKS
+            })
+            .last()
+            .map_or(notes[first_idx].tick(), |pair| pair[0].tick())
     }
 
-    /// Where the take opens when a note held into the window opened
-    /// it (`notes` are the window's, that note first). At the held
-    /// note, with what was played over it: it says nothing about older
+    /// Where the take opens when `notes[first_idx]` was held into the window. At
+    /// that note, with what was played over it: it says nothing about older
     /// chords, and walking on from it as
-    /// [`backtrack_phrase_start`](Self::backtrack_phrase_start) does would open
-    /// a take of slow chords bars too early. Only when nothing was played
-    /// after it, one note as long as the window, does the chord before it
-    /// belong to it too, with all that sounded into that chord's last note,
-    /// unless a clear silence parts them.
-    fn held_phrase_start(clip: &Clip, notes: &[Event]) -> i32 {
-        let held = &notes[0];
-        if notes.len() > 1 {
-            return held.tick();
+    /// [`backtrack_phrase_start`](Self::backtrack_phrase_start) does would
+    /// open a take of slow chords bars too early. Only when nothing was
+    /// played after it, one note as long as the window, does the chord before
+    /// it belong to it too, with all that sounded into that chord's last
+    /// note, unless a clear silence parts them.
+    fn held_phrase_start(clip: &Clip, notes: &[Event], first_idx: usize) -> i32 {
+        let held = &notes[first_idx];
+        match notes[..first_idx].last() {
+            Some(previous)
+                if first_idx + 1 == notes.len()
+                    && Self::silence_ticks_between(previous, held) < CLEAR_SILENCE_TICKS =>
+            {
+                Self::earliest_start_sounding_at(clip, previous.tick(), previous.tick())
+            }
+            _ => held.tick(),
         }
-        let earlier = Self::all_note_on_events(clip);
-        let Some(previous) = earlier.iter().rev().find(|note| note.tick() < held.tick()) else {
-            return held.tick();
-        };
-        if Self::silence_ticks_between(previous, held) >= Self::clear_silence_ticks() {
-            return held.tick();
-        }
-        Self::earliest_start_sounding_at(clip, previous.tick(), previous.tick())
-    }
-
-    /// Silence long enough to part two phrases however the take is played.
-    fn clear_silence_ticks() -> i32 {
-        time::beats_to_ticks(1.5)
-    }
-
-    /// How much must be played after a pause that only stands out, for it to
-    /// open a phrase rather than sit inside one. In milliseconds, not beats:
-    /// while stopped the tempo is what the last clip left behind, and says
-    /// nothing about how fast this take was played.
-    fn phrase_min_millis() -> f64 {
-        2000.0
     }
 
     /// Median gap between consecutive notes in `events`, or `None` if there are fewer than two.
@@ -246,10 +225,9 @@ impl Sequencer {
     }
 
     /// Silence that stands out from the take's own gaps: 2.5 times their
-    /// median, and never under a sixteenth, or a breath in a nearly legato
-    /// line would count.
+    /// median, and never under [`PAUSE_MIN_TICKS`].
     fn prominent_silence_ticks(median_silence_ticks: i32) -> i32 {
-        ((median_silence_ticks * 5 + 1) / 2).max(time::beats_to_ticks(0.25))
+        ((median_silence_ticks * 5 + 1) / 2).max(PAUSE_MIN_TICKS)
     }
 }
 
@@ -272,7 +250,7 @@ mod tests {
         clip
     }
 
-    const BAR: i32 = 3840;
+    const BAR: i32 = Meter::FOUR_FOUR.bar_ticks();
     const BEAT: i32 = time::PPQN;
 
     /// `count` notes from `start`, `step` apart, each leaving a silence of
@@ -303,19 +281,11 @@ mod tests {
         assert_eq!(start_of(&[&line(100, 10, 240, 60)]), 100);
     }
 
-    /// A pause under a beat, off every beat line, opens the phrase: it
-    /// stands out from the take's own gaps, and bar lines don't count.
+    /// A pause under a beat that stands out from the take's own gaps opens the
+    /// phrase, and still does with the take moved in time: where its notes
+    /// fall against bar lines the player couldn't hear changes nothing.
     #[test]
-    fn a_short_pause_that_stands_out_opens_the_phrase() {
-        let before = line(37, 16, 240, 60);
-        let phrase = line(37 + 16 * 240 + 400, 14, 240, 60);
-        assert_eq!(start_of(&[&before, &phrase]), phrase[0].0);
-    }
-
-    /// The take moved in time starts at the same note: where its notes fall
-    /// against bar lines the player couldn't hear changes nothing.
-    #[test]
-    fn the_start_moves_with_the_take() {
+    fn a_short_pause_opens_the_phrase_wherever_the_bar_lines_fall() {
         let before = line(0, 16, 240, 60);
         let phrase = line(16 * 240 + 400, 14, 240, 60);
         for shift in (0..BAR).step_by(120) {
@@ -378,7 +348,7 @@ mod tests {
     #[test]
     fn a_short_lick_after_a_clear_silence_stands_alone() {
         let before = line(0, 14, 240, 60);
-        let lick = line(14 * 240 + Sequencer::clear_silence_ticks(), 6, 240, 60);
+        let lick = line(14 * 240 + CLEAR_SILENCE_TICKS, 6, 240, 60);
         assert_eq!(start_of(&[&before, &lick]), lick[0].0);
     }
 
@@ -440,6 +410,24 @@ mod tests {
             Sequencer::detected_phrase_start(&clip, Meter::FOUR_FOUR, TEMPO_US_DEFAULT),
             4_920
         );
+    }
+
+    /// A note right on the window's edge opens where the unbroken playing it
+    /// is in began: at the last clear silence, or the take's first note.
+    #[test]
+    fn a_note_on_the_window_edge_opens_where_its_playing_began() {
+        let unbroken = |start: i32| {
+            let mut notes = line(start, (BAR * 5 - start) / 240, 240, 60);
+            notes.last_mut().unwrap().1 = BAR * 5;
+            notes
+        };
+        assert!(unbroken(0).iter().any(|note| note.0 == BAR));
+        assert_eq!(start_of(&[&unbroken(0)]), 0);
+
+        let older = [(0, 180)];
+        let start = 240 * 8;
+        assert!(start - older[0].1 >= CLEAR_SILENCE_TICKS && start < BAR);
+        assert_eq!(start_of(&[&older, &unbroken(start)]), start);
     }
 
     /// The window is four bars of the project's meter.

@@ -19,7 +19,7 @@ The detection rules the stopped `/` uses (`220-capture-without-pending-view.md`)
 - A last note played to mark the end, or two quick ones, have too little after them to open a phrase, however long the silence before.
 - **With no such pause**, the take opens at the first note of the window (`window_opening_tick`). This is a fallback, not a guess at the phrase: it is about four bars.
 
-**Bar lines don't count, and neither does the loop's length.** While stopped the player follows no grid, so where a note falls against Stev's bar lines is chance. The start moves with the take (`the_start_moves_with_the_take`). Until 2026-12-30 each pause was scored on its length, its nearness to a bar line and the span before it: moving a take in time changed the start of 8 of the first 19 recorded ones, and a pause that stood out but had no bar line to help it lost to the window's first note, so a one-bar phrase came out four bars long.
+**Bar lines don't count, and neither does the loop's length.** While stopped the player follows no grid, so where a note falls against Stev's bar lines is chance. The start moves with the take (`a_short_pause_opens_the_phrase_wherever_the_bar_lines_fall`). Until 2026-12-30 each pause was scored on its length, its nearness to a bar line and the span before it: moving a take in time changed the start of 8 of the first 19 recorded ones, and a pause that stood out but had no bar line to help it lost to the window's first note, so a one-bar phrase came out four bars long.
 
 How silence is measured:
 
