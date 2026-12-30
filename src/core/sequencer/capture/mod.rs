@@ -418,6 +418,7 @@ impl Sequencer {
         self.mark_ride_clock(tick);
         if is_note_on(message) {
             self.capture_last_note_at = Some(Instant::now());
+            self.capture_tempo_us = Some(self.tempo_us());
         }
         if let Some((controller, value)) = parse_controller(message)
             && let Some(i) = controller.resting_index()

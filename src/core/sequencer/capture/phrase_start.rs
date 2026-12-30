@@ -28,11 +28,22 @@ const CLEAR_SILENCE_TICKS: i32 = time::beats_to_ticks(1.5);
 /// How much must be played after a clear silence for it to open a phrase: a
 /// short lick is one, a last note played to mark the end is not.
 const LICK_MIN_TICKS: i32 = time::beats_to_ticks(1.0);
+/// This many onsets are a lick too, however quick ([`STRUM_MAX_MILLIS`]).
+const LICK_MIN_ONSETS: usize = 3;
+/// Onsets closer together than this, first to last, are one chord strummed or
+/// rolled, not a lick: a closing chord's notes rarely land on one tick.
+const STRUM_MAX_MILLIS: f64 = 150.0;
 /// How much must be played after a pause that only stands out, for it to
 /// open a phrase rather than sit inside one. In milliseconds, not beats:
 /// while stopped the tempo is what the last clip left behind, and says
 /// nothing about how fast this take was played.
 const PHRASE_MIN_MILLIS: f64 = 2000.0;
+/// The same after a plain pause, one [`PLAIN_PAUSE_FACTOR`] times as long as
+/// a pause that only stands out: enough for a bar of eighths at up to about
+/// 130 BPM.
+const PLAIN_PHRASE_MIN_MILLIS: f64 = 1600.0;
+/// See [`PLAIN_PHRASE_MIN_MILLIS`]: five times the take's usual gap.
+const PLAIN_PAUSE_FACTOR: i32 = 2;
 /// The shortest silence that can stand out, or a breath in a nearly legato
 /// line would count.
 const PAUSE_MIN_TICKS: i32 = time::beats_to_ticks(0.25);
@@ -45,7 +56,7 @@ impl Sequencer {
     /// trimmed to the buffer) starts: after the latest pause that opens a
     /// phrase, or with no such pause at the first note of the analysis
     /// window. 0 for a capture without a note. `tempo_us` is the tempo the
-    /// take was stamped at. The one place the stopped `/` picks the start,
+    /// take was stamped at (`Sequencer::take_tempo_us`). The one place the stopped `/` picks the start,
     /// and what the capture fixtures record.
     pub(in crate::core::sequencer) fn detected_phrase_start(
         capture: &Clip,
@@ -62,23 +73,42 @@ impl Sequencer {
 
     /// The onset after the latest pause in `notes` that opens a phrase. A
     /// pause that stands out needs [`PHRASE_MIN_MILLIS`] played after it, up
-    /// to the last onset; a clear silence only [`LICK_MIN_TICKS`]. A last note
-    /// played to mark the end has nothing after it, and never opens a phrase.
+    /// to the last onset, and a plain one [`PLAIN_PHRASE_MIN_MILLIS`]; a clear
+    /// silence only a lick ([`is_lick`](Self::is_lick)). A last note played to
+    /// mark the end has nothing after it, and never opens a phrase.
     fn start_after_latest_pause(notes: &[Event], tempo_us: i32) -> Option<i32> {
-        let last_on = notes.last()?.tick();
         let prominent_silence = Self::prominent_silence_ticks(Self::median_silence_ticks(notes)?);
 
-        notes
-            .windows(2)
+        (1..notes.len())
             .rev()
-            .find(|pair| {
-                let silence = Self::silence_ticks_between(&pair[0], &pair[1]);
-                let played_after = last_on - pair[1].tick();
-                (silence >= prominent_silence
-                    && time::ticks_to_millis_f64(tempo_us, played_after) >= PHRASE_MIN_MILLIS)
-                    || (silence >= CLEAR_SILENCE_TICKS && played_after >= LICK_MIN_TICKS)
+            .find(|&idx| {
+                let silence = Self::silence_ticks_between(&notes[idx - 1], &notes[idx]);
+                let after = &notes[idx..];
+                let millis = time::ticks_to_millis_f64(tempo_us, Self::onset_span_ticks(after));
+                (silence >= prominent_silence && millis >= PHRASE_MIN_MILLIS)
+                    || (silence >= prominent_silence * PLAIN_PAUSE_FACTOR
+                        && millis >= PLAIN_PHRASE_MIN_MILLIS)
+                    || (silence >= CLEAR_SILENCE_TICKS && Self::is_lick(after, tempo_us))
             })
-            .map(|pair| pair[1].tick())
+            .map(|idx| notes[idx].tick())
+    }
+
+    /// Whether `notes`, all that was played after a clear silence, are enough
+    /// to be a phrase of their own: [`LICK_MIN_TICKS`] long, or
+    /// [`LICK_MIN_ONSETS`] that aren't one strummed chord.
+    fn is_lick(notes: &[Event], tempo_us: i32) -> bool {
+        let span = Self::onset_span_ticks(notes);
+        span >= LICK_MIN_TICKS
+            || (notes.len() >= LICK_MIN_ONSETS
+                && time::ticks_to_millis_f64(tempo_us, span) > STRUM_MAX_MILLIS)
+    }
+
+    /// From the first onset of `notes` to the last; 0 for none.
+    fn onset_span_ticks(notes: &[Event]) -> i32 {
+        match notes {
+            [first, .., last] => last.tick() - first.tick(),
+            _ => 0,
+        }
     }
 
     /// Where a take with no pause to start after opens: at the window's first
@@ -350,6 +380,42 @@ mod tests {
         let before = line(0, 14, 240, 60);
         let lick = line(14 * 240 + CLEAR_SILENCE_TICKS, 6, 240, 60);
         assert_eq!(start_of(&[&before, &lick]), lick[0].0);
+    }
+
+    /// Regression (code review 2026-12-30): three or four quick notes after a
+    /// clear silence span under a beat, and were framed with the playing
+    /// before it.
+    #[test]
+    fn a_quick_lick_after_a_clear_silence_stands_alone() {
+        let before = line(0, 16, 240, 60);
+        for count in [3, 4] {
+            let lick = line(16 * 240 + BEAT * 2, count, 240, 60);
+            assert!(lick[count as usize - 1].0 - lick[0].0 < LICK_MIN_TICKS);
+            assert_eq!(start_of(&[&before, &lick]), lick[0].0, "{count} notes");
+        }
+    }
+
+    /// A closing chord strummed or rolled has as many onsets as a lick, but
+    /// is one last note played to mark the end.
+    #[test]
+    fn a_strummed_last_chord_is_no_lick() {
+        let phrase = line(0, 14, 240, 60);
+        let at = 14 * 240 + BAR;
+        let chord: Vec<(i32, i32)> = (0..4).map(|i| (at + i * 40, at + BEAT)).collect();
+        assert_eq!(start_of(&[&phrase, &chord]), 0);
+    }
+
+    /// Regression (code review 2026-12-30): a bar of eighths after a one-beat
+    /// rest is under two seconds from about 105 BPM, and was framed with the
+    /// playing before the rest.
+    #[test]
+    fn a_quick_bar_after_a_plain_pause_opens_the_phrase() {
+        let before = line(0, 16, 480, 60);
+        let phrase = line(16 * 480 + BEAT - 60, 8, 480, 60);
+        for bpm in [90, 110, 120, 130] {
+            let start = start_at_tempo(&[&before, &phrase], time::bpm_to_tempo_us(bpm));
+            assert_eq!(start, phrase[0].0, "{bpm} BPM");
+        }
     }
 
     /// A last note played to mark the end, or two quick ones, never open

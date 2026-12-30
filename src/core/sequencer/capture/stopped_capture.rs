@@ -88,8 +88,9 @@ impl Sequencer {
         }
 
         let meter = self.meter();
-        let detected_start = Self::detected_phrase_start(&capture, meter, self.tempo_us());
-        CaptureFixture::from_capture(&capture, self.tempo_us(), meter, detected_start)
+        let tempo_us = self.take_tempo_us();
+        let detected_start = Self::detected_phrase_start(&capture, meter, tempo_us);
+        CaptureFixture::from_capture(&capture, tempo_us, meter, detected_start)
             .write_if_requested();
     }
 
@@ -124,7 +125,15 @@ impl Sequencer {
     /// (a [`capture_source`](Self::capture_source)), read from its
     /// [`phrase_source`](Self::phrase_source) alone.
     pub(in crate::core::sequencer) fn detect_phrase(&self, capture: &Clip) -> i32 {
-        Self::detected_phrase_start(&self.phrase_source(capture), self.meter(), self.tempo_us())
+        let source = self.phrase_source(capture);
+        Self::detected_phrase_start(&source, self.meter(), self.take_tempo_us())
+    }
+
+    /// The tempo the take in the capture buffer was stamped at, by its latest
+    /// note-on: the live tempo may have changed since, with the cursor moved to
+    /// another tempo section or the BPM set. The live one with no note played.
+    fn take_tempo_us(&self) -> i32 {
+        self.capture_tempo_us.unwrap_or_else(|| self.tempo_us())
     }
 
     /// The swing of `clip`'s [`phrase_source`](Self::phrase_source): what was
@@ -1148,6 +1157,38 @@ mod tests {
 
         record.undo(&mut seq);
         assert_eq!(sections(&seq), [(bar * 8, config::TEMPO_US_DEFAULT)]);
+    }
+
+    /// Regression (code review 2026-12-30): the take is timed at the tempo it
+    /// was played at, so moving the cursor to a faster section before `/`
+    /// doesn't make its last phrase too short to be one.
+    #[test]
+    fn a_take_is_timed_at_the_tempo_it_was_played_at() {
+        let bar = Meter::FOUR_FOUR.bar_ticks();
+        let mut seq = make_seq();
+        set_sections(&mut seq, &[(bar * 8, time::bpm_to_tempo_us(140))]);
+        let played_at = seq.tempo_us();
+
+        // Sixteenths, a pause that stands out, then 14 more: 2.2 s at 90 BPM.
+        let phrase_start = 16 * 240 + 400;
+        for i in 0..30 {
+            let tick = if i < 16 {
+                i * 240
+            } else {
+                phrase_start + (i - 16) * 240
+            };
+            seq.handle_midi_input(&[0x90, 60, 100], tick);
+            seq.handle_midi_input(&[0x80, 60, 0], tick + 180);
+        }
+        assert_eq!(seq.detect_phrase(&seq.capture_source()), phrase_start);
+
+        seq.set_cursor_tick(bar * 8);
+        seq.publish_tempo();
+        assert_ne!(seq.tempo_us(), played_at, "the faster section is live");
+        assert_eq!(seq.detect_phrase(&seq.capture_source()), phrase_start);
+
+        seq.reset_capture();
+        assert_eq!(seq.take_tempo_us(), seq.tempo_us(), "gone with the buffer");
     }
 
     /// A stopped take into a section that already has a clip is rounded to

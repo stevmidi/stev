@@ -159,6 +159,10 @@ pub(crate) struct Sequencer {
     /// When the latest note-on reached the capture buffer, for the agent's
     /// `get_capture`; cleared with the buffer.
     pub(super) capture_last_note_at: Option<Instant>,
+    /// The live tempo when the latest note-on reached the capture buffer, µs
+    /// per quarter note: what the stopped `/` times the take by
+    /// (`take_tempo_us`); cleared with the buffer.
+    pub(super) capture_tempo_us: Option<i32>,
     /// The open take session, if any (`take_framing.rs`): while it is open
     /// the lead clip the clip view shows is the take.
     pub(super) take_framing: Option<TakeFraming>,
@@ -286,6 +290,7 @@ impl Sequencer {
             live_resting: [None; Controller::RESTING.len()],
             capture_clock_offset: None,
             capture_last_note_at: None,
+            capture_tempo_us: None,
             take_framing: None,
             fingerprint_cache: FingerprintCache::default(),
             shown_automation: RefCell::default(),
@@ -493,6 +498,7 @@ impl Sequencer {
         self.capture_held_start = None;
         self.capture_clock_offset = None;
         self.capture_last_note_at = None;
+        self.capture_tempo_us = None;
         let tracks = &self.tracks;
         self.ride.retain_held(|track_id, param| {
             tracks.iter().any(|track| {
@@ -511,8 +517,8 @@ impl Sequencer {
     // --- Project accessors ---
     /// The live tempo in µs per quarter note: the section at the cursor while
     /// stopped, under the playhead while running
-    /// ([`publish_tempo`](Self::publish_tempo)). What a take played while
-    /// stopped is stamped at.
+    /// ([`publish_tempo`](Self::publish_tempo)). What a note played now is
+    /// stamped at; a take already played keeps its own (`capture_tempo_us`).
     pub(crate) fn tempo_us(&self) -> i32 {
         self.tempo.load(Ordering::Relaxed)
     }
