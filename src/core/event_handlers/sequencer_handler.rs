@@ -2355,11 +2355,11 @@ mod tests {
         assert_eq!(h.sequencer.selected_clip_id(), None);
     }
 
-    /// With nothing hidden but the clip's bars off the arranger's, the crop
-    /// moves them and says that instead; a note sounding meanwhile rings on
+    /// With nothing hidden but the window off the clip's bar lines, the crop
+    /// moves it to bar 1 and says that instead; a note sounding meanwhile rings on
     /// to its end, undo included.
     #[test]
-    fn a_crop_lines_up_a_playing_clip_without_a_break() {
+    fn a_crop_moves_a_playing_clip_to_bar_1_without_a_break() {
         let (mut h, _) = harness_mid_note();
         let clip_id = h.sequencer.selected_clip_id().unwrap();
         let note_end = {
@@ -2374,7 +2374,7 @@ mod tests {
         statuses(&h);
 
         run_command(&mut h, &mut record, SequencerCommand::CropClip);
-        assert_eq!(statuses(&h), ["Lined the clip's bars up with the arranger"]);
+        assert_eq!(statuses(&h), ["Moved the clip's start to bar 1"]);
         assert_eq!(note_ons(&h, clip_id)[0].0, before[0].0 - 500);
         run_command(&mut h, &mut record, SequencerCommand::Undo);
         assert_eq!(note_ons(&h, clip_id), before);

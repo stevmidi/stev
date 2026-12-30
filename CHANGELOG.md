@@ -25,6 +25,10 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ### Changed
 
+- `⌘J` always starts a clip at bar 1 in the clip view, wherever the clip sits in
+  the arranger. In 0.25.1 it lined the clip's bars up with the arranger's, so a
+  clip moved off a bar line got an empty stretch in front of it. The clip's
+  grid is now its own again. Press `⌘J` on such a clip to remove the gap.
 - The clip view ends where the clip does. It used to go on for an empty bar,
   which took half the view of a one-bar clip. Now a clip opens across the whole
   width, and scrolling or zooming out shows only the clip and any notes kept

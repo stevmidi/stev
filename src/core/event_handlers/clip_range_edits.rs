@@ -363,8 +363,8 @@ impl EventHandlers {
         }
     }
 
-    /// Crops a clip, given with its track, to its window, its bar lines moved
-    /// to the arranger's. The footer says so, or that nothing changed: the
+    /// Crops a clip, given with its track, to its window, which then
+    /// starts at bar 1 of the clip's grid. The footer says so, or that nothing changed: the
     /// arranger doesn't show what a window hides.
     fn crop_clip_workflow(
         &self,
@@ -377,7 +377,7 @@ impl EventHandlers {
         let recorded = self.record_edit(sequencer, undo_record, edit);
         let message = match (recorded, drops_hidden) {
             (true, true) => "Cropped the clip to its window",
-            (true, false) => "Lined the clip's bars up with the arranger",
+            (true, false) => "Moved the clip's start to bar 1",
             (false, _) => "Nothing outside the clip's window to crop",
         };
         self.send_status_ui_event(message.to_owned());

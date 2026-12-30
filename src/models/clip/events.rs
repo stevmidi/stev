@@ -175,7 +175,7 @@ impl Clip {
 
     /// Shifts the event space (see [`shift_event_space`](Self::shift_event_space))
     /// so the window starts on the next bar line of `meter` at or after where
-    /// it starts now — the grid a crop's rebase to 0 used to give quantize, swing and
+    /// it starts now — the grid a crop's rebase to 0 gives quantize, swing and
     /// the clip view, kept without dropping what lies outside the window.
     /// Rounding up keeps every tick `>= 0`. Returns the shift as a retime.
     pub(crate) fn align_window_start_to_bar(&mut self, meter: Meter) -> EventSpaceRetime {
@@ -188,13 +188,16 @@ impl Clip {
         }
     }
 
+    /// Whether the window starts on a bar line of `meter` in event space, the
+    /// clip's own grid.
+    pub(crate) fn starts_on_bar_line(&self, meter: Meter) -> bool {
+        self.region.start() % meter.bar_ticks() == 0
+    }
+
     /// Whether the window is a whole number of bars of `meter` from a bar line
-    /// in event space, or from where the arranger's bar lines put it
-    /// ([`is_lined_up`](Self::is_lined_up), as a crop leaves a pickup): nothing left for Enter's tempo fit to do.
+    /// in event space: nothing left for Enter's tempo fit to do.
     pub(crate) fn is_whole_bars(&self, meter: Meter) -> bool {
-        let bar = meter.bar_ticks();
-        self.region_length() % bar == 0
-            && (self.region.start() % bar == 0 || self.is_lined_up(meter))
+        self.region_length() % meter.bar_ticks() == 0 && self.starts_on_bar_line(meter)
     }
 
     /// Discards events before `cutoff_tick` **without** rebasing the survivors —
@@ -492,10 +495,10 @@ mod tests {
         assert!(!whole(bar, bar * 3 + 100), "the length");
         assert!(!whole(100, bar + 100), "the start");
 
-        // A pickup on beat 2, as a crop leaves it: nothing for Enter to fit.
-        let mut pickup = clip_with_region(960, bar + 960);
-        pickup.set_start_tick(bar + 960);
-        assert!(pickup.is_whole_bars(Meter::FOUR_FOUR));
+        // Where the clip sits in the arrangement doesn't count.
+        let mut off_bar = clip_with_region(0, bar);
+        off_bar.set_start_tick(bar + 960);
+        assert!(off_bar.is_whole_bars(Meter::FOUR_FOUR));
     }
 
     #[test]

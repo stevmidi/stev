@@ -29,13 +29,13 @@ impl PasteClipsEdit {
     /// on the marquee's end, outside the clip); with none there, the lead
     /// stays — it is on the selected track, which nothing carved.
     ///
-    /// The merged window starts as far into a bar as the marquee does
-    /// ([`Clip::lined_up_start`]), so its bar lines are the arranger's.
+    /// The merged window starts at bar 1 of the clip's own grid, wherever the
+    /// marquee starts.
     ///
     /// Tracks with no clip in the range are left alone, and so is a track
     /// whose merge would change nothing: one clip spanning exactly the
-    /// range, with no hidden material (`MergedClip::lossless`) and its bars
-    /// already lined up. `None` if
+    /// range, with no hidden material (`MergedClip::lossless`) and its window
+    /// already on a bar line. `None` if
     /// the tick range is empty/backwards, overlaps no clip on the marqueed
     /// tracks, or the merge would change nothing on every one of them.
     pub(crate) fn merging(sequencer: &Sequencer, rect: TimeSelectionRect) -> Option<Self> {
@@ -45,8 +45,6 @@ impl PasteClipsEdit {
             rect.end,
         )?;
         let meter = sequencer.meter();
-        let window_start = Clip::lined_up_start(rect.start, meter);
-        let window = (window_start, window_start + rect.end - rect.start);
 
         let mut targets = Vec::new();
         for track_idx in rect.track_start..=rect.track_end {
@@ -59,7 +57,7 @@ impl PasteClipsEdit {
             if pieces.is_empty() {
                 continue;
             }
-            let merged = Clip::merged(&pieces, window);
+            let merged = Clip::merged(&pieces, rect.end - rect.start);
             let on_track = TimeSelectionRect {
                 track_start: track_idx,
                 track_end: track_idx,
@@ -69,7 +67,7 @@ impl PasteClipsEdit {
                 && sequencer
                     .only_clip_spanning(on_track)
                     .and_then(|(_, clip_id)| sequencer.clip_on(track_idx, clip_id))
-                    .is_some_and(|clip| clip.is_lined_up(meter));
+                    .is_some_and(|clip| clip.starts_on_bar_line(meter));
             if unchanged {
                 continue;
             }
@@ -243,10 +241,10 @@ mod tests {
         assert!(PasteClipsEdit::merging(&sequencer, rect(3840, 4320, 0, 0)).is_none());
     }
 
-    /// A marquee starting mid-bar gives a clip starting as far into bar 1, so
-    /// its bar lines are the arranger's and it sounds where it did.
+    /// A marquee starting mid-bar still gives a clip starting at bar 1 of its
+    /// own grid, sounding where it did.
     #[test]
-    fn a_merge_from_mid_bar_keeps_the_arrangers_bar_lines() {
+    fn a_merge_from_mid_bar_starts_at_bar_1() {
         let mut sequencer = test_sequencer();
         sequencer.tracks_mut()[0].add_clip(&clip_with_note(6720, 480, (0, 240), 60));
         sequencer.tracks_mut()[0].add_clip(&clip_with_note(7680, 480, (0, 240), 62));
@@ -256,11 +254,8 @@ mod tests {
         edit.edit(&mut sequencer);
 
         let merged = &sequencer.tracks()[0].clips()[0];
-        assert_eq!(
-            (merged.region().start(), merged.region().end()),
-            (2880, 4320)
-        );
-        assert_eq!(merged.cursor_tick(), 2880);
+        assert_eq!((merged.region().start(), merged.region().end()), (0, 1440));
+        assert_eq!(merged.cursor_tick(), 0);
         assert_eq!(note_starts(&sequencer, 0), before);
     }
 

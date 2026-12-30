@@ -823,8 +823,8 @@ impl CropClipEdit {
         })
     }
 
-    /// Whether the crop drops anything, rather than only moving the clip to
-    /// the arranger's bar lines.
+    /// Whether the crop drops anything, rather than only moving its
+    /// window to bar 1.
     pub(crate) fn drops_hidden(&self) -> bool {
         self.drops_hidden
     }
