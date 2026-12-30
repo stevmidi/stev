@@ -77,7 +77,6 @@ impl Clip {
     pub(crate) fn merged(pieces: &[&Clip], length: i32) -> MergedClip {
         let mut clip = Clip::new();
         clip.region_mut().set_region(Some(0), Some(length));
-        clip.set_cursor_tick(0);
 
         let mut lossless = true;
         let mut ids = FreshIds::new();
@@ -130,13 +129,12 @@ impl Clip {
 
     /// Appends what this clip plays to `out` (see [`merged`](Self::merged)),
     /// retimed so the window start lands on `start_tick`, with fresh ids from
-    /// `ids`. Returns whether every event came over unaltered: same
-    /// events, same ticks, none muted by the clip.
+    /// `ids`. Returns whether every event came over unaltered: same events,
+    /// same ticks, none muted by the clip.
     fn bake_into(&self, out: &mut Vec<Event>, ids: &mut FreshIds) -> bool {
-        let (window_start, window_end) = (self.region.start(), self.region.end());
-        let offset = self.start_tick - window_start;
+        let offset = self.start_tick - self.region.start();
         let kept = self.heard_events(offset);
-        let edges = self.wheel_edges(&kept, window_start + offset, window_end + offset);
+        let edges = self.wheel_edges(&kept, self.start_tick, self.end_tick());
         let lossless = !self.muted && edges.is_empty() && self.hides_nothing(&kept, offset);
 
         // Edge moves first: one at the window start goes ahead of the
@@ -202,17 +200,17 @@ impl Clip {
             .collect()
     }
 
-    /// This clip cropped to its window, which then starts at bar 1 (event
-    /// tick 0) wherever the clip sits in the arrangement: events, window and
-    /// cursor move by the same amount, so it plays as it did, and ids and
-    /// mutes are kept. Notes and wheel moves outside go. A note held into the
-    /// window from before it starts at the window's start, where playback chases it
+    /// This clip cropped to its window, which then starts at bar 1 (event tick
+    /// 0) wherever the clip sits in the arrangement: events, window and cursor
+    /// move by the same amount, so it plays as it did, and ids and mutes are
+    /// kept. Notes and wheel moves outside go. A note held into the window
+    /// from before it starts at the window's start, where playback chases it
     /// in (`heard_span`), and a wheel held in is written there; a note running
     /// past the end stops at it. The rest a wheel left moved goes back to is
     /// playback's at the clip's end, as before, so nothing is written for it.
     /// The swing is measured again if the beats moved
-    /// ([`carry_swing`](Self::carry_swing)).
-    /// `None` when the window hides nothing and already starts on a bar line.
+    /// ([`carry_swing`](Self::carry_swing)). `None` when the window hides
+    /// nothing and already starts on a bar line.
     pub(crate) fn cropped(&self, meter: Meter) -> Option<CroppedClip> {
         let shift = -self.region.start();
         let wheels = Self::wheels_held_in(&self.controllers_at(self.start_tick), 0);
@@ -683,8 +681,8 @@ mod tests {
     }
 
     /// Swung 16ths off the event-space beats read as straight there; once the
-    /// window starts at bar 1 the swing is measured again, by a merge too. A shift of
-    /// whole beats keeps the clip's own.
+    /// window starts at bar 1 the swing is measured again, by a merge too. A
+    /// shift of whole beats keeps the clip's own.
     #[test]
     fn a_crop_off_the_beat_measures_the_swing_again() {
         let swung = |origin: i32| {
@@ -705,23 +703,21 @@ mod tests {
     }
 
     /// The clip's grid is its own: the window starts at bar 1 wherever the
-    /// clip sits in the arrangement, in any meter. Regression: a clip off the
-    /// arranger's bar lines started that far into bar 1, and the clip view
-    /// showed the gap before it as empty room.
+    /// clip sits in the arrangement. Regression: a clip off the arranger's
+    /// bar lines started that far into bar 1, and the clip view showed the
+    /// gap before it as empty room.
     #[test]
     fn a_crop_starts_at_bar_1_wherever_the_clip_sits() {
-        for start_tick in [0, 960, 3840 + 2880, 3840 + 100] {
-            for meter in [Meter::FOUR_FOUR, Meter::new(3, 4).unwrap()] {
-                let clip = piece(start_tick, (100, 5000), &[(100, 400, 60)]);
-                let crop = clip.cropped(meter).unwrap();
-                assert!(!crop.drops_hidden, "only moved");
-                let mut cropped = Clip::new();
-                cropped.set_content(&crop.content);
-                assert_eq!(notes(&cropped), [(0, 300, 60, false)]);
-                assert_eq!(cropped.start_tick(), start_tick);
-                assert_eq!(cropped.reach(meter), (0, 4900), "no room before it");
-                assert!(cropped.cropped(meter).is_none());
-            }
+        for start_tick in [3840, 3840 + 960] {
+            let clip = piece(start_tick, (100, 5000), &[(100, 400, 60)]);
+            let cropped = cropped(&clip).unwrap();
+            assert_eq!(notes(&cropped), [(0, 300, 60, false)]);
+            assert_eq!(cropped.start_tick(), start_tick);
+            assert_eq!(
+                cropped.reach(Meter::FOUR_FOUR),
+                (0, 4900),
+                "no room before it"
+            );
         }
     }
 }

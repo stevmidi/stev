@@ -2356,8 +2356,8 @@ mod tests {
     }
 
     /// With nothing hidden but the window off the clip's bar lines, the crop
-    /// moves it to bar 1 and says that instead; a note sounding meanwhile rings on
-    /// to its end, undo included.
+    /// moves it to bar 1 and says that instead; a note sounding meanwhile
+    /// rings on to its end, undo included.
     #[test]
     fn a_crop_moves_a_playing_clip_to_bar_1_without_a_break() {
         let (mut h, _) = harness_mid_note();

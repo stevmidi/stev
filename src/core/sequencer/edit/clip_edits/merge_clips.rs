@@ -33,11 +33,11 @@ impl PasteClipsEdit {
     /// marquee starts.
     ///
     /// Tracks with no clip in the range are left alone, and so is a track
-    /// whose merge would change nothing: one clip spanning exactly the
-    /// range, with no hidden material (`MergedClip::lossless`) and its window
-    /// already on a bar line. `None` if
-    /// the tick range is empty/backwards, overlaps no clip on the marqueed
-    /// tracks, or the merge would change nothing on every one of them.
+    /// whose merge would change nothing: one clip spanning exactly the range,
+    /// with no hidden material (`MergedClip::lossless`) and its window already
+    /// on a bar line. `None` if the tick range is empty/backwards, overlaps no
+    /// clip on the marqueed tracks, or the merge would change nothing on every
+    /// one of them.
     pub(crate) fn merging(sequencer: &Sequencer, rect: TimeSelectionRect) -> Option<Self> {
         let clipboard = sequencer.copy_range_to_clipboard(
             (rect.track_start, rect.track_end),

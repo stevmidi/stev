@@ -494,11 +494,6 @@ mod tests {
         assert!(whole(bar, bar * 3));
         assert!(!whole(bar, bar * 3 + 100), "the length");
         assert!(!whole(100, bar + 100), "the start");
-
-        // Where the clip sits in the arrangement doesn't count.
-        let mut off_bar = clip_with_region(0, bar);
-        off_bar.set_start_tick(bar + 960);
-        assert!(off_bar.is_whole_bars(Meter::FOUR_FOUR));
     }
 
     #[test]

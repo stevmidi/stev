@@ -363,9 +363,9 @@ impl EventHandlers {
         }
     }
 
-    /// Crops a clip, given with its track, to its window, which then
-    /// starts at bar 1 of the clip's grid. The footer says so, or that nothing changed: the
-    /// arranger doesn't show what a window hides.
+    /// Crops a clip, given with its track, to its window, which then starts at
+    /// bar 1 of the clip's grid. The footer says so, or that nothing changed:
+    /// the arranger doesn't show what a window hides.
     fn crop_clip_workflow(
         &self,
         sequencer: &mut Sequencer,

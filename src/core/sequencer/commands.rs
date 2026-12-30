@@ -327,7 +327,8 @@ pub(crate) enum SequencerCommand {
     },
     /// Crop the lead clip to its window (`CropClipEdit`, undoable), nothing
     /// recorded when the window hides nothing and starts on a bar line of the
-    /// clip's own grid. Bound to `⌘J` in `Clip`; the Arranger's `⌘J` is [`MergeClips`](Self::MergeClips).
+    /// clip's own grid. Bound to `⌘J` in `Clip`; the Arranger's `⌘J` is
+    /// [`MergeClips`](Self::MergeClips).
     CropClip,
     /// `Delete` in a wheel's lane: clears `controller` over the event-tick
     /// span `start..end` of the lead clip, back to rest
