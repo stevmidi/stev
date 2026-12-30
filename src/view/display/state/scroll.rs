@@ -42,7 +42,8 @@ impl Display {
         edge_reach(edge, self.meter(), window, self.lead_clip_room(), reach)
     }
 
-    /// The clip view's home framing: the span frozen when the clip was opened
+    /// The clip view's home framing: the span frozen when the clip was
+    /// opened, last cropped or zoomed
     /// (`RenderState::clip_home_span`), or before that what it would be now.
     pub(in crate::view::display) fn clip_home_span(&self) -> (i32, i32) {
         self.render.clip_home_span.unwrap_or_else(|| {
