@@ -17,7 +17,7 @@ use crate::models::clip::EventSpaceRetime;
 use crate::view::display::kept_clip_views::KeptClipView;
 use crate::view::display::render_state::Framing;
 
-use super::scroll::clip_scroll_range;
+use super::scroll::{clip_scroll_range, range_holding_view};
 use super::*;
 
 impl Display {
@@ -240,25 +240,29 @@ impl Display {
             self.clip_whole_px_per_beat(),
             home_px_per_beat,
         );
-        if new_state == self.render.clip_px_per_beat {
-            return;
-        }
         let new_px_per_beat = new_state.unwrap_or(home_px_per_beat);
         let old_ppt = px_per_beat_to_ppt(old_px_per_beat);
         let new_ppt = px_per_beat_to_ppt(new_px_per_beat);
-        let anchor_tick = self.zoom_anchor(pointer_x, self.render.clip_scroll_x, old_ppt);
+        let old_scroll_x = self.render.clip_scroll_x;
+        let anchor_tick = self.zoom_anchor(pointer_x, old_scroll_x, old_ppt);
+        let scroll_x = zoomed_clip_scroll_x(
+            old_scroll_x,
+            anchor_tick,
+            (old_ppt, new_ppt),
+            self.content_w(),
+            self.clip_content_bounds(self.region_bounds_snapshot(), new_ppt),
+            new_px_per_beat <= home_px_per_beat,
+        );
+        // At a zoom limit, with the clip in view already.
+        if new_state == self.render.clip_px_per_beat && scroll_x == old_scroll_x {
+            return;
+        }
 
         self.render.clip_px_per_beat = new_state;
         // As in the arranger: `X` undoes the last `Z`, and a manual zoom
         // leaves no `Z` to undo.
         self.render.clip_zoom_history.clear();
-        let (min_scroll_x, max_scroll_x) =
-            self.clip_scroll_bounds(self.region_bounds_snapshot(), new_ppt);
-        self.set_clip_scroll(
-            zoomed_scroll_x(self.render.clip_scroll_x, anchor_tick, old_ppt, new_ppt)
-                .clamp(min_scroll_x, max_scroll_x),
-            new_ppt,
-        );
+        self.set_clip_scroll(scroll_x, new_ppt);
     }
 
     /// The arranger view for a new or loaded project: scrolled to bar 1, the
@@ -407,15 +411,22 @@ impl Display {
         }
     }
 
+    /// Sets the clip view's scale, home when it is the home scale, with no
+    /// floor. Returns it in pixels per tick, for the scroll that goes with it
+    /// (`set_clip_scroll`).
+    fn set_clip_zoom(&mut self, px_per_beat: f32) -> f32 {
+        let home = self.clip_home_px_per_beat();
+        self.render.clip_px_per_beat = clip_zoom_state(px_per_beat, 0.0, home);
+        px_per_beat_to_ppt(self.clip_px_per_beat())
+    }
+
     /// Shows `framing` in the clip view, re-judged against the clip as it is
     /// now (`clip_zoom_state`): home when its scale is the home scale; else
     /// that scale, floored at all the clip holds. The scroll is
     /// clamped to `clip_scroll_bounds` either way. Leaves the history alone.
     fn apply_clip_framing(&mut self, framing: Framing) {
-        let home = self.clip_home_px_per_beat();
         let whole = self.clip_whole_px_per_beat();
-        self.render.clip_px_per_beat = clip_zoom_state(framing.px_per_beat, whole, home);
-        let ppt = px_per_beat_to_ppt(self.clip_px_per_beat());
+        let ppt = self.set_clip_zoom(framing.px_per_beat.max(whole));
         let (min_scroll_x, max_scroll_x) =
             self.clip_scroll_bounds(self.region_bounds_snapshot(), ppt);
         self.set_clip_scroll(framing.scroll_x.clamp(min_scroll_x, max_scroll_x), ppt);
@@ -447,9 +458,7 @@ impl Display {
                 .map(|framing| retimed_framing(framing, retime));
             // Not `apply_clip_framing`: its limits are for a framing asked
             // for, and this is the view on screen, any empty room included.
-            let home = d.clip_home_px_per_beat();
-            d.render.clip_px_per_beat = clip_zoom_state(framing.px_per_beat, 0.0, home);
-            let ppt = px_per_beat_to_ppt(d.clip_px_per_beat());
+            let ppt = d.set_clip_zoom(framing.px_per_beat);
             d.set_clip_scroll(framing.scroll_x, ppt);
         });
     }
@@ -665,13 +674,20 @@ pub(super) fn clip_zoom_state(px_per_beat: f32, whole: f32, home: f32) -> Option
 /// all the clip holds across the width, at most `home`), and back home
 /// (`None`) on landing on the `home` scale or stepping across it either way —
 /// so the framing a clip opened on is always a stop between the notes and
-/// the whole take.
+/// the whole take. A scale already below `whole` (notes deleted, or the clip
+/// made shorter, while zoomed out) stays on a zoom out, never pushed *up*, as
+/// in `zoomed_px_per_beat`.
 fn zoomed_clip_state(px_per_beat: f32, factor: f32, whole: f32, home: f32) -> Option<f32> {
     let zoomed = zoomed_px_per_beat(px_per_beat, factor, whole);
     if (px_per_beat - home) * (zoomed - home) < 0.0 {
         return None;
     }
-    clip_zoom_state(zoomed, whole, home)
+    let floor = if factor < 1.0 {
+        whole.min(px_per_beat)
+    } else {
+        whole
+    };
+    clip_zoom_state(zoomed, floor, home)
 }
 
 /// `framing` after `retime`: the scale divided by the retime's, so each tick's
@@ -689,7 +705,30 @@ fn retimed_framing(framing: Framing, retime: EventSpaceRetime) -> Framing {
 /// the scale changes from `old_ppt` to `new_ppt`. Unclamped — the caller
 /// clamps with the *new* scale's bounds.
 pub(super) fn zoomed_scroll_x(scroll_x: f32, anchor_tick: f32, old_ppt: f32, new_ppt: f32) -> f32 {
-    anchor_tick * new_ppt - (anchor_tick * old_ppt - scroll_x)
+    // Grouped so that an unchanged scale gives exactly `scroll_x`.
+    scroll_x + anchor_tick * (new_ppt - old_ppt)
+}
+
+/// The clip view's scroll after a zoom about `anchor_tick` from `old_ppt` to
+/// `new_ppt`, held to `content`, the scroll range over what the clip holds,
+/// and to the view as it was (`range_holding_view`). With `at_home_or_out`
+/// (the new scale is home or further out) to `content` alone: that zoom is
+/// for seeing the clip, and a view held in empty room could keep the clip
+/// off screen with no zooming out left.
+fn zoomed_clip_scroll_x(
+    scroll_x: f32,
+    anchor_tick: f32,
+    (old_ppt, new_ppt): (f32, f32),
+    content_w: f32,
+    content: (f32, f32),
+    at_home_or_out: bool,
+) -> f32 {
+    let (min, max) = if at_home_or_out {
+        content
+    } else {
+        range_holding_view(content, scroll_x, old_ppt, new_ppt, content_w)
+    };
+    zoomed_scroll_x(scroll_x, anchor_tick, old_ppt, new_ppt).clamp(min, max)
 }
 
 /// The (fractional) tick a zoom pivots on. `pointer_px` is the pointer's x
@@ -720,7 +759,8 @@ mod tests {
         Framing, centred_scroll_x, clip_fit_framing, clip_scroll_centred_on, clip_zoom_state,
         clip_zoom_to_fit_range, cursor_move_centres, default_arranger_px_per_beat, fit_framing,
         fit_px_per_beat, min_arranger_px_per_beat, retimed_framing, zoom_anchor_tick,
-        zoom_to_fit_range, zoomed_clip_state, zoomed_px_per_beat, zoomed_scroll_x,
+        zoom_to_fit_range, zoomed_clip_scroll_x, zoomed_clip_state, zoomed_px_per_beat,
+        zoomed_scroll_x,
     };
     use crate::core::config::{
         ARRANGER_END_ROOM_BARS, ARRANGER_MIN_PX_PER_BEAT, BARS_IN_VIEWPORT, MAX_PX_PER_BEAT,
@@ -766,6 +806,41 @@ mod tests {
                 (new_px - anchor_px).abs() < 1e-3,
                 "ppt {new_ppt}: {new_px} vs {anchor_px}"
             );
+        }
+    }
+
+    /// Regression (2026-12-30): zoomed in on the room after a clip made
+    /// shorter, zooming all the way out never brought the clip back.
+    #[test]
+    fn zooming_out_to_home_brings_the_clip_back_from_empty_room() {
+        // A 4000-tick clip that was 8000 long, the view on 6000..8000.
+        let content_w = 1000.0;
+        let zoomed = |scroll_x, old_ppt, new_ppt, at_home_or_out| {
+            let anchor_tick = (scroll_x + content_w / 2.0) / old_ppt;
+            let content = clip_scroll_range(0, 4000, new_ppt, content_w);
+            let ppts = (old_ppt, new_ppt);
+            zoomed_clip_scroll_x(
+                scroll_x,
+                anchor_tick,
+                ppts,
+                content_w,
+                content,
+                at_home_or_out,
+            )
+        };
+        // Still zoomed in, the room stays, up to where the view ended.
+        assert_eq!(zoomed(3000.0, 0.5, 0.4, false), 8000.0 * 0.4 - content_w);
+        // Home: the clip across the width.
+        assert_eq!(zoomed(3000.0, 0.5, 0.25, true), 0.0);
+        // At the limit already, a further zoom out brings it back too.
+        assert_eq!(zoomed(1000.0, 0.25, 0.25, true), 0.0);
+    }
+
+    #[test]
+    fn an_unchanged_scale_keeps_the_scroll_exactly() {
+        // `zoom_clip_by` tells a zoom that did nothing by it.
+        for scroll_x in [0.0, 1234.567, 98_765.43] {
+            assert_eq!(zoomed_scroll_x(scroll_x, 7_777.7, 0.123, 0.123), scroll_x);
         }
     }
 
@@ -1081,14 +1156,15 @@ mod tests {
     }
 
     #[test]
-    fn a_zoom_below_home_comes_home_on_any_key_zoom() {
-        // A window widened while zoomed leaves the scale below home
-        // (`sync_clip_scroll` floors at nothing). Zooming in across home
-        // lands on it rather than stepping past; zooming out stays home.
+    fn a_zoom_below_home_comes_home_on_zooming_in_only() {
+        // A window widened while zoomed, or notes deleted while zoomed out,
+        // leaves the scale below home (`sync_clip_scroll` floors at nothing).
+        // Zooming in across home lands on it rather than stepping past.
+        // Regression (2026-12-30): zooming out came home too, zooming in.
         let home = 40.0;
         assert_eq!(zoomed_clip_state(30.0, 2.0, home, home), None);
         assert_eq!(zoomed_clip_state(30.0, 1.25, home, home), None);
-        assert_eq!(zoomed_clip_state(30.0, 0.8, home, home), None);
+        assert_eq!(zoomed_clip_state(30.0, 0.8, home, home), Some(30.0));
     }
 
     #[test]

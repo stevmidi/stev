@@ -80,12 +80,18 @@ impl Display {
         region: (i32, i32),
         ppt: f32,
     ) -> (f32, f32) {
-        let (span_start, span_end) = self.clip_scroll_span(region);
+        let range = self.clip_content_bounds(region, ppt);
         let content_w = self.content_w();
-        let range = clip_scroll_range(span_start, span_end, ppt, content_w);
         self.render.clip_last_ppt.map_or(range, |last_ppt| {
             range_holding_view(range, self.render.clip_scroll_x, last_ppt, ppt, content_w)
         })
+    }
+
+    /// `clip_scroll_bounds` without the view held: where it can scroll over
+    /// what the clip holds alone.
+    pub(super) fn clip_content_bounds(&self, region: (i32, i32), ppt: f32) -> (f32, f32) {
+        let (span_start, span_end) = self.clip_scroll_span(region);
+        clip_scroll_range(span_start, span_end, ppt, self.content_w())
     }
 
     /// Frames a clip just opened or cropped (`frame_clip_afresh`): its
@@ -233,9 +239,7 @@ impl Display {
     /// only keeps the view valid — a zoom back at the home scale becomes home
     /// again (`clip_zoom_state`), and a scale that changed without the user (a
     /// window resize at home) keeps the same tick at the left edge. The scroll
-    /// is not clamped here: only a scroll or zoom of the user's is
-    /// (`clip_scroll_bounds`), so an edit that shortens the clip leaves the
-    /// view, and the empty room in it, where they are (2026-12-30).
+    /// is not clamped here, or an edit could move it (`clip_scroll_bounds`).
     fn sync_clip_scroll(&mut self) {
         self.render.clip_px_per_beat = self.render.clip_px_per_beat.and_then(|px_per_beat| {
             clip_zoom_state(px_per_beat, 0.0, self.clip_home_px_per_beat())
@@ -303,14 +307,8 @@ impl Display {
     /// The arranger's view as (fractional) ticks: its left edge and its
     /// right edge, from the scroll and the scale.
     pub(in crate::view::display) fn arranger_view_ticks(&self) -> (f32, f32) {
-        self.view_ticks_from(self.render.arranger_scroll_x)
-    }
-
-    /// The active pane's view as (fractional) ticks with its scroll at
-    /// `scroll_x`.
-    fn view_ticks_from(&self, scroll_x: f32) -> (f32, f32) {
         let ppt = self.pixels_per_tick();
-        let start = scroll_x / ppt;
+        let start = self.render.arranger_scroll_x / ppt;
         (start, start + self.content_w() / ppt)
     }
 
@@ -459,7 +457,7 @@ fn held_scroll_x(scroll_x: f32, old_ppt: f32, new_ppt: f32, content_w: f32) -> f
 /// `range`, a clip view's scroll range at `new_ppt`, widened to take in the
 /// view at `scroll_x` and `old_ppt`: each edge of the view may stay where it
 /// is, and go no further out.
-fn range_holding_view(
+pub(super) fn range_holding_view(
     (min, max): (f32, f32),
     scroll_x: f32,
     old_ppt: f32,
