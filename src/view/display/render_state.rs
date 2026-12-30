@@ -112,17 +112,6 @@ pub(super) struct RenderState {
     /// outside a clip view.
     /// `220-capture-without-pending-view.md`.
     pub(super) clip_home_span: Option<(i32, i32)>,
-    /// The lead clip's whole reach (window and notes kept outside it)
-    /// taken with the home framing and held as long: what the view can
-    /// always zoom out to and scroll over, whatever an edit removes.
-    pub(super) clip_home_reach: Option<(i32, i32)>,
-    /// How far a note drag's auto-scroll has carried the clip view, in event
-    /// ticks (`archive/720-drag-autoscroll.md` decision 9): a note can go anywhere in
-    /// time, so the scroll range (`clip_scroll_span`) widens to let the view
-    /// follow it, and stays wide after the release, so the view stays where
-    /// the drag left it. `None` until a drag scrolls; dropped with the home
-    /// framing.
-    pub(super) clip_drag_span: Option<(i32, i32)>,
     /// The clip view's vertical home framing: where the lead clip's notes
     /// lay when it was opened or last cropped (`latch_clip_home_notes`), so
     /// no other edit moves the view. `None` outside a clip view.
@@ -199,8 +188,6 @@ impl RenderState {
             arranger_grid: PaneGrid::default(),
             clip_grid: PaneGrid::default(),
             clip_home_span: None,
-            clip_home_reach: None,
-            clip_drag_span: None,
             clip_home_notes: None,
             clip_centre_row: None,
             clip_row_h: None,
@@ -227,8 +214,6 @@ impl RenderState {
             scroll_x: self.clip_scroll_x,
             last_ppt: self.clip_last_ppt,
             home_span: self.clip_home_span,
-            home_reach: self.clip_home_reach,
-            drag_span: self.clip_drag_span,
             home_notes: self.clip_home_notes,
             centre_row: self.clip_centre_row,
             row_h: self.clip_row_h,
@@ -245,8 +230,6 @@ impl RenderState {
             scroll_x,
             last_ppt,
             home_span,
-            home_reach,
-            drag_span,
             home_notes,
             centre_row,
             row_h,
@@ -256,8 +239,6 @@ impl RenderState {
         self.clip_scroll_x = scroll_x;
         self.clip_last_ppt = last_ppt;
         self.clip_home_span = home_span;
-        self.clip_home_reach = home_reach;
-        self.clip_drag_span = drag_span;
         self.clip_home_notes = home_notes;
         self.clip_centre_row = centre_row;
         self.clip_row_h = row_h;
@@ -278,10 +259,6 @@ pub(super) struct ClipFraming {
     last_ppt: Option<f32>,
     /// The home framing.
     home_span: Option<(i32, i32)>,
-    /// What the view can zoom out to.
-    home_reach: Option<(i32, i32)>,
-    /// How far a note drag widened the scroll range.
-    drag_span: Option<(i32, i32)>,
     /// The vertical home framing.
     home_notes: Option<PitchSpan>,
     /// The vertical scroll.

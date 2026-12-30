@@ -51,49 +51,41 @@ impl Display {
         })
     }
 
-    /// Everything the open clip holds with the window `region`: its current
-    /// reach and the one frozen when it was opened
-    /// (`RenderState::clip_home_reach`; the home framing lies within it)
-    /// together. The furthest the view zooms out, so a clip made longer can
-    /// still be seen whole.
+    /// Everything the clip view covers with the window `region`: the clip's
+    /// reach, and the home framing, which an edit since may have left it
+    /// short of. The furthest the view zooms out.
     pub(super) fn clip_whole_span(&self, region: (i32, i32)) -> (i32, i32) {
-        let reach = self.clip_reach_of(region);
-        self.render
-            .clip_home_reach
-            .map_or(reach, |home| span_union(home, reach))
+        span_union(self.clip_home_span(), self.clip_reach_of(region))
     }
 
-    /// Where the clip view can scroll, in event ticks: all the clip holds or
-    /// held when it was opened (`clip_whole_span`) and wherever a note drag's
-    /// auto-scroll has carried the view (`RenderState::clip_drag_span`)
-    /// together, so an edit that shortens the reach can't shrink the range
-    /// under the view and move it. A held end handle adds the bar it can
-    /// make the clip longer by (`window_edge_scroll_span`).
+    /// Where the clip view can scroll, in event ticks: `clip_whole_span`, and
+    /// all a held window band handle can reach, the bar it can make the clip
+    /// longer by included.
     pub(super) fn clip_scroll_span(&self, region: (i32, i32)) -> (i32, i32) {
-        [self.render.clip_drag_span, self.window_edge_scroll_span()]
-            .into_iter()
-            .flatten()
-            .fold(self.clip_whole_span(region), span_union)
-    }
-
-    /// The room a window band drag adds to the scroll range: all its handle
-    /// can reach while it is held, then the window it was released at until
-    /// the sequencer applies it. `None` otherwise, so none of it is left to
-    /// scroll into once the drag is over.
-    fn window_edge_scroll_span(&self) -> Option<(i32, i32)> {
-        let held = self.gesture.window_edge_drag.map(|drag| drag.reach);
-        held.or_else(|| self.gesture.committing_window())
+        let whole = self.clip_whole_span(region);
+        self.gesture
+            .window_edge_drag
+            .map_or(whole, |drag| span_union(whole, drag.reach))
     }
 
     /// The clip view's scroll clamp range at `ppt`, in pixels:
     /// `clip_scroll_span` for the window `region`, via `clip_scroll_range`.
+    ///
+    /// A view already past it stays allowed (`range_holding_view`), as in the
+    /// arranger (`arranger_scroll_limit`): the range stops the user going
+    /// further, and never pulls the view back when an edit makes the clip
+    /// shorter.
     pub(in crate::view::display) fn clip_scroll_bounds(
         &self,
         region: (i32, i32),
         ppt: f32,
     ) -> (f32, f32) {
         let (span_start, span_end) = self.clip_scroll_span(region);
-        clip_scroll_range(span_start, span_end, ppt, self.content_w())
+        let content_w = self.content_w();
+        let range = clip_scroll_range(span_start, span_end, ppt, content_w);
+        self.render.clip_last_ppt.map_or(range, |last_ppt| {
+            range_holding_view(range, self.render.clip_scroll_x, last_ppt, ppt, content_w)
+        })
     }
 
     /// Frames a clip just opened or cropped (`frame_clip_afresh`): its
@@ -108,7 +100,6 @@ impl Display {
         let reach = self.clip_reach_of(window);
         let span = opening_span(self.meter(), window, reach);
         self.render.clip_home_span = Some(span);
-        self.render.clip_home_reach = Some(reach);
         let ppt = px_per_beat_to_ppt(self.clip_px_per_beat());
         self.set_clip_scroll(span.0 as f32 * ppt, ppt);
     }
@@ -220,7 +211,7 @@ impl Display {
     }
 
     /// Pans the clip view by a trackpad/wheel delta, within
-    /// `clip_scroll_span`. Does nothing visible while the whole span is on
+    /// `clip_scroll_bounds`. Does nothing visible while the whole span is on
     /// screen — the range is a single offset then — and nothing outside the
     /// clip view.
     pub(in crate::view::display) fn scroll_clip_by(&mut self, delta_x: f32) {
@@ -240,9 +231,11 @@ impl Display {
     /// following the clip cursor or the playhead (an arranger cursor move is
     /// the user's, and arrives as an event: `follow_arranger_cursor`). This
     /// only keeps the view valid — a zoom back at the home scale becomes home
-    /// again (`clip_zoom_state`), a scale that changed without the user (a
-    /// window resize at home) keeps the same tick at the left edge, and the
-    /// scroll stays within `clip_scroll_span`, which edits can't shrink.
+    /// again (`clip_zoom_state`), and a scale that changed without the user (a
+    /// window resize at home) keeps the same tick at the left edge. The scroll
+    /// is not clamped here: only a scroll or zoom of the user's is
+    /// (`clip_scroll_bounds`), so an edit that shortens the clip leaves the
+    /// view, and the empty room in it, where they are (2026-12-30).
     fn sync_clip_scroll(&mut self) {
         self.render.clip_px_per_beat = self.render.clip_px_per_beat.and_then(|px_per_beat| {
             clip_zoom_state(px_per_beat, 0.0, self.clip_home_px_per_beat())
@@ -252,25 +245,6 @@ impl Display {
         self.render.clip_scroll_x =
             rescaled_clip_scroll_x(self.render.clip_scroll_x, self.render.clip_last_ppt, ppt);
         self.render.clip_last_ppt = Some(ppt);
-
-        // A note drag moves the notes whose reach is part of the range: held
-        // to it, the clamp would pull the view as a dragged note's reach
-        // shrinks, moving the tick under a still pointer and the note on with
-        // it, a bar at a time (a note or a note's start carried far before
-        // the clip's start, then back). So while one is held, wherever the
-        // view is stays in range (`hold_clip_view_in_range`), as after it.
-        if self
-            .gesture
-            .note_drag
-            .as_ref()
-            .is_some_and(|drag| drag.dragging)
-        {
-            self.hold_clip_view_in_range();
-        }
-
-        let (min_scroll_x, max_scroll_x) =
-            self.clip_scroll_bounds(self.region_bounds_for_render(), ppt);
-        self.render.clip_scroll_x = self.render.clip_scroll_x.clamp(min_scroll_x, max_scroll_x);
     }
 
     /// Applies a trackpad/wheel horizontal scroll to the arranger. Suspends
@@ -330,12 +304,6 @@ impl Display {
     /// right edge, from the scroll and the scale.
     pub(in crate::view::display) fn arranger_view_ticks(&self) -> (f32, f32) {
         self.view_ticks_from(self.render.arranger_scroll_x)
-    }
-
-    /// The clip view's view as (fractional) event ticks, as
-    /// [`arranger_view_ticks`](Self::arranger_view_ticks). Clip pane only.
-    pub(in crate::view::display) fn clip_view_ticks(&self) -> (f32, f32) {
-        self.view_ticks_from(self.render.clip_scroll_x)
     }
 
     /// The active pane's view as (fractional) ticks with its scroll at
@@ -470,7 +438,7 @@ fn is_drag_own_move(
 }
 
 /// The smallest span holding both `a` and `b`, in ticks.
-pub(in crate::view::display) fn span_union(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
+fn span_union(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
     (a.0.min(b.0), a.1.max(b.1))
 }
 
@@ -486,6 +454,21 @@ fn arranger_max_scroll_x(last_tick: i32, content_w: f32, ppt: f32) -> f32 {
 fn held_scroll_x(scroll_x: f32, old_ppt: f32, new_ppt: f32, content_w: f32) -> f32 {
     let ratio = new_ppt / old_ppt;
     scroll_x * ratio + content_w * (ratio - 1.0)
+}
+
+/// `range`, a clip view's scroll range at `new_ppt`, widened to take in the
+/// view at `scroll_x` and `old_ppt`: each edge of the view may stay where it
+/// is, and go no further out.
+fn range_holding_view(
+    (min, max): (f32, f32),
+    scroll_x: f32,
+    old_ppt: f32,
+    new_ppt: f32,
+    content_w: f32,
+) -> (f32, f32) {
+    let left = rescaled_clip_scroll_x(scroll_x, Some(old_ppt), new_ppt);
+    let right = held_scroll_x(scroll_x, old_ppt, new_ppt, content_w);
+    (min.min(left), max.max(right))
 }
 
 /// Pure core of a trackpad/wheel scroll gesture on either axis: apply
@@ -554,7 +537,7 @@ fn followed_scroll_x(
 mod tests {
     use super::{
         arranger_max_scroll_x, clip_scroll_range, followed_scroll_x, held_scroll_x,
-        is_drag_own_move, rescaled_clip_scroll_x, scrolled_offset, span_union,
+        is_drag_own_move, range_holding_view, rescaled_clip_scroll_x, scrolled_offset, span_union,
     };
     use crate::core::time::Meter;
     use crate::view::display::state::zoom::zoomed_scroll_x;
@@ -690,6 +673,28 @@ mod tests {
             clip_scroll_range(start, end, ppt / 4.0, 1920.0),
             (2.0 * 960.0, 2.0 * 960.0)
         );
+    }
+
+    /// Regression (2026-12-30): a clip made longer and then shorter again
+    /// snapped the view back to its end. The view may stay, not go further.
+    #[test]
+    fn a_view_past_the_clips_end_stays_and_goes_no_further() {
+        let (content_w, ppt) = (1000.0, 1.0);
+        // Scrolled to the end of a 3000-tick clip, now 2400 ticks long.
+        let range = clip_scroll_range(0, 2400, ppt, content_w);
+        assert_eq!(range, (0.0, 1400.0));
+        let held = |scroll_x, new_ppt| {
+            let range = clip_scroll_range(0, 2400, new_ppt, content_w);
+            range_holding_view(range, scroll_x, ppt, new_ppt, content_w)
+        };
+        assert_eq!(held(2000.0, ppt), (0.0, 2000.0));
+        // Scrolled away from the room, it is gone.
+        assert_eq!(held(1200.0, ppt), (0.0, 1400.0));
+        // Zoomed out, the view still ends at tick 3000.
+        assert_eq!(held(2000.0, 0.5), (0.0, 3000.0 * 0.5 - content_w));
+        // The start is held alike, before tick 0 too.
+        assert_eq!(held(-300.0, ppt), (-300.0, 1400.0));
+        assert_eq!(held(-300.0, 0.5), (-150.0, 200.0));
     }
 
     #[test]

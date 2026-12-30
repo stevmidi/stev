@@ -9,6 +9,6 @@ mod shapes;
 mod ui_events;
 mod zoom;
 
-pub(super) use scroll::{scrolled_offset, span_union};
+pub(super) use scroll::scrolled_offset;
 
 use super::*;

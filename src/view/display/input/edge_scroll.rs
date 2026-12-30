@@ -8,8 +8,6 @@
 
 use egui::Pos2;
 
-use crate::view::display::state::span_union;
-
 use super::*;
 
 /// Width of the zone inside each edge where a held drag starts scrolling,
@@ -121,12 +119,12 @@ impl ScrollingDrag {
         }
     }
 
-    /// Whether the clip view's scroll range widens to follow it (`720`
+    /// Whether it scrolls the clip view past its scroll range (`720`
     /// decision 9): a note can go anywhere in time, while a wheel span
     /// stays within the clip's reach, which the range already covers, and
-    /// a held window band handle widens it itself
-    /// (`window_edge_scroll_span`).
-    fn widens_clip_range(self) -> bool {
+    /// all a held window band handle can reach is part of it
+    /// (`clip_scroll_span`).
+    fn passes_clip_range(self) -> bool {
         match self {
             ScrollingDrag::NoteMove | ScrollingDrag::NoteResize => true,
             ScrollingDrag::ClipMove
@@ -251,8 +249,9 @@ impl Display {
     }
 
     /// Scrolls the drag's pane in time by `delta` points (positive toward
-    /// the start), widening the clip view's range first for a note drag
-    /// (`clip_drag_span`). Returns whether the view moved.
+    /// the start): a note drag's past the clip view's scroll range if need be,
+    /// as a note can go anywhere in time. The view stays there after it
+    /// (`clip_scroll_bounds`). Returns whether the view moved.
     fn scroll_time_by(&mut self, drag: ScrollingDrag, delta: f32) -> bool {
         match drag.pane() {
             Pane::Arranger => {
@@ -261,18 +260,12 @@ impl Display {
                 self.render.arranger_scroll_x != before
             }
             Pane::Clip => {
-                let ppt = self.pixels_per_tick();
-                let (min_scroll_x, max_scroll_x) =
-                    self.clip_scroll_bounds(self.region_bounds_snapshot(), ppt);
-                let target = self.render.clip_scroll_x - delta;
-                // Widened only when the range would stop the scroll, so a
-                // drag that stays inside it leaves nothing behind.
-                if drag.widens_clip_range() && !(min_scroll_x..=max_scroll_x).contains(&target) {
-                    let step_ticks = (delta / ppt).abs().ceil() as i32;
-                    self.widen_clip_drag_span(step_ticks * delta.signum() as i32);
-                }
                 let before = self.render.clip_scroll_x;
-                self.scroll_clip_by(delta);
+                if drag.passes_clip_range() {
+                    self.render.clip_scroll_x -= delta;
+                } else {
+                    self.scroll_clip_by(delta);
+                }
                 self.render.clip_scroll_x != before
             }
         }
@@ -343,51 +336,11 @@ fn edge_scroll_velocity(pos: f32, (lo, hi): (f32, f32), armed: AxisArming) -> f3
     }
 }
 
-impl Display {
-    /// Takes the clip view as it is into the kept drag span
-    /// (`RenderState::clip_drag_span`): `sync_clip_scroll` does, each frame a
-    /// note drag is held, so the scroll range never shrinks under the drag.
-    /// Clip pane only.
-    pub(in crate::view::display) fn hold_clip_view_in_range(&mut self) {
-        self.widen_clip_drag_span(0);
-    }
-
-    /// Widens the kept drag span to the clip view and `step` ticks past it
-    /// (`widened_drag_span`). Clip pane only.
-    fn widen_clip_drag_span(&mut self, step: i32) {
-        let (view_start, view_end) = self.clip_view_ticks();
-        let view = (view_start.floor() as i32, view_end.ceil() as i32);
-        self.render.clip_drag_span =
-            Some(widened_drag_span(self.render.clip_drag_span, view, step));
-    }
-}
-
-/// The clip view's drag span (`RenderState::clip_drag_span`) widened so the
-/// view `(view_start, view_end)` can scroll `step` ticks (positive toward
-/// the start), when the scroll range would stop it: the view and the step
-/// taken into `span` (with a `step` of 0, the view alone: a press holding
-/// it, `hold_clip_view_in_range`). Before tick 0 too:
-/// a note drag reads the pointer unfloored (`screen_x_to_any_tick`), so the
-/// left edge carries a note as far as the right one does.
-fn widened_drag_span(
-    span: Option<(i32, i32)>,
-    (view_start, view_end): (i32, i32),
-    step: i32,
-) -> (i32, i32) {
-    let wanted = if step > 0 {
-        (view_start - step, view_end)
-    } else {
-        (view_start, view_end - step)
-    };
-    span.map_or(wanted, |span| span_union(span, wanted))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         AxisArming, EDGE_SCROLL_GAIN, EDGE_SCROLL_MAX_SPEED, EDGE_SCROLL_MIN_SPEED,
-        EDGE_SCROLL_ZONE, ScrollingDrag, edge_scroll_speed, edge_scroll_velocity,
-        widened_drag_span, zone_width,
+        EDGE_SCROLL_ZONE, ScrollingDrag, edge_scroll_speed, edge_scroll_velocity, zone_width,
     };
     use crate::core::view_state::Pane;
 
@@ -477,33 +430,6 @@ mod tests {
     }
 
     #[test]
-    fn the_drag_span_widens_by_the_step_on_the_side_scrolled() {
-        let view = (1920, 5760);
-        assert_eq!(widened_drag_span(None, view, -100), (1920, 5860));
-        assert_eq!(widened_drag_span(None, view, 100), (1820, 5760));
-        // Before tick 0 too, as far as the right edge goes the other way.
-        assert_eq!(widened_drag_span(None, (50, 4000), 100), (-50, 4000));
-        // Kept, and grown, across frames.
-        assert_eq!(widened_drag_span(Some((0, 9600)), view, -100), (0, 9600));
-        assert_eq!(
-            widened_drag_span(Some((3000, 5800)), view, -100),
-            (1920, 5860)
-        );
-    }
-
-    #[test]
-    fn a_press_holds_the_view_it_found_in_the_drag_span() {
-        // A note drag's press (`hold_clip_view_in_range`): the view joins
-        // the span as it is, so the range can't shrink under it.
-        let view = (-38_400, -34_560);
-        assert_eq!(widened_drag_span(None, view, 0), view);
-        assert_eq!(
-            widened_drag_span(Some((-36_000, 9600)), view, 0),
-            (-38_400, 9600)
-        );
-    }
-
-    #[test]
     fn every_drag_scrolls_in_time_and_the_moves_vertically_too() {
         let drags = [
             (ScrollingDrag::ClipMove, Pane::Arranger, true),
@@ -521,8 +447,8 @@ mod tests {
             assert_eq!(drag.pane(), pane, "{drag:?}");
             assert_eq!(drag.scrolls_vertically(), vertical, "{drag:?}");
         }
-        assert!(ScrollingDrag::NoteMove.widens_clip_range());
-        assert!(ScrollingDrag::NoteResize.widens_clip_range());
-        assert!(!ScrollingDrag::WindowEdge.widens_clip_range());
+        assert!(ScrollingDrag::NoteMove.passes_clip_range());
+        assert!(ScrollingDrag::NoteResize.passes_clip_range());
+        assert!(!ScrollingDrag::WindowEdge.passes_clip_range());
     }
 }

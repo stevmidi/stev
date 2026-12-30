@@ -285,8 +285,6 @@ impl Display {
     pub(in crate::view::display) fn reset_clip_zoom(&mut self) {
         self.render.clip_px_per_beat = None;
         self.render.clip_home_span = None;
-        self.render.clip_home_reach = None;
-        self.render.clip_drag_span = None;
         self.render.clip_home_notes = None;
         self.render.clip_centre_row = None;
         self.render.clip_last_ppt = None;
@@ -412,7 +410,7 @@ impl Display {
     /// Shows `framing` in the clip view, re-judged against the clip as it is
     /// now (`clip_zoom_state`): home when its scale is the home scale; else
     /// that scale, floored at all the clip holds. The scroll is
-    /// clamped to `clip_scroll_span` either way. Leaves the history alone.
+    /// clamped to `clip_scroll_bounds` either way. Leaves the history alone.
     fn apply_clip_framing(&mut self, framing: Framing) {
         let home = self.clip_home_px_per_beat();
         let whole = self.clip_whole_px_per_beat();
@@ -444,12 +442,15 @@ impl Display {
             let framing = retimed_framing(d.clip_framing(), retime);
             let map = |(start, end)| (retime.map_tick(start), retime.map_tick(end));
             d.render.clip_home_span = d.render.clip_home_span.map(map);
-            d.render.clip_home_reach = d.render.clip_home_reach.map(map);
-            d.render.clip_drag_span = d.render.clip_drag_span.map(map);
             d.render
                 .clip_zoom_history
                 .map(|framing| retimed_framing(framing, retime));
-            d.apply_clip_framing(framing);
+            // Not `apply_clip_framing`: its limits are for a framing asked
+            // for, and this is the view on screen, any empty room included.
+            let home = d.clip_home_px_per_beat();
+            d.render.clip_px_per_beat = clip_zoom_state(framing.px_per_beat, 0.0, home);
+            let ppt = px_per_beat_to_ppt(d.clip_px_per_beat());
+            d.set_clip_scroll(framing.scroll_x, ppt);
         });
     }
 
