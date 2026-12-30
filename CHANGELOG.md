@@ -23,6 +23,8 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-30
+
 ### Changed
 
 - `⌘J` always starts a clip at bar 1 in the clip view, wherever the clip sits in
