@@ -17,6 +17,9 @@ impl Display {
     /// Follows a held header to the pointer at `(x, y)`: past the latch, it
     /// aims at the gap between lanes nearest the pointer.
     pub(super) fn extend_track_drag(&mut self, x: f32, y: f32) {
+        if self.gesture.track_drag.is_none() {
+            return;
+        }
         let gap = self.arranger_layout().gap_at(y);
         if let Some(drag) = &mut self.gesture.track_drag {
             let past = past_drag_threshold(drag.origin, (x, y), Self::DRAG_THRESHOLD_PX);

@@ -28,6 +28,15 @@ Breaking entries are marked **Breaking** and say what to do about them.
 - Drag a track header up or down to move the track. A line shows where it will
   go, `Esc` cancels, and one undo puts it back.
 
+### Fixed
+
+- Pasting a copy of every track (`⇧⌘C`) puts the clips back on their own tracks
+  after tracks were moved, added or removed since the copy.
+- A plugin window's title shows its track's current number after tracks were
+  moved, added or removed.
+- A drag held while Settings or a dialog opens ends there. It could carry on with
+  the button up, and land at the next click.
+
 ## [0.25.2] - 2026-12-30
 
 ### Changed

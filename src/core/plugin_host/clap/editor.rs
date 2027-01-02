@@ -29,7 +29,7 @@ use super::host::StevClapHost;
 use super::params::EditorParams;
 use crate::core::plugin_host::editor::{InstrumentEditor, ParameterGesture, ParameterInfo};
 use crate::core::plugin_host::voice::{Activation, InstrumentVoice};
-use crate::core::plugin_host::window::{FALLBACK_SIZE, PluginWindow, editor_level, editor_title};
+use crate::core::plugin_host::window::{FALLBACK_SIZE, PluginWindow, editor_level};
 use crate::models::knobs::ParamId;
 
 /// GUI config for a plugin-owned floating window.
@@ -74,13 +74,12 @@ impl ClapEditor {
     pub(super) fn new(
         instance: PluginInstance<StevClapHost>,
         plugin_name: &str,
-        track: usize,
         params: EditorParams,
         needs_real_time: bool,
     ) -> Self {
         Self {
             instance,
-            title: editor_title(plugin_name, track),
+            title: plugin_name.to_owned(),
             created: false,
             visible: false,
             window: None,
@@ -109,6 +108,19 @@ impl InstrumentEditor for ClapEditor {
             window.show();
         }
         self.visible = true;
+    }
+
+    fn set_title(&mut self, title: String) {
+        if let Some(window) = &self.window {
+            window.set_title(&title);
+        } else if self.created
+            && let Some(gui) = self.instance.access_shared_handler(|s| s.plugin_gui())
+        {
+            // A floating editor's window is the plugin's own.
+            let plugin = self.instance.plugin_handle();
+            gui.suggest_title(&plugin, &to_cstring(&title));
+        }
+        self.title = title;
     }
 
     fn is_open(&self) -> bool {

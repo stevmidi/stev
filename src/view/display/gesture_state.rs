@@ -287,6 +287,33 @@ impl GestureState {
             )
     }
 
+    /// Drops whatever a held button or key was doing in the panes, committing
+    /// nothing more: its release is going elsewhere. What a drag has already
+    /// selected or changed stays, as do the hovers.
+    pub(super) fn drop_held(&mut self) {
+        self.press_pane = None;
+        self.midi_drag = None;
+        self.plugin_drag = None;
+        self.time_selection_anchor = None;
+        self.event_marquee_anchor = None;
+        self.event_marquee_rect = None;
+        self.wheel_span_anchor = None;
+        if let Some(mark) = &mut self.automation_mark {
+            mark.anchor = None;
+        }
+        self.velocity_drag = None;
+        self.note_drag = None;
+        self.key_zoom_drag = None;
+        self.clip_resize_drag = None;
+        self.window_edge_drag = None;
+        self.region_drag = None;
+        self.marker_drag = None;
+        self.overview_drag = None;
+        self.clip_move_drag = None;
+        self.track_drag = None;
+        self.track_mix_drag = None;
+    }
+
     /// The tick an automation-lane press landed on while its button is held
     /// (`AutomationMark::anchor`): `Some` exactly while a stretch is being
     /// dragged.
@@ -322,7 +349,28 @@ mod tests {
     use super::GestureState;
     use crate::core::keymap::Action;
     use crate::models::clip::ClipEdge;
-    use crate::view::display::pointer_state::{MarqueeAnchor, VelocityDrag, WindowEdgeDrag};
+    use crate::view::display::pane::Pane;
+    use crate::view::display::pointer_state::{
+        MarqueeAnchor, TrackDrag, VelocityDrag, WindowEdgeDrag,
+    };
+
+    /// A modal takes the release, so a header held when it opened must not
+    /// move its track at a later, unrelated one.
+    #[test]
+    fn a_dropped_hold_has_nothing_left_to_release() {
+        let mut drag = TrackDrag::new(0, (0.0, 0.0));
+        drag.extend(3, true);
+        let mut gesture = GestureState {
+            press_pane: Some(Pane::Arranger),
+            time_selection_anchor: Some((0, 0)),
+            track_drag: Some(drag),
+            ..GestureState::default()
+        };
+        gesture.drop_held();
+        assert_eq!(gesture.track_drag, None);
+        assert_eq!(gesture.press_pane, None);
+        assert!(!gesture.snapping_drag());
+    }
 
     #[test]
     fn no_drag_is_not_a_snapping_drag() {

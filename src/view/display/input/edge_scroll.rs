@@ -2,9 +2,10 @@
 //! just inside an edge of the arranger or the clip view, or past the edge,
 //! scrolls the view that way each frame — in time for every drag that
 //! places something in time, across tracks or pitches too for the moves
-//! and the arranger marquee, across tracks alone for a track header — and re-applies the drag at the pointer held
-//! to the visible content, so what is dragged travels with the edge. The
-//! scroll belongs to the user's gesture and stays where it ended.
+//! and the arranger marquee, across tracks alone for a track header — and
+//! re-applies the drag at the pointer held to the visible content, so what is
+//! dragged travels with the edge. The scroll belongs to the user's gesture
+//! and stays where it ended.
 
 use egui::Pos2;
 
@@ -276,7 +277,9 @@ impl Display {
     /// the pointer held to the content (`720` decision 8). Returns whether
     /// the view moved.
     fn edge_scroll(&mut self, drag: ScrollingDrag, latched: bool, dt: f32, x: f32, y: f32) -> bool {
-        let x_band = (self.content_origin_x(), self.content_right_x());
+        let x_band = drag
+            .scrolls_in_time()
+            .then(|| (self.content_origin_x(), self.content_right_x()));
         let y_band = drag
             .scrolls_vertically()
             .then(|| self.vertical_scroll_band(drag.pane()))
@@ -291,22 +294,14 @@ impl Display {
             return false;
         }
 
-        let delta_x = if drag.scrolls_in_time() {
-            edge_scroll_velocity(x, x_band, arming.x) * dt
-        } else {
-            0.0
-        };
+        let delta_x = x_band.map_or(0.0, |band| edge_scroll_velocity(x, band, arming.x) * dt);
         let delta_y = y_band.map_or(0.0, |band| edge_scroll_velocity(y, band, arming.y) * dt);
         let moved_x = delta_x != 0.0 && self.scroll_time_by(drag, delta_x);
         let moved_y = delta_y != 0.0 && self.scroll_vertically_by(drag.pane(), delta_y);
         if !(moved_x || moved_y) {
             return false;
         }
-        let edge_x = if drag.scrolls_in_time() {
-            x.clamp(x_band.0, x_band.1 - 1.0)
-        } else {
-            x
-        };
+        let edge_x = x_band.map_or(x, |(left, right)| x.clamp(left, right - 1.0));
         let edge_y = y_band.map_or(y, |(top, bottom)| y.clamp(top, bottom - 1.0));
         self.extend_scrolled_drag(drag, edge_x, edge_y);
         true

@@ -88,7 +88,7 @@ pub(super) fn load(
         loaded.setup,
     )
     .staggered_for(track);
-    let editor = Vst3Editor::new(loaded.main, &entry.name, track, parameters);
+    let editor = Vst3Editor::new(loaded.main, &entry.name, parameters);
     Ok((Box::new(voice), Box::new(editor)))
 }
 

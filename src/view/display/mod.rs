@@ -1196,8 +1196,8 @@ impl Display {
     }
 
     /// Drops any in-progress track-header drag (volume/pan, or the header
-    /// itself) and the hover state, plus the S/M button hover. Like `clear_clip_resize`, scoped to a single
-    /// arranger visit.
+    /// itself) and the hover state, plus the S/M button hover. Like
+    /// `clear_clip_resize`, scoped to a single arranger visit.
     fn clear_track_header_drags(&mut self) {
         self.gesture.track_drag = None;
         self.gesture.track_mix_drag = None;

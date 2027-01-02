@@ -83,8 +83,9 @@ impl PasteClipsEdit {
     /// Core of a paste, decoupled from *which* clipboard and *where*. Each piece
     /// lands at `anchor + piece.start_tick()` (clipboard pieces are normalized
     /// to their copy anchor) on `clipboard.target_track(piece, target_track)`
-    /// — its absolute source track unless the clipboard is track-anchored,
-    /// which needs a `target_track` (`None` without one). Shared by `⌘V` (`from_sequencer`, real
+    /// — its source track, left out if that is gone, unless the clipboard is
+    /// track-anchored, which needs a `target_track` (`None` without one).
+    /// Shared by `⌘V` (`from_sequencer`, real
     /// clipboard + cursor + selected track), `DuplicateTimeEdit`
     /// (`Shift+⌘+D`, a throwaway `Sequencer::clipboard_snapshot` + the
     /// selection's `end` as anchor) and `DuplicateClipsEdit` (plain
@@ -100,13 +101,14 @@ impl PasteClipsEdit {
         let targets = clipboard
             .clips()
             .iter()
-            .map(|piece| {
+            .filter_map(|piece| {
+                let track_idx = clipboard.target_track(sequencer, piece, target_track)?;
                 let mut clip = detached_clone(&piece.clip);
                 clip.generate_new_id();
                 clip.set_start_tick(anchor + piece.clip.start_tick());
-                Some((clipboard.target_track(piece, target_track)?, clip))
+                Some((track_idx, clip))
             })
-            .collect::<Option<_>>()?;
+            .collect();
         Self::from_targets(sequencer, targets, PasteLead::CursorRule)
     }
 

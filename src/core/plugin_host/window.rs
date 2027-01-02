@@ -60,9 +60,13 @@ pub(super) const NATIVE_VIEW: &CStr = c"NSView";
 /// every format, so an unreporting plugin opens the same size whichever it is.
 pub(super) const FALLBACK_SIZE: (f64, f64) = (900.0, 600.0);
 
-/// Editor window title: `"<plugin> — Track N"`, one-based.
-pub(super) fn editor_title(plugin_name: &str, track: usize) -> String {
-    format!("{plugin_name} — Track {}", track + 1)
+/// Editor window title: `"<plugin> — Track N"`, one-based, for the plugin of
+/// the track at position `track_idx`; the plugin's name alone without one.
+pub(crate) fn editor_title(plugin_name: &str, track_idx: Option<usize>) -> String {
+    match track_idx {
+        Some(idx) => format!("{plugin_name} — Track {}", idx + 1),
+        None => plugin_name.to_owned(),
+    }
 }
 
 /// Where an editor window sits against the main window — set each frame by
@@ -406,6 +410,11 @@ impl PluginWindow {
         resize_content(&self.window, NSSize::new(width, height));
     }
 
+    /// Renames the window.
+    pub(in crate::core::plugin_host) fn set_title(&self, title: &str) {
+        self.window.setTitle(&NSString::from_str(title));
+    }
+
     /// Puts the window at `level` (see [`EditorLevel`]). Cheap to call every
     /// frame — only touches AppKit when the level changes. [`Behind`] lowers
     /// the window and sends it to the back too: lowering alone leaves it on
@@ -477,5 +486,16 @@ impl Drop for PluginWindow {
         self.unembed();
         self.window.setDelegate(None);
         self.window.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::editor_title;
+
+    #[test]
+    fn an_editor_is_titled_by_its_tracks_place() {
+        assert_eq!(editor_title("Vital", Some(2)), "Vital — Track 3");
+        assert_eq!(editor_title("Vital", None), "Vital");
     }
 }

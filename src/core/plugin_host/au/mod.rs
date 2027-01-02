@@ -105,7 +105,7 @@ fn load_component(
         activation,
     )
     .staggered_for(track);
-    let editor = AuEditor::new(unit, clock, name, track, params, repaint);
+    let editor = AuEditor::new(unit, clock, name, params, repaint);
     Ok((voice, editor))
 }
 

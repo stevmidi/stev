@@ -20,6 +20,8 @@
 //! the real clipboard is never touched (`archive/520-performance-capture.md`
 //! decision 1).
 
+use uuid::Uuid;
+
 use crate::core::input_event::TimeSelectionRect;
 use crate::models::clip::{Clip, CopiedNote};
 use crate::models::performance_lane::Take;
@@ -30,7 +32,7 @@ use super::Sequencer;
 /// Session-only, in-memory clipboard for Arranger clip copy/paste. Holds the
 /// copied clip pieces with their `start_tick` normalized to the copy anchor
 /// (the time-selection start), so paste can re-anchor the whole set to the
-/// cursor; each piece keeps the absolute track index it was copied from, and
+/// cursor; each piece keeps the track it was copied from, and
 /// the clipboard optionally records the marquee's top track as a *track
 /// anchor* so paste can re-anchor the whole set onto the selected track the
 /// same way. Never persisted, never part of the undo record — copying is not
@@ -79,30 +81,36 @@ impl ClipClipboard {
         self.clips
     }
 
-    /// The track `piece` should land on when pasted with `selected_track`
-    /// as the paste target: `selected_track + (piece.track_idx - anchor)`
-    /// when the clipboard has a track anchor, the piece's absolute source
-    /// track when it has none (an all-track copy, the Duplicates'
-    /// throwaway ones). `None` for a track-anchored clipboard with no
-    /// selected track: the copy aims at the selected track, and never falls
-    /// back to the tracks it came from
+    /// The track `piece` should land on when pasted in `sequencer` with
+    /// `selected_track` as the paste target:
+    /// `selected_track + (piece.track_idx - anchor)` when the clipboard has
+    /// a track anchor, the piece's source track, wherever it sits now, when
+    /// it has none (an all-track copy, the Duplicates' throwaway ones).
+    /// `None` when that source track is gone, and for a track-anchored
+    /// clipboard with no selected track: the copy aims at the selected
+    /// track, and never falls back to the tracks it came from
     /// (`archive/450-performance-lane-selection.md` decision 8).
     pub(crate) fn target_track(
         &self,
+        sequencer: &Sequencer,
         piece: &ClipboardClip,
         selected_track: Option<usize>,
     ) -> Option<usize> {
         match self.track_anchor {
             Some(anchor) => Some(selected_track? + piece.track_idx.saturating_sub(anchor)),
-            None => Some(piece.track_idx),
+            None => sequencer.track_index_by_id(piece.track_id),
         }
     }
 }
 
 /// One clip piece on the clipboard.
 pub(crate) struct ClipboardClip {
-    /// Absolute source track index the piece was copied from.
+    /// The source track's position when the piece was copied: its place in
+    /// the copied set's shape.
     pub(crate) track_idx: usize,
+    /// The source track's id, which finds it after the tracks were moved,
+    /// added to or removed.
+    track_id: Uuid,
     /// The piece: `start_tick` is normalized to the copy anchor, the region
     /// window is the intersection with the copied range (phase-locked, full
     /// event list retained — non-destructive, exactly like a split), and the
@@ -185,6 +193,7 @@ impl Sequencer {
 
                 clips.push(ClipboardClip {
                     track_idx,
+                    track_id: track.id(),
                     clip: piece,
                 });
             }
@@ -287,8 +296,11 @@ impl Sequencer {
 
 #[cfg(test)]
 mod tests {
+    use undo::Record;
+
     use super::*;
     use crate::core::sequencer::test_support::{clip_at, test_sequencer};
+    use crate::core::sequencer::{MoveTrackEdit, PasteClipsEdit, RemoveTrackEdit, SequencerEdit};
 
     /// A range exactly covering one clip (what a band press marquees) copies
     /// that clip whole, re-anchored to the range start.
@@ -431,14 +443,14 @@ mod tests {
         let targets: Vec<Option<usize>> = clipboard
             .clips()
             .iter()
-            .map(|c| clipboard.target_track(c, Some(2)))
+            .map(|c| clipboard.target_track(&sequencer, c, Some(2)))
             .collect();
         assert_eq!(targets, vec![Some(2), Some(4)]);
         // No selected track: nowhere, never back on the source tracks.
         let targets: Vec<Option<usize>> = clipboard
             .clips()
             .iter()
-            .map(|c| clipboard.target_track(c, None))
+            .map(|c| clipboard.target_track(&sequencer, c, None))
             .collect();
         assert_eq!(targets, vec![None, None]);
 
@@ -448,9 +460,52 @@ mod tests {
         let targets: Vec<usize> = clipboard
             .clips()
             .iter()
-            .filter_map(|c| clipboard.target_track(c, Some(0)))
+            .filter_map(|c| clipboard.target_track(&sequencer, c, Some(0)))
             .collect();
         assert_eq!(targets, vec![3, 5]);
+    }
+
+    /// An all-track copy follows its tracks to where they sit at the paste,
+    /// and leaves out one that is gone.
+    #[test]
+    fn an_all_track_copy_pastes_on_its_own_tracks_after_a_reorder() {
+        let mut sequencer = test_sequencer();
+        let mut record = Record::new();
+        sequencer.tracks_mut()[0].add_clip(&clip_at(0, 960));
+        sequencer.tracks_mut()[1].add_clip(&clip_at(0, 960));
+        sequencer.copy_clips_to_clipboard(0, 960);
+        let (first, second) = (sequencer.tracks()[0].id(), sequencer.tracks()[1].id());
+        let targets = |sequencer: &Sequencer| {
+            let clipboard = sequencer.clip_clipboard().unwrap();
+            clipboard
+                .clips()
+                .iter()
+                .map(|c| clipboard.target_track(sequencer, c, Some(0)))
+                .collect::<Vec<_>>()
+        };
+
+        let edit = MoveTrackEdit::new(&sequencer, 0, 2).unwrap();
+        record.edit(&mut sequencer, SequencerEdit::from(edit));
+        assert_eq!(targets(&sequencer), [Some(2), Some(0)]);
+
+        sequencer.set_cursor_tick(1920);
+        let edit = PasteClipsEdit::from_sequencer(&sequencer).unwrap();
+        record.edit(&mut sequencer, SequencerEdit::from(edit));
+        let clip_counts = |sequencer: &Sequencer, id| {
+            let idx = sequencer.track_index_by_id(id).unwrap();
+            sequencer.tracks()[idx].clips().len()
+        };
+        assert_eq!(clip_counts(&sequencer, first), 2);
+        assert_eq!(clip_counts(&sequencer, second), 2);
+
+        let edit = RemoveTrackEdit::new(&sequencer, Some(2)).unwrap();
+        record.edit(&mut sequencer, SequencerEdit::from(edit));
+        assert_eq!(targets(&sequencer), [None, Some(0)]);
+        let paste = PasteClipsEdit::from_sequencer(&sequencer);
+        assert!(
+            paste.is_some(),
+            "the piece whose track is left still pastes"
+        );
     }
 
     #[test]

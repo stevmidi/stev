@@ -32,7 +32,8 @@ use crate::core::plugin_host::catalog::{
 };
 use crate::core::plugin_host::{
     Activation, InstrumentEditor, PluginAudioHandle, PluginHostCommand, PreparedInstrument,
-    ProcessMode, ReadyVoice, ReturnedVoice, VoiceBack, load_instrument, prepare_instrument,
+    ProcessMode, ReadyVoice, ReturnedVoice, VoiceBack, editor_title, load_instrument,
+    prepare_instrument,
 };
 use crate::models::track::{InstrumentRef, TrackOutput};
 
@@ -406,6 +407,7 @@ impl Display {
         match loaded {
             Ok((mut editor, activation)) => {
                 if let Some(track_idx) = picked {
+                    editor.set_title(self.slot_editor_title(slot, &entry.name));
                     editor.show();
                     let instrument = InstrumentRef {
                         bundle_path: entry.bundle_path.clone(),
@@ -718,12 +720,36 @@ impl Display {
         activation: Option<Activation>,
     ) {
         editor.take_parameter_gestures();
+        editor.set_title(self.slot_editor_title(slot, &entry.name));
         self.instruments.track_instruments[slot] = Some(TrackInstrument {
             editor,
             entry,
             editor_was_open: false,
             activation,
         });
+    }
+
+    /// The editor window title of plugin `name` in engine slot `slot`, with
+    /// the number of the track that has the slot now.
+    fn slot_editor_title(&self, slot: usize, name: &str) -> String {
+        editor_title(
+            name,
+            self.tracks.iter().position(|track| track.slot == slot),
+        )
+    }
+
+    /// Retitles every plugin's editor window after the tracks changed: a
+    /// plugin keeps its slot while its track's number changes.
+    pub(super) fn sync_editor_titles(&mut self) {
+        for slot in 0..self.instruments.track_instruments.len() {
+            let Some(name) = self.slot_instrument(slot).map(|loaded| &loaded.entry.name) else {
+                continue;
+            };
+            let title = self.slot_editor_title(slot, name);
+            if let Some(loaded) = &mut self.instruments.track_instruments[slot] {
+                loaded.editor.set_title(title);
+            }
+        }
     }
 
     /// The editor of the earliest plugin removed from `slot` that still
@@ -989,6 +1015,7 @@ impl Display {
         };
         let (mut editor, ready) = prepared.into_ready();
         if editor_was_open {
+            editor.set_title(self.slot_editor_title(slot, &entry.name));
             editor.show();
         }
         self.install_editor(slot, editor, entry, None);

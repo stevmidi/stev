@@ -38,7 +38,7 @@ use crate::core::audio::MAX_FRAMES;
 use crate::core::plugin_host::editor::{InstrumentEditor, ParameterGesture, ParameterInfo};
 use crate::core::plugin_host::param_range::ParamRange;
 use crate::core::plugin_host::voice::{Activation, InstrumentVoice};
-use crate::core::plugin_host::window::{FALLBACK_SIZE, PluginWindow, editor_level, editor_title};
+use crate::core::plugin_host::window::{FALLBACK_SIZE, PluginWindow, editor_level};
 use crate::core::time::monotonic_nanos;
 use crate::models::knobs::ParamId;
 
@@ -265,7 +265,6 @@ impl AuEditor {
         unit: AuUnit,
         clock: Arc<HostClock>,
         plugin_name: &str,
-        track: usize,
         params: HashMap<ParamId, AuParam>,
         repaint: Arc<OnceLock<egui::Context>>,
     ) -> Self {
@@ -284,7 +283,7 @@ impl AuEditor {
         Self {
             unit,
             _clock: clock,
-            title: editor_title(plugin_name, track),
+            title: plugin_name.to_owned(),
             window: None,
             window_top_left: None,
             parameters,
@@ -347,6 +346,13 @@ impl InstrumentEditor for AuEditor {
         if let Some(window) = &self.window {
             window.show();
         }
+    }
+
+    fn set_title(&mut self, title: String) {
+        if let Some(window) = &self.window {
+            window.set_title(&title);
+        }
+        self.title = title;
     }
 
     fn is_open(&self) -> bool {

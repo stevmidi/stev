@@ -2,9 +2,9 @@
 //! it (`UiEvent::TracksChanged`), and adding / removing a track — the
 //! refusals, and the fan-out after `AddTrackEdit` / `RemoveTrackEdit` (or
 //! the undo of either). A move (`MoveTrackEdit`) only re-sends the mirror
-//! with its shift, a rename (`RenameTrackEdit`) and a knob's
-//! assignment (`SetKnobParamEdit`) without one. See `050-undo-redo.md` § Track add / remove and
-//! `020-views-and-state.md`.
+//! with its shift, a rename (`RenameTrackEdit`) and a knob's assignment
+//! (`SetKnobParamEdit`) without one. See `050-undo-redo.md` § Track add /
+//! remove and § Track move, and `020-views-and-state.md`.
 
 use undo::Record;
 
@@ -29,12 +29,13 @@ fn automation_of(sequencer: &Sequencer) -> Vec<Automation> {
 
 impl EventHandlers {
     /// Sends `Display` the whole track list — each track's slot, output,
-    /// colour, name and knobs' parameters — with the add / remove / move that just happened, if
-    /// any (`shift`). When the thread starts, after a project load / new-project,
-    /// every output change, every track add / remove / move, every rename and every
-    /// knob assignment, and every edit that left a track's automation other
-    /// than the view has it ([`sync_automation`](Self::sync_automation)) —
-    /// and wakes the view to show it.
+    /// colour, name and knobs' parameters — with the add / remove / move that
+    /// just happened, if any (`shift`). When the thread starts, after a
+    /// project load / new-project, every output change, every track add /
+    /// remove / move, every rename and every knob assignment, and every edit
+    /// that left a track's automation other than the view has it
+    /// ([`sync_automation`](Self::sync_automation)) — and wakes the view to
+    /// show it.
     pub(crate) fn emit_tracks(&self, sequencer: &Sequencer, shift: Option<TrackShift>) {
         let tracks = sequencer
             .tracks()

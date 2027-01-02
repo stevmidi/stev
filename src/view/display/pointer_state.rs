@@ -1051,7 +1051,6 @@ mod tests {
         assert_eq!(drag.extend(3 * BAR + 100, BAR, false), None);
     }
 
-    /// A marker press that never passes the latch is a click: no drop.
     #[test]
     fn a_dragged_track_drops_into_the_gap_under_the_pointer() {
         let drop = |gap| {
@@ -1080,6 +1079,7 @@ mod tests {
         assert_eq!(drag.drop_position(), Some(1));
     }
 
+    /// A marker press that never passes the latch is a click: no drop.
     #[test]
     fn a_marker_press_without_a_drag_drops_nothing() {
         let mut drag = MarkerDrag::new(StripFlag::Marker(2), (0.0, 0.0), 1920, 1925, (0, i32::MAX));

@@ -42,9 +42,7 @@ use vst3::{Class, ComPtr, ComRef, ComWrapper};
 use crate::core::audio::MAX_FRAMES;
 use crate::core::plugin_host::editor::{InstrumentEditor, ParameterGesture, ParameterInfo};
 use crate::core::plugin_host::voice::{Activation, InstrumentVoice};
-use crate::core::plugin_host::window::{
-    FALLBACK_SIZE, NATIVE_VIEW, PluginWindow, editor_level, editor_title,
-};
+use crate::core::plugin_host::window::{FALLBACK_SIZE, NATIVE_VIEW, PluginWindow, editor_level};
 use crate::models::knobs::ParamId;
 
 use super::component::{
@@ -150,12 +148,11 @@ impl Vst3Editor {
     pub(super) fn new(
         plugin: MainThreadHalf,
         plugin_name: &str,
-        track: usize,
         parameters: HashMap<ParamId, (i32, ParameterInfo)>,
     ) -> Self {
         Self {
             plugin,
-            title: editor_title(plugin_name, track),
+            title: plugin_name.to_owned(),
             view: None,
             window: None,
             frame: ComWrapper::new(HostPlugFrame {
@@ -284,6 +281,13 @@ impl InstrumentEditor for Vst3Editor {
         if let Some(window) = &self.window {
             window.show();
         }
+    }
+
+    fn set_title(&mut self, title: String) {
+        if let Some(window) = &self.window {
+            window.set_title(&title);
+        }
+        self.title = title;
     }
 
     /// The window lives from `show` to `teardown_gui`, so it stands for the

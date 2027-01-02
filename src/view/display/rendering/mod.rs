@@ -1895,9 +1895,12 @@ impl eframe::App for Display {
             Some(RegionHandle::Body) => ctx.set_cursor_icon(CursorIcon::Grab),
             None => {}
         }
-        // A flag of the marker strip dragged past the latch (`archive/600-markers.md` decision
-        // 8): the closed hand. A click on it never flashes it.
-        if self.gesture.marker_drag.is_some_and(|drag| drag.dragging) {
+        // A flag of the marker strip (`archive/600-markers.md` decision 8) or
+        // a track header dragged past the latch: the closed hand. A click on
+        // one never flashes it.
+        if self.gesture.marker_drag.is_some_and(|drag| drag.dragging)
+            || self.gesture.track_drag.is_some_and(|drag| drag.dragging)
+        {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
         }
         // The overview strip (`archive/590-arranger-overview.md`): the open hand
@@ -1918,10 +1921,6 @@ impl eframe::App for Display {
                 .as_ref()
                 .is_some_and(|press| press.dragging)
         {
-            ctx.set_cursor_icon(CursorIcon::Grabbing);
-        }
-        // A track header dragged past the latch: the closed hand, as a flag's.
-        if self.gesture.track_drag.is_some_and(|drag| drag.dragging) {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
         }
         if self.gesture.track_mix_drag.is_some()

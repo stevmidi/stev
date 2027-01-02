@@ -45,7 +45,6 @@ pub(super) fn scan_catalog() -> PluginCatalog {
 /// the `Send` voice the mixer takes and the `!Send` editor the UI keeps.
 pub(super) fn load(
     handle: &PluginAudioHandle,
-    track: usize,
     entry: &PluginCatalogEntry,
     state: Option<&[u8]>,
     activation: Activation,
@@ -75,7 +74,6 @@ pub(super) fn load(
     let editor = ClapEditor::new(
         loaded.instance,
         &loaded.name,
-        track,
         editor_params,
         loaded.needs_real_time,
     );

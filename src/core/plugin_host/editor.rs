@@ -66,6 +66,10 @@ pub(crate) trait InstrumentEditor {
     /// time (or the first since a [`close`](Self::close)).
     fn show(&mut self);
 
+    /// Names the editor's window, open now or later (`window::editor_title`):
+    /// the track's number in it changes as the tracks do.
+    fn set_title(&mut self, title: String);
+
     /// Whether the editor is open: shown, and not yet closed or torn down.
     /// A window off screen only because Stev is hidden (⌘H) still counts;
     /// one minimized or otherwise taken off screen is torn down by

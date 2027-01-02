@@ -276,6 +276,7 @@ impl Display {
                     if let Some(shift) = shift {
                         self.follow_track_shift(shift);
                     }
+                    self.sync_editor_titles();
                     // The selected track's slot may be new (a load).
                     self.sync_live_instrument_target();
                 }
@@ -298,9 +299,9 @@ impl Display {
     /// A track was added, removed or moved (`UiEvent::TracksChanged`'s `shift`):
     /// moves every positional track index the view holds with it — the clip
     /// shapes (a removed track's go), the selected track and the marquee's
-    /// track span on an add or a move (a remove clears the marquee, with every other
-    /// gesture). The selection lands where the sequencer puts it — the added
-    /// track; after a remove the same track, or the one that took the removed
+    /// track span on an add or a move (a remove clears the marquee, with every
+    /// other gesture). The selection lands where the sequencer puts it — the
+    /// added track; after a remove the same track, or the one that took the removed
     /// selected track's place, or still none with the performance lane
     /// selected; after a move the same track — and the collapse watcher is
     /// re-latched to it, so the edit's own selection move never reads as the

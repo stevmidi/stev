@@ -6,10 +6,10 @@
 //! machines; `modal.rs` the settings modal's keymap and mouse; `knob_focus.rs`
 //! and `wheel_lane.rs` the keys of the knob panel's and the controller lanes'
 //! focus; `automation_lane.rs` the arranger's automation lane, its drag and
-//! its keys; `track_drag.rs` a track header's drag; `midi_drag.rs` and `plugin_drag.rs` the drags of a `.mid` file and
-//! of a plugin out of the browser; `edge_scroll.rs` the auto-scroll of a drag
-//! held near an edge (`archive/720-drag-autoscroll.md`). See
-//! `020-views-and-state.md`.
+//! its keys; `track_drag.rs` a track header's drag; `midi_drag.rs` and
+//! `plugin_drag.rs` the drags of a `.mid` file and of a plugin out of the
+//! browser; `edge_scroll.rs` the auto-scroll of a drag held near an edge
+//! (`archive/720-drag-autoscroll.md`). See `020-views-and-state.md`.
 
 use egui::Key;
 
@@ -635,6 +635,9 @@ impl Display {
         self.drop_stale_wheel_span();
         self.drop_stale_automation_mark();
         self.end_finished_wheel_turn();
+        if self.modal_up() {
+            self.drop_held_drags();
+        }
         self.input_was_clip_view = in_clip_view;
         let mut events = self.input_poller.take_input_events();
         // Keys from a plugin editor take the same chain as this window's.
@@ -732,6 +735,18 @@ impl Display {
     /// so nothing under it shows a hover.
     pub(in crate::view::display) fn modal_up(&self) -> bool {
         self.overlay.is_some() || self.project_dialog.is_some() || self.progress_panel_up()
+    }
+
+    /// Ends every drag a button was holding when a modal came up: the modal
+    /// takes the release, so a drag left held would follow the pointer with
+    /// no button down, and commit at the next click's release. Run each
+    /// frame a modal is up, before the input.
+    fn drop_held_drags(&mut self) {
+        self.gesture.drop_held();
+        self.browser.press = None;
+        self.finish_browser_resize();
+        self.finish_tempo_drag();
+        self.finish_knob_drag();
     }
 
     /// Whether a plugin progress panel holds the app: a project

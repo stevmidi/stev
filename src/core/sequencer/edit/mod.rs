@@ -823,7 +823,8 @@ impl SequencerEdit {
     /// the tempo, the meter, a track's name, its output, a knob's mapping and
     /// its automation alone undo with the view as it is, a track add or
     /// remove keeps its own selection rule (`050-undo-redo.md` § Track add /
-    /// remove), and a track move carries the selection along. Exhaustive, so a new edit has to be placed.
+    /// remove), and a track move carries the selection along. Exhaustive, so a
+    /// new edit has to be placed.
     pub(crate) fn restores_view(&self) -> bool {
         match self {
             SequencerEdit::CommitClip(_)
