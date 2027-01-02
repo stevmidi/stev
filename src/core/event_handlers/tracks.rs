@@ -1,8 +1,9 @@
 //! `EventHandlers` workflows for the track list itself: the view's mirror of
 //! it (`UiEvent::TracksChanged`), and adding / removing a track — the
 //! refusals, and the fan-out after `AddTrackEdit` / `RemoveTrackEdit` (or
-//! the undo of either). A rename (`RenameTrackEdit`) and a knob's
-//! assignment (`SetKnobParamEdit`) only re-send the mirror. See `050-undo-redo.md` § Track add / remove and
+//! the undo of either). A move (`MoveTrackEdit`) only re-sends the mirror
+//! with its shift, a rename (`RenameTrackEdit`) and a knob's
+//! assignment (`SetKnobParamEdit`) without one. See `050-undo-redo.md` § Track add / remove and
 //! `020-views-and-state.md`.
 
 use undo::Record;
@@ -28,9 +29,9 @@ fn automation_of(sequencer: &Sequencer) -> Vec<Automation> {
 
 impl EventHandlers {
     /// Sends `Display` the whole track list — each track's slot, output,
-    /// colour, name and knobs' parameters — with the add / remove that just happened, if any
-    /// (`shift`). When the thread starts, after a project load / new-project,
-    /// every output change, every track add / remove, every rename and every
+    /// colour, name and knobs' parameters — with the add / remove / move that just happened, if
+    /// any (`shift`). When the thread starts, after a project load / new-project,
+    /// every output change, every track add / remove / move, every rename and every
     /// knob assignment, and every edit that left a track's automation other
     /// than the view has it ([`sync_automation`](Self::sync_automation)) —
     /// and wakes the view to show it.
@@ -403,6 +404,51 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, UiEvent::TrackSelected { .. }))
         );
+    }
+
+    /// A move is one undo step that reaches the view as the mirror with its
+    /// shift, and nothing more: the selection stays on its track, and no
+    /// plugin is touched.
+    #[test]
+    fn a_move_mirrors_the_tracks_with_the_shift_alone_both_ways() {
+        let mut h = harness();
+        let mut record = Record::new();
+        h.sequencer.set_track_output(0, stub_instrument(vec![7]));
+        let moved_id = h.sequencer.track_id_by_index(0);
+        h.sequencer.select_track(moved_id);
+
+        let only_shift = |events: &[UiEvent], expected: TrackShift| {
+            let mirrored = events.iter().any(
+                |e| matches!(e, UiEvent::TracksChanged { shift: Some(shift), .. } if *shift == expected),
+            );
+            let others = events.iter().any(|e| {
+                matches!(
+                    e,
+                    UiEvent::TrackSelected { .. } | UiEvent::SlotInstrument { .. }
+                )
+            });
+            mirrored && !others
+        };
+
+        run_command(
+            &mut h,
+            &mut record,
+            SequencerCommand::MoveTrack { from: 0, to: 2 },
+        );
+        assert_eq!(h.sequencer.track_id_by_index(2), moved_id);
+        assert_eq!(h.sequencer.selected_track_id(), moved_id);
+        assert!(only_shift(
+            &ui_events(&h),
+            TrackShift::Moved { from: 0, to: 2 }
+        ));
+        assert_eq!(record.len(), 1);
+
+        run_command(&mut h, &mut record, SequencerCommand::Undo);
+        assert_eq!(h.sequencer.track_id_by_index(0), moved_id);
+        assert!(only_shift(
+            &ui_events(&h),
+            TrackShift::Moved { from: 2, to: 0 }
+        ));
     }
 
     #[test]

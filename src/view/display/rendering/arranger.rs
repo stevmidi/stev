@@ -46,6 +46,10 @@ pub(super) fn track_name_color() -> Color32 {
     theme::fg_dim().lerp_to_gamma(theme::fg(), TRACK_NAME_LIFT)
 }
 
+/// Width of the line between the lanes that marks where a dragged track
+/// would go: heavier than the seam it covers.
+const TRACK_DROP_LINE_W: f32 = 2.0;
+
 impl Display {
     /// Paints the arranger lane fills, gutter, per-track header chrome and the
     /// groove seams between tracks. Called from `rendering/mod.rs` **before**
@@ -272,6 +276,9 @@ impl Display {
         if let Some(track_idx) = self.gesture.plugin_drag.as_ref().and_then(|d| d.target) {
             self.draw_plugin_drop_target(painter, rect, track_idx);
         }
+        if let Some(gap) = self.gesture.track_drag.and_then(|drag| drag.drop_gap()) {
+            self.draw_track_drop_line(painter, rect, gap);
+        }
         if let Some((ghost, track_idx, tick)) =
             self.gesture.midi_drag.as_ref().and_then(MidiDrag::ghost_at)
         {
@@ -313,6 +320,26 @@ impl Display {
             row,
             CornerRadius::ZERO,
             theme::accent().gamma_multiply(0.12),
+        );
+    }
+
+    /// Where a dragged track would go: an accent line across the whole row,
+    /// header and lanes, on the seam at `gap` — held inside the lane
+    /// viewport, so the line above the first track or below the last isn't
+    /// cut in half.
+    fn draw_track_drop_line(&self, painter: &Painter, rect: Rect, gap: usize) {
+        let layout = self.arranger_layout();
+        let half = TRACK_DROP_LINE_W / 2.0;
+        let (top, bottom) = layout.lanes_y_span();
+        let y = layout.lane_top(gap).min(bottom - half).max(top + half);
+        painter.hline(
+            rect.min.x..=rect.max.x,
+            seam_y(
+                rect.min.y + y,
+                TRACK_DROP_LINE_W,
+                painter.pixels_per_point(),
+            ),
+            Stroke::new(TRACK_DROP_LINE_W, theme::accent()),
         );
     }
 

@@ -515,6 +515,14 @@ pub(crate) enum SequencerCommand {
         /// The track to remove; `None` = the selected track.
         track_idx: Option<usize>,
     },
+    /// A track header dropped at another place: move the track at `from` to
+    /// position `to` as one undo step (`MoveTrackEdit`).
+    MoveTrack {
+        /// The track's position.
+        from: usize,
+        /// Where it goes.
+        to: usize,
+    },
     /// Names `track_idx` `name` as one undo step (`RenameTrackEdit`); `None`
     /// goes back to the track's number. Nothing when the name is unchanged.
     RenameTrack {

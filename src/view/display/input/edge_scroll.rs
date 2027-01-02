@@ -2,7 +2,7 @@
 //! just inside an edge of the arranger or the clip view, or past the edge,
 //! scrolls the view that way each frame — in time for every drag that
 //! places something in time, across tracks or pitches too for the moves
-//! and the arranger marquee — and re-applies the drag at the pointer held
+//! and the arranger marquee, across tracks alone for a track header — and re-applies the drag at the pointer held
 //! to the visible content, so what is dragged travels with the edge. The
 //! scroll belongs to the user's gesture and stays where it ended.
 
@@ -136,6 +136,8 @@ enum ScrollingDrag {
     WheelSpan,
     /// A stretch of the arranger's automation lane.
     AutomationSpan,
+    /// A track header, moving the track.
+    TrackMove,
 }
 
 impl ScrollingDrag {
@@ -147,7 +149,8 @@ impl ScrollingDrag {
             | ScrollingDrag::ClipEdge
             | ScrollingDrag::LoopBand
             | ScrollingDrag::Marker
-            | ScrollingDrag::AutomationSpan => Pane::Arranger,
+            | ScrollingDrag::AutomationSpan
+            | ScrollingDrag::TrackMove => Pane::Arranger,
             ScrollingDrag::NoteMove
             | ScrollingDrag::NoteResize
             | ScrollingDrag::WindowEdge
@@ -155,11 +158,19 @@ impl ScrollingDrag {
         }
     }
 
-    /// Whether it scrolls across the tracks or the pitches as well as in
-    /// time.
+    /// Whether it scrolls in time: every drag but a track header's, whose
+    /// pointer is beside the timeline, past its left edge.
+    fn scrolls_in_time(self) -> bool {
+        self != ScrollingDrag::TrackMove
+    }
+
+    /// Whether it scrolls across the tracks or the pitches.
     fn scrolls_vertically(self) -> bool {
         match self {
-            ScrollingDrag::ClipMove | ScrollingDrag::Marquee | ScrollingDrag::NoteMove => true,
+            ScrollingDrag::ClipMove
+            | ScrollingDrag::Marquee
+            | ScrollingDrag::NoteMove
+            | ScrollingDrag::TrackMove => true,
             ScrollingDrag::ClipEdge
             | ScrollingDrag::LoopBand
             | ScrollingDrag::Marker
@@ -185,7 +196,8 @@ impl ScrollingDrag {
             | ScrollingDrag::Marker
             | ScrollingDrag::WindowEdge
             | ScrollingDrag::WheelSpan
-            | ScrollingDrag::AutomationSpan => false,
+            | ScrollingDrag::AutomationSpan
+            | ScrollingDrag::TrackMove => false,
         }
     }
 }
@@ -252,6 +264,9 @@ impl Display {
         if gesture.automation_anchor().is_some() {
             return Some((ScrollingDrag::AutomationSpan, true));
         }
+        if let Some(drag) = gesture.track_drag {
+            return Some((ScrollingDrag::TrackMove, drag.dragging));
+        }
         None
     }
 
@@ -276,14 +291,22 @@ impl Display {
             return false;
         }
 
-        let delta_x = edge_scroll_velocity(x, x_band, arming.x) * dt;
+        let delta_x = if drag.scrolls_in_time() {
+            edge_scroll_velocity(x, x_band, arming.x) * dt
+        } else {
+            0.0
+        };
         let delta_y = y_band.map_or(0.0, |band| edge_scroll_velocity(y, band, arming.y) * dt);
         let moved_x = delta_x != 0.0 && self.scroll_time_by(drag, delta_x);
         let moved_y = delta_y != 0.0 && self.scroll_vertically_by(drag.pane(), delta_y);
         if !(moved_x || moved_y) {
             return false;
         }
-        let edge_x = x.clamp(x_band.0, x_band.1 - 1.0);
+        let edge_x = if drag.scrolls_in_time() {
+            x.clamp(x_band.0, x_band.1 - 1.0)
+        } else {
+            x
+        };
         let edge_y = y_band.map_or(y, |(top, bottom)| y.clamp(top, bottom - 1.0));
         self.extend_scrolled_drag(drag, edge_x, edge_y);
         true
@@ -351,6 +374,7 @@ impl Display {
             ScrollingDrag::WindowEdge => self.extend_window_edge_drag(x),
             ScrollingDrag::WheelSpan => self.extend_wheel_span(x),
             ScrollingDrag::AutomationSpan => self.extend_automation_span(x),
+            ScrollingDrag::TrackMove => self.extend_track_drag(x, y),
         }
     }
 }
@@ -508,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn every_drag_scrolls_in_time_and_the_moves_vertically_too() {
+    fn drags_scroll_in_time_and_the_moves_vertically_and_a_track_only_so() {
         let drags = [
             (ScrollingDrag::ClipMove, Pane::Arranger, true),
             (ScrollingDrag::Marquee, Pane::Arranger, true),
@@ -520,10 +544,13 @@ mod tests {
             (ScrollingDrag::WindowEdge, Pane::Clip, false),
             (ScrollingDrag::WheelSpan, Pane::Clip, false),
             (ScrollingDrag::AutomationSpan, Pane::Arranger, false),
+            (ScrollingDrag::TrackMove, Pane::Arranger, true),
         ];
         for (drag, pane, vertical) in drags {
             assert_eq!(drag.pane(), pane, "{drag:?}");
             assert_eq!(drag.scrolls_vertically(), vertical, "{drag:?}");
+            let in_time = drag != ScrollingDrag::TrackMove;
+            assert_eq!(drag.scrolls_in_time(), in_time, "{drag:?}");
         }
         assert!(ScrollingDrag::NoteMove.passes_clip_range());
         assert!(ScrollingDrag::NoteResize.passes_clip_range());

@@ -585,6 +585,60 @@ pub(super) enum TrackButton {
     Output,
 }
 
+/// A press held on a track header's empty area, the name row included — see
+/// `Display::begin_track_drag` / `extend_track_drag` / `finish_track_drag`.
+/// A preview: a line marks where the track would go, and the release commits
+/// the move as one undo step. Released without passing the drag latch it is a
+/// click, which did its work at the press.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct TrackDrag {
+    /// The track held.
+    pub(super) track_idx: usize,
+    /// The press point, for the drag latch.
+    pub(super) origin: (f32, f32),
+    /// Latched once the pointer has left the press point by
+    /// `DRAG_THRESHOLD_PX`.
+    pub(super) dragging: bool,
+    /// The gap between lanes nearest the pointer (`ArrangerLayout::gap_at`):
+    /// gap *n* is above track *n*, the last one below the last track.
+    gap: usize,
+}
+
+impl TrackDrag {
+    /// A press at `origin` on the header of `track_idx`.
+    pub(super) fn new(track_idx: usize, origin: (f32, f32)) -> Self {
+        Self {
+            track_idx,
+            origin,
+            dragging: false,
+            gap: track_idx,
+        }
+    }
+
+    /// Follows the pointer to `gap`, once `past_threshold` has latched the
+    /// drag.
+    pub(super) fn extend(&mut self, gap: usize, past_threshold: bool) {
+        self.dragging |= past_threshold;
+        if self.dragging {
+            self.gap = gap;
+        }
+    }
+
+    /// The gap the track would drop into: `None` for a click, and for the
+    /// two gaps beside the track, which leave it where it is.
+    pub(super) fn drop_gap(&self) -> Option<usize> {
+        let beside = self.gap == self.track_idx || self.gap == self.track_idx + 1;
+        (self.dragging && !beside).then_some(self.gap)
+    }
+
+    /// The position the release moves the track to, `None` for no move. A
+    /// gap below the track is one position less once the track is lifted.
+    pub(super) fn drop_position(&self) -> Option<usize> {
+        self.drop_gap()
+            .map(|gap| gap - usize::from(gap > self.track_idx))
+    }
+}
+
 /// In-progress vertical drag on an arranger track-header volume/pan bar.
 /// `Some` only while the primary button is held after a press landed on a
 /// bar — doubles as the drag-active flag, like the other drag states. Not
@@ -998,6 +1052,34 @@ mod tests {
     }
 
     /// A marker press that never passes the latch is a click: no drop.
+    #[test]
+    fn a_dragged_track_drops_into_the_gap_under_the_pointer() {
+        let drop = |gap| {
+            let mut drag = TrackDrag::new(2, (0.0, 0.0));
+            drag.extend(gap, true);
+            (drag.drop_gap(), drag.drop_position())
+        };
+        assert_eq!(drop(0), (Some(0), Some(0)));
+        assert_eq!(drop(1), (Some(1), Some(1)));
+        // The gaps on either side of the track leave it where it is.
+        assert_eq!(drop(2), (None, None));
+        assert_eq!(drop(3), (None, None));
+        // Below it, lifting the track out moves every gap up one.
+        assert_eq!(drop(4), (Some(4), Some(3)));
+        assert_eq!(drop(5), (Some(5), Some(4)));
+    }
+
+    #[test]
+    fn a_header_press_moves_nothing_until_past_the_threshold() {
+        let mut drag = TrackDrag::new(2, (0.0, 0.0));
+        drag.extend(0, false);
+        assert_eq!(drag.drop_position(), None);
+        drag.extend(0, true);
+        // Latched for good, back near the press point too.
+        drag.extend(1, false);
+        assert_eq!(drag.drop_position(), Some(1));
+    }
+
     #[test]
     fn a_marker_press_without_a_drag_drops_nothing() {
         let mut drag = MarkerDrag::new(StripFlag::Marker(2), (0.0, 0.0), 1920, 1925, (0, i32::MAX));

@@ -6,6 +6,7 @@
 //! `selection.rs`'s `restore_view_workflow`). See `050-undo-redo.md`.
 
 use crate::core::sequencer::{EditResult, PasteLead, StepOutput};
+use crate::models::track::TrackShift;
 
 use super::clip_range_edits::CarveResult;
 use super::*;
@@ -354,6 +355,9 @@ impl EventHandlers {
                 slot,
             } => {
                 self.track_removed_workflow(sequencer, track_idx, track_id, slot);
+            }
+            EditResult::TrackMoved { from, to } => {
+                self.emit_tracks(sequencer, Some(TrackShift::Moved { from, to }));
             }
             EditResult::TrackRenamed => self.emit_tracks(sequencer, None),
             EditResult::KnobsChanged => self.emit_tracks(sequencer, None),

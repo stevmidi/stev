@@ -527,6 +527,11 @@ const CASES: &[Case] = &[
         command: |_| SequencerCommand::RemoveTrack { track_idx: Some(0) },
     },
     Case {
+        name: "MoveTrack",
+        setup: none,
+        command: |_| SequencerCommand::MoveTrack { from: 0, to: 2 },
+    },
+    Case {
         name: "RenameTrack",
         setup: none,
         command: |_| SequencerCommand::RenameTrack {

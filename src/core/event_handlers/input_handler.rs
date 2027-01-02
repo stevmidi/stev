@@ -315,6 +315,13 @@ impl EventHandlers {
                 });
             }
 
+            InputEvent::MoveTrack { from, to } => {
+                self.send_sequencer(SequencerCommand::MoveTrack {
+                    from: *from,
+                    to: *to,
+                });
+            }
+
             InputEvent::ChangeMarker { number, change } => {
                 self.send_sequencer(SequencerCommand::ChangeMarker {
                     number: *number,

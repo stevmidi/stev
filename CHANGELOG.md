@@ -23,6 +23,11 @@ Breaking entries are marked **Breaking** and say what to do about them.
 
 ## [Unreleased]
 
+### Added
+
+- Drag a track header up or down to move the track. A line shows where it will
+  go, `Esc` cancels, and one undo puts it back.
+
 ## [0.25.2] - 2026-12-30
 
 ### Changed

@@ -1,16 +1,17 @@
-//! Adding, removing, renaming and re-routing tracks: [`AddTrackEdit`] (⌘T,
-//! the `+` row), [`RemoveTrackEdit`] (Delete in track header focus, the
-//! output menu's `Delete track`), [`RenameTrackEdit`] (⌘R, a double-click on
+//! Adding, removing, moving, renaming and re-routing tracks: [`AddTrackEdit`]
+//! (⌘T, the `+` row), [`RemoveTrackEdit`] (Delete in track header focus, the
+//! output menu's `Delete track`), [`MoveTrackEdit`] (a track header dragged to
+//! another place), [`RenameTrackEdit`] (⌘R, a double-click on
 //! the header's name), [`SetTrackOutputEdit`] (a plugin put on a track,
 //! the output menu's channels and `Remove`) and [`SetKnobParamEdit`] (a
 //! knob assigned to a plugin parameter, or unassigned), each one undo step.
 //!
-//! They are mirror images built on one pair of helpers: [`Sequencer::lift_track`]
+//! The first two are mirror images built on one pair of helpers: [`Sequencer::lift_track`]
 //! takes a track out of the arrangement whole (its clips, output and mix
 //! values, as a [`LiftedTrack`]) and [`Sequencer::restore_track`] puts one
 //! back at a position. Undo has to work: every other edit names its track by
-//! position, and the record stays sound only because an add or remove is undone
-//! in reverse order like any other step, putting the track back where the
+//! position, and the record stays sound only because an add, remove or move is
+//! undone in reverse order like any other step, putting the track back where the
 //! later steps expect it.
 //!
 //! Engine state is keyed by [`Track::slot`], which a track keeps across a lift
@@ -251,6 +252,44 @@ impl RemoveTrackEdit {
             Some(lifted) => sequencer.restore_into(self.track_idx, lifted),
             None => EditResult::NoOp,
         }
+    }
+}
+
+/// A track header dragged to another place: moves the track there, those
+/// between closing up behind it. The track itself is untouched and keeps its
+/// engine slot, so what it has sounding plays on.
+pub(crate) struct MoveTrackEdit {
+    /// The track's position before the edit.
+    from: usize,
+    /// Its position after.
+    to: usize,
+}
+
+impl MoveTrackEdit {
+    /// Moves the track at `from` to position `to`. `None` with no such track
+    /// or place, or when it is there already.
+    pub(crate) fn new(sequencer: &Sequencer, from: usize, to: usize) -> Option<Self> {
+        (from != to && from.max(to) < sequencer.tracks().len()).then_some(Self { from, to })
+    }
+
+    /// Moves the track.
+    pub(crate) fn edit(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        sequencer.move_track(self.from, self.to)
+    }
+
+    /// Moves it back.
+    pub(crate) fn undo(&mut self, sequencer: &mut Sequencer) -> EditResult {
+        sequencer.move_track(self.to, self.from)
+    }
+}
+
+impl Sequencer {
+    /// Moves the track at `from` to position `to`, both in range — both
+    /// halves of [`MoveTrackEdit`].
+    fn move_track(&mut self, from: usize, to: usize) -> EditResult {
+        let track = self.tracks.remove(from);
+        self.tracks.insert(to, track);
+        EditResult::TrackMoved { from, to }
     }
 }
 
@@ -529,8 +568,8 @@ mod tests {
     use crate::models::track::{InstrumentRef, TrackOutput};
 
     use super::{
-        AddTrackEdit, RemoveTrackEdit, RenameTrackEdit, SetKnobParamEdit, SetTrackOutputEdit,
-        next_color_slot,
+        AddTrackEdit, MoveTrackEdit, RemoveTrackEdit, RenameTrackEdit, SetKnobParamEdit,
+        SetTrackOutputEdit, next_color_slot,
     };
 
     /// The tracks' ids, in order.
@@ -844,6 +883,76 @@ mod tests {
         assert_eq!(sequencer.tracks().len(), 4);
         assert_eq!(sequencer.tracks()[3].clips().len(), 1);
         assert!(sequencer.tracks()[2].clips().is_empty());
+    }
+
+    #[test]
+    fn a_move_reorders_the_tracks_whole_and_undo_puts_them_back() {
+        let mut sequencer = test_sequencer();
+        let before = ids(&sequencer);
+        sequencer.set_track_volume(0, -3.0);
+        select(&mut sequencer, 0);
+        let mut record = Record::new();
+
+        let edit = MoveTrackEdit::new(&sequencer, 0, 2).unwrap();
+        let result = record.edit(&mut sequencer, SequencerEdit::from(edit));
+        assert!(matches!(result, EditResult::TrackMoved { from: 0, to: 2 }));
+        let moved = [before[1], before[2], before[0], before[3]];
+        assert_eq!(ids(&sequencer), moved);
+        // The slot goes along, and with it the mix; so does the selection.
+        assert_eq!(slots(&sequencer), [1, 2, 0, 3]);
+        assert_eq!(sequencer.track_volume_db(2), -3.0);
+        assert_eq!(sequencer.selected_track_index(), Some(2));
+
+        let result = record.undo(&mut sequencer);
+        assert!(matches!(
+            result,
+            Some(EditResult::TrackMoved { from: 2, to: 0 })
+        ));
+        assert_eq!(ids(&sequencer), before);
+        record.redo(&mut sequencer);
+        assert_eq!(ids(&sequencer), moved);
+    }
+
+    #[test]
+    fn a_move_to_the_same_place_or_out_of_range_is_no_edit() {
+        let sequencer = test_sequencer();
+        assert!(MoveTrackEdit::new(&sequencer, 1, 1).is_none());
+        assert!(MoveTrackEdit::new(&sequencer, 1, 4).is_none());
+        assert!(MoveTrackEdit::new(&sequencer, 4, 1).is_none());
+    }
+
+    #[test]
+    fn a_sounding_note_plays_on_through_a_move_and_still_ends() {
+        let (mut sequencer, midi_out_rx, _plugin_rx) = sounding_note_on(0, None);
+        assert_eq!(midi_out(&midi_out_rx), [vec![0x90, 60, 100]]);
+
+        let mut edit = MoveTrackEdit::new(&sequencer, 0, 3).unwrap();
+        edit.edit(&mut sequencer);
+        assert!(midi_out(&midi_out_rx).is_empty());
+
+        for _ in 0..240 {
+            sequencer.tick(Instant::now());
+        }
+        let sent = midi_out(&midi_out_rx);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0][..2], [0x80, 60]);
+    }
+
+    #[test]
+    fn an_edit_made_before_a_move_undoes_on_its_own_track() {
+        let mut sequencer = test_sequencer();
+        sequencer.tracks_mut()[3].add_clip(&clip_at(0, 960));
+        let mut record = Record::new();
+
+        let carve = DeleteInRangeEdit::from_track_span(&sequencer, 3, 3, 0, 960).unwrap();
+        record.edit(&mut sequencer, SequencerEdit::from(carve));
+        let edit = MoveTrackEdit::new(&sequencer, 3, 0).unwrap();
+        record.edit(&mut sequencer, SequencerEdit::from(edit));
+
+        record.undo(&mut sequencer);
+        record.undo(&mut sequencer);
+        let clips: Vec<_> = sequencer.tracks().iter().map(|t| t.clips().len()).collect();
+        assert_eq!(clips, [0, 0, 0, 1]);
     }
 
     #[test]

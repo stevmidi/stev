@@ -993,6 +993,14 @@ pub(crate) enum InputEvent {
         /// The track to remove; `None` = the selected track.
         track_idx: Option<usize>,
     },
+    /// A track header dropped at another place: move the track at `from` to
+    /// position `to`.
+    MoveTrack {
+        /// The track's position.
+        from: usize,
+        /// Where it goes.
+        to: usize,
+    },
     /// The header's rename field committed (Enter, a click away): name
     /// `track_idx` `name` — `None` (a blank entry) goes back to its number.
     RenameTrack {

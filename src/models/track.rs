@@ -26,12 +26,13 @@
 //!
 //! A track has two indices. Its **position** (where it sits in
 //! `Sequencer::tracks`, which lane it draws in) changes when a track above it
-//! is added or removed — [`TrackShift`] maps the positional state across that.
+//! is added or removed, or one is dragged past it — [`TrackShift`] maps the
+//! positional state across that.
 //! Its **slot** ([`Track::slot`]) never changes for its lifetime: everything
 //! the engine keeps per track (the shared mix atomics, the instrument mixer's
 //! voices, `InstrumentNotes`, the tag on every plugin-bound event) is keyed by
-//! slot, so adding or removing a track moves nothing on the audio thread. See
-//! `050-undo-redo.md` § Track add / remove.
+//! slot, so adding, removing or moving a track moves nothing on the audio
+//! thread. See `050-undo-redo.md` § Track add / remove and § Track move.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -113,8 +114,9 @@ impl TrackOutput {
     }
 }
 
-/// A track inserted at, or removed from, a position — how every positional
-/// track index moves across it (the view's clip shapes and marquee span).
+/// A track inserted at, removed from, or moved to a position — how every
+/// positional track index moves across it (the view's clip shapes and marquee
+/// span).
 /// Engine state is keyed by [`Track::slot`] and never needs this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TrackShift {
@@ -124,6 +126,14 @@ pub(crate) enum TrackShift {
     /// The track at this position was removed: everything after it moved up
     /// one.
     Removed(usize),
+    /// The track at `from` moved to position `to`: those between closed up
+    /// behind it.
+    Moved {
+        /// Where it was.
+        from: usize,
+        /// Where it is now.
+        to: usize,
+    },
 }
 
 impl TrackShift {
@@ -134,13 +144,21 @@ impl TrackShift {
             TrackShift::Inserted(at) if track_idx >= at => Some(track_idx + 1),
             TrackShift::Removed(at) if track_idx == at => None,
             TrackShift::Removed(at) if track_idx > at => Some(track_idx - 1),
+            TrackShift::Moved { from, to } if track_idx == from => Some(to),
+            TrackShift::Moved { from, to } if (from..=to).contains(&track_idx) => {
+                Some(track_idx - 1)
+            }
+            TrackShift::Moved { from, to } if (to..=from).contains(&track_idx) => {
+                Some(track_idx + 1)
+            }
             _ => Some(track_idx),
         }
     }
 
     /// An inclusive span `(start, end)` of positions after the shift, or
     /// `None` when it held only the removed track. An insert inside the span
-    /// widens it by the new track.
+    /// widens it by the new track. A move keeps the span on the same tracks,
+    /// and is `None` when they no longer sit together.
     pub(crate) fn apply_span(self, (start, end): (usize, usize)) -> Option<(usize, usize)> {
         match self {
             TrackShift::Inserted(at) => {
@@ -151,6 +169,11 @@ impl TrackShift {
             TrackShift::Removed(at) => {
                 let start = if start > at { start - 1 } else { start };
                 Some((start, if end >= at { end - 1 } else { end }))
+            }
+            TrackShift::Moved { .. } => {
+                let moved = || (start..=end).filter_map(|track_idx| self.apply(track_idx));
+                let (first, last) = (moved().min()?, moved().max()?);
+                (last - first == end - start).then_some((first, last))
             }
         }
     }
@@ -1053,6 +1076,33 @@ mod tests {
         assert_eq!(TrackShift::Removed(0).apply_span((1, 3)), Some((0, 2)));
         assert_eq!(TrackShift::Removed(4).apply_span((1, 3)), Some((1, 3)));
         assert_eq!(TrackShift::Removed(2).apply_span((2, 2)), None);
+    }
+
+    #[test]
+    fn track_shift_move_takes_the_track_along_and_closes_up_behind_it() {
+        let order = |from, to| {
+            let shift = TrackShift::Moved { from, to };
+            (0..5)
+                .map(|idx| shift.apply(idx).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(1, 3), [0, 3, 1, 2, 4]);
+        assert_eq!(order(3, 1), [0, 2, 3, 1, 4]);
+        assert_eq!(order(2, 2), [0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn track_shift_move_keeps_a_span_only_while_its_tracks_sit_together() {
+        let down = TrackShift::Moved { from: 1, to: 3 };
+        // The moved track alone, and the tracks it passed.
+        assert_eq!(down.apply_span((1, 1)), Some((3, 3)));
+        assert_eq!(down.apply_span((2, 3)), Some((1, 2)));
+        // A move inside the span, or outside it, changes nothing.
+        assert_eq!(down.apply_span((1, 3)), Some((1, 3)));
+        assert_eq!(down.apply_span((4, 5)), Some((4, 5)));
+        // Torn apart: the moved track left the rest, or landed among them.
+        assert_eq!(down.apply_span((0, 1)), None);
+        assert_eq!(down.apply_span((3, 4)), None);
     }
 
     fn clip_at(start_tick: i32, length: i32) -> Clip {

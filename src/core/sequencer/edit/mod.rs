@@ -63,7 +63,8 @@ pub(crate) use meter_edit::SetMeterEdit;
 pub(crate) use pass_steps::{PassRefusal, PassStep, PassStepEdit};
 pub(crate) use tempo_edit::{SetTempoEdit, SetTempoMapEdit, TempoGesture};
 pub(crate) use track_edits::{
-    AddTrackEdit, RemoveTrackEdit, RenameTrackEdit, SetKnobParamEdit, SetTrackOutputEdit,
+    AddTrackEdit, MoveTrackEdit, RemoveTrackEdit, RenameTrackEdit, SetKnobParamEdit,
+    SetTrackOutputEdit,
 };
 pub(crate) use undo_step::{StepOutput, UndoStep, ViewSnapshot, top_step};
 
@@ -508,6 +509,15 @@ pub(crate) enum EditResult {
         /// The engine slot it held, where `Display` finds its plugin.
         slot: usize,
     },
+    /// The track at `from` is now at `to` (`MoveTrackEdit`'s edit and undo),
+    /// those between closed up behind it; nothing else about any track
+    /// changed. The handler tells the view (`TracksChanged` with the shift).
+    TrackMoved {
+        /// Where the track was.
+        from: usize,
+        /// Where it is now.
+        to: usize,
+    },
     /// A track's name changed (`RenameTrackEdit`'s edit and undo). The
     /// handler re-sends the view its track list (`TracksChanged`, no shift).
     TrackRenamed,
@@ -796,6 +806,7 @@ sequencer_edit_dispatch!(
     DragNotes(DragNotesEdit),
     AddTrack(AddTrackEdit),
     RemoveTrack(RemoveTrackEdit),
+    MoveTrack(MoveTrackEdit),
     RenameTrack(RenameTrackEdit),
     SetTrackOutput(SetTrackOutputEdit),
     SetKnobParam(SetKnobParamEdit),
@@ -810,9 +821,9 @@ impl SequencerEdit {
     /// ([`UndoStep`]): every edit that changes clips or notes does, as in
     /// Ableton, and so does a marker edit (`archive/600-markers.md` decision 10);
     /// the tempo, the meter, a track's name, its output, a knob's mapping and
-    /// its automation alone undo with the view as it is, and a track add or
+    /// its automation alone undo with the view as it is, a track add or
     /// remove keeps its own selection rule (`050-undo-redo.md` § Track add /
-    /// remove). Exhaustive, so a new edit has to be placed.
+    /// remove), and a track move carries the selection along. Exhaustive, so a new edit has to be placed.
     pub(crate) fn restores_view(&self) -> bool {
         match self {
             SequencerEdit::CommitClip(_)
@@ -847,6 +858,7 @@ impl SequencerEdit {
             | SequencerEdit::SetTempoMap(_) => true,
             SequencerEdit::AddTrack(_)
             | SequencerEdit::RemoveTrack(_)
+            | SequencerEdit::MoveTrack(_)
             | SequencerEdit::RenameTrack(_)
             | SequencerEdit::SetTrackOutput(_)
             | SequencerEdit::SetKnobParam(_)

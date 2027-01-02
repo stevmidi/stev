@@ -1094,7 +1094,7 @@ impl Display {
         self.gesture.overview_drag = None;
         self.gesture.overview_hover = false;
         self.clear_clip_move_drag();
-        self.clear_track_mix_drag();
+        self.clear_track_header_drags();
     }
 
     /// Re-arms the arranger's cursor-follow paging, so it pages to the
@@ -1195,10 +1195,11 @@ impl Display {
         self.gesture.clip_move_hover = None;
     }
 
-    /// Drops any in-progress track-header volume/pan drag and its hover state,
-    /// plus the S/M button hover. Like `clear_clip_resize`, scoped to a single
+    /// Drops any in-progress track-header drag (volume/pan, or the header
+    /// itself) and the hover state, plus the S/M button hover. Like `clear_clip_resize`, scoped to a single
     /// arranger visit.
-    fn clear_track_mix_drag(&mut self) {
+    fn clear_track_header_drags(&mut self) {
+        self.gesture.track_drag = None;
         self.gesture.track_mix_drag = None;
         self.gesture.track_mix_hover = None;
         self.gesture.track_button_hover = None;

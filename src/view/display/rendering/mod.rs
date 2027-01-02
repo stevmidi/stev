@@ -229,6 +229,14 @@ impl ArrangerLayout {
         Some(idx.min(self.track_count - 1))
     }
 
+    /// The gap between lanes nearest screen `y`: gap *n* is above track *n*,
+    /// the last one below the last track. Where a dragged track would go.
+    pub(super) fn gap_at(&self, y: f32) -> usize {
+        // A negative float casts to 0.
+        let gap = ((y - self.tracks_top()) / self.lane_h).round() as usize;
+        gap.min(self.track_count)
+    }
+
     /// [`track_at`](Self::track_at) inside the viewport only: `None` below
     /// it too, where a lane scrolled down runs on under the automation lane
     /// (`archive/730-track-automation.md` decision 31). The bottom is the viewport's,
@@ -1912,6 +1920,10 @@ impl eframe::App for Display {
         {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
         }
+        // A track header dragged past the latch: the closed hand, as a flag's.
+        if self.gesture.track_drag.is_some_and(|drag| drag.dragging) {
+            ctx.set_cursor_icon(CursorIcon::Grabbing);
+        }
         if self.gesture.track_mix_drag.is_some()
             || self.gesture.track_mix_hover.is_some()
             || self.tempo_chip.hover
@@ -2395,6 +2407,29 @@ mod tests {
             add_row_h: ADD_TRACK_ROW_H,
         };
         assert_eq!(layout.lanes_y_span(), (50.0, 450.0));
+    }
+
+    #[test]
+    fn a_dragged_track_aims_at_the_nearest_gap_between_lanes() {
+        let layout = ArrangerLayout {
+            markers_top: 4.0,
+            markers_h: 16.0,
+            performance_lane_top: 20.0,
+            performance_lane_h: 30.0,
+            lanes_top: 50.0,
+            viewport_h: 400.0,
+            scroll_y: 100.0,
+            max_scroll_y: 600.0,
+            lane_h: 100.0,
+            track_count: 4,
+            add_row_h: ADD_TRACK_ROW_H,
+        };
+        // Lanes start at -50, 50, 150 and 250; the last ends at 350.
+        assert_eq!(layout.gap_at(-500.0), 0);
+        assert_eq!(layout.gap_at(99.0), 1);
+        assert_eq!(layout.gap_at(101.0), 2);
+        assert_eq!(layout.gap_at(301.0), 4);
+        assert_eq!(layout.gap_at(900.0), 4);
     }
 
     /// The headers' hit test ends at the viewport's bottom, under which the

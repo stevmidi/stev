@@ -489,6 +489,7 @@ const FIXED: &[FixedGroup] = &[
             ("Ruler click", "Play from there, the marquee kept"),
             ("Loop band drag", "Move the loop, or an edge of it"),
             ("Overview drag", "Scroll sideways, zoom up / down"),
+            ("Track header drag", "Move the track up / down"),
             ("⌘ during a drag", "Off the grid (on, with snap off)"),
         ],
     ),

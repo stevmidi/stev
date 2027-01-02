@@ -22,8 +22,8 @@ use super::overview::OverviewDrag;
 use super::pane::StripFlag;
 use super::pointer_state::{
     ClipMoveDrag, ClipResizeDrag, KeyZoomDrag, MarkerDrag, MarqueeAnchor, MidiDrag, NoteMouseDrag,
-    NotePart, PluginDrag, RegionDrag, RegionHandle, TrackButton, TrackMixDrag, TrackMixParam,
-    VelocityDrag, WindowEdgeCommit, WindowEdgeDrag,
+    NotePart, PluginDrag, RegionDrag, RegionHandle, TrackButton, TrackDrag, TrackMixDrag,
+    TrackMixParam, VelocityDrag, WindowEdgeCommit, WindowEdgeDrag,
 };
 
 /// The selection / gesture state, grouped out of [`Display`](super::Display).
@@ -228,6 +228,9 @@ pub(super) struct GestureState {
     /// the `Grab` cursor icon. An edge hit (`clip_resize_hover`) takes
     /// priority. Arranger only.
     pub(super) clip_move_hover: Option<(usize, Uuid)>,
+    /// A press held on a track header's empty area: past the latch, a drag
+    /// that moves the track. `Some` from the press to the release or `Esc`.
+    pub(super) track_drag: Option<TrackDrag>,
     /// In-progress arranger track-header volume/pan bar drag. `Some` only while
     /// the primary button is held — doubles as the drag-active flag, like the
     /// other drag states above.

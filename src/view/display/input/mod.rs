@@ -6,7 +6,7 @@
 //! machines; `modal.rs` the settings modal's keymap and mouse; `knob_focus.rs`
 //! and `wheel_lane.rs` the keys of the knob panel's and the controller lanes'
 //! focus; `automation_lane.rs` the arranger's automation lane, its drag and
-//! its keys; `midi_drag.rs` and `plugin_drag.rs` the drags of a `.mid` file and
+//! its keys; `track_drag.rs` a track header's drag; `midi_drag.rs` and `plugin_drag.rs` the drags of a `.mid` file and
 //! of a plugin out of the browser; `edge_scroll.rs` the auto-scroll of a drag
 //! held near an edge (`archive/720-drag-autoscroll.md`). See
 //! `020-views-and-state.md`.
@@ -31,6 +31,7 @@ mod marker_focus;
 mod midi_drag;
 mod modal;
 mod plugin_drag;
+mod track_drag;
 mod wheel_lane;
 
 pub(super) use automation_lane::AutomationMark;
@@ -353,7 +354,8 @@ impl Display {
         // put and no marquee starts. Ahead of the Shift+click arm, which
         // would otherwise extend the marquee to the clamped left-edge tick.
         // A track's header also takes the keyboard (Delete removes the
-        // track); the performance lane's doesn't.
+        // track) and is held for a drag, which moves the track; the
+        // performance lane's does neither.
         if in_header_column {
             // The gutter's `Bar` / `½` / `Beat` pick how far a lane key
             // jumps and its `Q` turns launch quantize on or off, and nothing
@@ -387,6 +389,9 @@ impl Display {
                     performance_lane_hit,
                 })
                 .ok();
+            if let Some(track_idx) = track_idx {
+                self.begin_track_drag(track_idx, x, y);
+            }
             return true;
         }
 
@@ -658,6 +663,7 @@ impl Display {
                 || self.handle_shortcut_recorder_input_event(&event)
                 || self.handle_project_input_event(&event)
                 || self.handle_overlay_input_event(&event)
+                || self.handle_track_drag_key(&event)
                 || match self.key_focus {
                     KeyFocus::Browser => self.handle_browser_key(&event, ctx),
                     KeyFocus::TrackHeaders if self.track_headers_have_keyboard() => {
@@ -1108,6 +1114,7 @@ impl Display {
                     display.extend_automation_span(x);
                     display.extend_clip_move_drag(x, y);
                     display.extend_track_mix_drag(y, modifiers.shift);
+                    display.extend_track_drag(x, y);
                 });
                 self.refresh_hovers(x, y);
                 // A `.mid` or a Plugins row pressed in the browser shows it is
@@ -1263,7 +1270,10 @@ impl Display {
                     self.in_pane(Pane::Arranger, |display| display.track_name_at(x, y))
                 {
                     // Its first press already selected the track and gave
-                    // the header column the keyboard.
+                    // the header column the keyboard. The second press's
+                    // hold is dropped, so moving after it can't drag the
+                    // track from under the field.
+                    self.gesture.track_drag = None;
                     self.open_track_rename(track_idx);
                 }
                 true
@@ -1304,6 +1314,7 @@ impl Display {
                     self.in_pane(Pane::Arranger, Self::finish_clip_move_drag);
                 }
                 self.gesture.track_mix_drag = None;
+                self.finish_track_drag();
                 self.gesture.press_pane = None;
                 // A held press froze the hovers, and no `MouseMoved` follows a
                 // release the pointer didn't move for: refresh them here, or

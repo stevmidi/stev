@@ -12,9 +12,10 @@ use crate::core::agent::{AgentAnswer, AgentReply, answer};
 use crate::core::sequencer::{
     ClearAutomationSpanEdit, ClearControllerSpanEdit, DeleteSelectedEventsEdit, DeleteTimeEdit,
     DragEventsVelocityEdit, DragNotesEdit, DuplicateClipsEdit, DuplicateTimeEdit, InsertNotesEdit,
-    InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MuteInRangeEdit, MuteSelectedEventsEdit,
-    PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit, SetMeterEdit, SetTempoEdit,
-    SetTempoMapEdit, SetTrackOutputEdit, SplitClipsEdit, TempoGesture, UndoStep, top_step,
+    InsertSilenceEdit, MoveClipEdit, MoveRangeEdit, MoveTrackEdit, MuteInRangeEdit,
+    MuteSelectedEventsEdit, PasteClipsEdit, QuantizeEventsEdit, RenameTrackEdit, SetMarkerEdit,
+    SetMeterEdit, SetTempoEdit, SetTempoMapEdit, SetTrackOutputEdit, SplitClipsEdit, TempoGesture,
+    UndoStep, top_step,
 };
 use crate::core::time::TapTempo;
 use crate::models::clip::{ClipEdge, NoteNudge};
@@ -736,6 +737,11 @@ impl EventHandlers {
 
             SequencerCommand::RemoveTrack { track_idx } => {
                 self.remove_track_workflow(sequencer, undo_record, *track_idx);
+            }
+
+            SequencerCommand::MoveTrack { from, to } => {
+                let edit = MoveTrackEdit::new(sequencer, *from, *to);
+                self.record_edit(sequencer, undo_record, edit);
             }
 
             SequencerCommand::RenameTrack { track_idx, name } => {

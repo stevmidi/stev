@@ -295,18 +295,19 @@ impl Display {
 }
 
 impl Display {
-    /// A track was added or removed (`UiEvent::TracksChanged`'s `shift`):
+    /// A track was added, removed or moved (`UiEvent::TracksChanged`'s `shift`):
     /// moves every positional track index the view holds with it — the clip
     /// shapes (a removed track's go), the selected track and the marquee's
-    /// track span on an add (a remove clears the marquee, with every other
+    /// track span on an add or a move (a remove clears the marquee, with every other
     /// gesture). The selection lands where the sequencer puts it — the added
     /// track; after a remove the same track, or the one that took the removed
     /// selected track's place, or still none with the performance lane
-    /// selected — and the collapse watcher is re-latched to it,
-    /// so the edit's own selection move never reads as the user's (an add
-    /// keeps the marquee). Any drag in flight, the output menu and an open
-    /// rename field are dropped either way: they name a track by position. Engine-side state
-    /// (faders, plugins) is keyed by slot and needs nothing.
+    /// selected; after a move the same track — and the collapse watcher is
+    /// re-latched to it, so the edit's own selection move never reads as the
+    /// user's (an add keeps the marquee, and so does a move that leaves its
+    /// tracks side by side). Any drag in flight, the output menu and an open
+    /// rename field are dropped in every case: they name a track by position.
+    /// Engine-side state (faders, plugins) is keyed by slot and needs nothing.
     fn follow_track_shift(&mut self, shift: TrackShift) {
         self.render.clip_shapes.retain_mut(|shape| {
             let moved = shift.apply(shape.track_idx());
@@ -319,15 +320,18 @@ impl Display {
         self.close_track_rename();
         let time_selection = self.gesture.time_selection;
         self.clear_gestures();
+        if !matches!(shift, TrackShift::Removed(_)) {
+            self.gesture.time_selection = time_selection.and_then(|mut rect| {
+                (rect.track_start, rect.track_end) =
+                    shift.apply_span((rect.track_start, rect.track_end))?;
+                Some(rect)
+            });
+        }
         self.selected_track_idx = match shift {
-            TrackShift::Inserted(at) => {
-                self.gesture.time_selection = time_selection.and_then(|mut rect| {
-                    (rect.track_start, rect.track_end) =
-                        shift.apply_span((rect.track_start, rect.track_end))?;
-                    Some(rect)
-                });
-                Some(at)
-            }
+            TrackShift::Inserted(at) => Some(at),
+            TrackShift::Moved { .. } => self
+                .selected_track_idx
+                .and_then(|track_idx| shift.apply(track_idx)),
             TrackShift::Removed(at) => self.selected_track_idx.map(|track_idx| {
                 shift
                     .apply(track_idx)
